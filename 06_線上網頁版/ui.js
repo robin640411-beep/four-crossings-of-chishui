@@ -1,9 +1,13 @@
 // -*- coding: utf-8 -*-
 /**
- * 《四渡赤水》桌面與手機雙端響應式戰棋互動介面 (ui.js v2.6)
- *  - 支援手機單指無縫滑動、雙指捏合縮放（Pinch-to-Zoom）、防誤觸點擊判別
- *  - 手機版底部五大分頁導覽列、滑出式抽屜面板（縱隊特技／格位地形／戰地電報／劇本選單）
- *  - 手機地圖左上角「當前縱隊快速切換膠囊」與拇指橫滑九大行動列
+ * 《四渡赤水》桌面與手機雙端響應式戰棋互動介面 (ui.js v3.0)
+ *  - 100% 對齊 v3.0 核心規則：
+ *    1. 明確區分「收束點圓柱（isStation = 0段）」與「1..15 根無方向性情報木條軌跡（可從兩端自由延伸、免花 MP、跨河鋪設不擲骰）」
+ *    2. 互動式【時間推移（移除軌跡）】：可從軌跡任意一端（或兩端交替）花費 MP 拔除木條（跨河軌跡自動擲 1d6 MP），
+ *       當木條全數拔光時，支援點選剛拔除木條的任意一格放置收束點（圓柱）！
+ *    3. 四色 10mm 木塊真實歷史人數顯示（黑300 / 紅1,000 / 白2,500 / 藍3,000 人）與每 3 顆分組梯隊視覺化
+ *    4. 方案 A【梯隊分堆制】三區山地野戰板（每 1–3 顆木塊為 1 個戰鬥梯隊、四段射程、近戰穿插、慢速先動／快速後動機動、2d6≥9 脫離與迴避撤出遠區梯隊）
+ *  - 支援手機單指滑動、雙指捏合縮放（Pinch-to-Zoom）、底部五大分頁抽屜與浮動縱隊膠囊
  */
 (function () {
   "use strict";
@@ -25,10 +29,12 @@
     selectedTfId: null,
     selectedHexId: "1808",
     actionMode: null,
-    pendingRiverTargetHex: null,
     aiTimer: null,
     mobileTab: "map", // 'map' | 'tfs' | 'hex' | 'log'
     seenLogSeq: 0,
+    modalKind: null, // 'battle' | 'initiative' | 'user' | null
+    battleManeuverDraft: null,
+    battleManeuverRoundKey: "",
     cam: {
       scale: 0.28,
       x: 40,
@@ -70,6 +76,21 @@
     return el;
   }
 
+  function formatTroops(tf) {
+    const headcount = ENG.getTroopHeadcount(tf);
+    if (!headcount) return "";
+    return headcount >= 10000 ? `≈${(headcount / 10000).toFixed(headcount % 1000 === 0 ? 1 : 2)}萬人` : `≈${headcount.toLocaleString()}人`;
+  }
+
+  function renderGroupedCubesHtml(stick, count) {
+    let html = "";
+    for (let i = 0; i < count; i++) {
+      if (i > 0 && i % 3 === 0) html += `<span class="cube-group-gap"></span>`;
+      html += `<span class="cube-icon cube-${stick}"></span>`;
+    }
+    return html;
+  }
+
   // =====================================================================
   // CAMERA PAN, MOUSE WHEEL & MOBILE MULTI-TOUCH PINCH-TO-ZOOM
   // =====================================================================
@@ -100,7 +121,6 @@
   function initViewportEvents() {
     const vp = $("mapViewport");
 
-    // 1. Desktop Mouse Drag & Wheel Zoom
     vp.addEventListener("mousedown", (e) => {
       if (e.button !== 0) return;
       UI.cam.dragging = true;
@@ -141,7 +161,6 @@
       { passive: false }
     );
 
-    // 2. Mobile 1-Finger Touch Pan + 2-Finger Pinch-to-Zoom!
     let tStartX = 0,
       tStartY = 0,
       camStartX = 0,
@@ -218,7 +237,6 @@
       "touchend",
       (e) => {
         if (e.touches.length === 1 && UI.cam.pinching) {
-          // Smoothly transition from 2-finger pinch back to 1-finger pan without jump
           UI.cam.pinching = false;
           tStartX = e.touches[0].clientX;
           tStartY = e.touches[0].clientY;
@@ -269,7 +287,6 @@
       openMobileMenuModal();
       return;
     }
-    // Tapping an already-open drawer tab toggles back to pure map!
     if (tab !== "map" && UI.mobileTab === tab) {
       tab = "map";
     }
@@ -343,15 +360,23 @@
         ? `<img src="assets/portraits/${encodeURIComponent(tf.leaders[0])}.webp" alt="" />`
         : `<span>?</span>`;
     const sticks = ENG.getStickCount(tf);
-    const posDesc = sticks === 0 ? `收束點圓柱@${tf.hexes[0]}` : `木條 ${sticks}/15 根`;
+    const posDesc = ENG.isStation(tf)
+      ? `收束點圓柱@${tf.hexes[0]}`
+      : sticks === 1
+      ? `木條 1/15 根@${tf.hexes[0]}`
+      : `木條 ${sticks}/15 根 (${tf.hexes[0]}↔${tf.hexes[tf.hexes.length - 1]})`;
 
     chip.innerHTML = `
       <div class="m-chip-avatar">${avatar}</div>
       <div class="m-chip-info" id="mChipOpenTfs">
-        <div class="m-chip-title">${tf.id.replace("TF-", "")} ${tf.name}（${tf.cubes}塊・${ENG.getLandMP(tf)}MP）</div>
-        <div class="m-chip-sub">${posDesc}${tf.hasBaggage ? "｜大搬家" : ""}${tf.evasive ? "｜迴避" : ""}</div>
+        <div class="m-chip-title">${tf.id.replace("TF-", "")} ${tf.name}（${tf.cubes}塊・移除${ENG.getTimeLapseMP(tf)}MP）</div>
+        <div class="m-chip-sub">${posDesc}${ENG.isRiverSpanning(tf) ? "｜跨河1d6" : ""}${tf.hasBaggage ? "｜大搬家" : ""}${tf.evasive ? "｜迴避" : ""}</div>
       </div>
-      ${myTFs.length > 1 ? `<button class="m-chip-cycle" id="mChipCycleBtn">換隊(${myTFs.indexOf(tf) + 1}/${myTFs.length})</button>` : `<button class="m-chip-cycle" id="mChipDrawerBtn">特技▾</button>`}
+      ${
+        myTFs.length > 1
+          ? `<button class="m-chip-cycle" id="mChipCycleBtn">換隊(${myTFs.indexOf(tf) + 1}/${myTFs.length})</button>`
+          : `<button class="m-chip-cycle" id="mChipDrawerBtn">特技▾</button>`
+      }
     `;
 
     chip.onclick = (e) => {
@@ -373,9 +398,10 @@
 
   function openMobileMenuModal() {
     const st = ENG.state;
-    openModal(`
+    openModal(
+      `
       <div class="modal-hdr">
-        <h2>☰ 戰役指揮選單</h2>
+        <h2>☰ 戰役指揮選單 (v3.0)</h2>
         <button class="btn-outline" id="mClose">關閉</button>
       </div>
       <div class="modal-body" style="display:flex;flex-direction:column;gap:10px;">
@@ -383,13 +409,15 @@
         <button class="btn-brass" id="mmScenarios" style="padding:12px;font-size:15px;">🗺 選擇劇本（全 12 個單人劇本）</button>
         <button class="btn-crimson" id="mmDebrief" style="padding:12px;font-size:15px;">📜 查看即時 VP 計分與《戰後簡報表》</button>
         <button class="btn-outline" id="mmBriefing" style="color:#221a13;background:#fff;padding:11px;font-size:14.5px;">📋 劇本簡報、特殊規則與 AI 行動表</button>
-        <button class="btn-outline" id="mmRules" style="color:#221a13;background:#fff;padding:11px;font-size:14.5px;">📖 核心規則速查（木條・圓柱・跨河擲骰）</button>
+        <button class="btn-outline" id="mmRules" style="color:#221a13;background:#fff;padding:11px;font-size:14.5px;">📖 核心規則速查（雙端木條・時間推移・梯隊野戰）</button>
         <button class="btn-outline" id="mmMode" style="color:#221a13;background:#fff;padding:11px;font-size:14.5px;">🔄 切換模式（目前：${
           st.mode === "solitaire" ? "單人對抗虛擬對手 AI" : "雙人同機操控"
         }）</button>
         <button class="btn-outline" id="mmRestart" style="color:#a6221a;background:#fff;border-color:#a6221a;padding:11px;font-size:14.5px;">↺ 重新開始本劇本</button>
       </div>
-    `);
+    `,
+      "user"
+    );
     $("mClose").onclick = closeModal;
     $("mmTutorial").onclick = () => {
       closeModal();
@@ -414,8 +442,36 @@
   }
 
   // =====================================================================
-  // 1:1 SVG BOARD RENDERER (WOODEN STICKS, CYLINDERS & MARKERS)
+  // 1:1 SVG BOARD RENDERER (STATIONS = 0 STICKS VS 1..15 UNDIRECTED STICKS)
   // =====================================================================
+  function drawSvgBadge(parent, x, y, text, fillBg, textCol = "#ffffff") {
+    const w = Math.max(210, text.length * 30 + 36);
+    parent.appendChild(
+      svgEl("rect", {
+        x: x - w / 2,
+        y: y - 34,
+        width: w,
+        height: 60,
+        rx: 15,
+        fill: fillBg,
+        stroke: "#fff6dc",
+        "stroke-width": 5,
+        "pointer-events": "none",
+      })
+    );
+    const bt = svgEl("text", {
+      x,
+      y: y + 7,
+      "text-anchor": "middle",
+      fill: textCol,
+      "font-size": 29,
+      "font-weight": "900",
+      "pointer-events": "none",
+    });
+    bt.textContent = text;
+    parent.appendChild(bt);
+  }
+
   function renderBoardSvg(st) {
     const svg = $("boardSvg");
     svg.innerHTML = "";
@@ -469,8 +525,10 @@
     for (const tf of activeTFs) {
       const stCol = STICK_STYLES[tf.stick] || STICK_STYLES.red;
       const isSel = tf.id === UI.selectedTfId;
+      const shortCode = tf.id.replace("TF-", "");
 
-      if (tf.hexes.length === 1) {
+      if (ENG.isStation(tf)) {
+        // 1. STATION CYLINDER (收束點圓柱 = 0 根木條)
         const hid = tf.hexes[0];
         const h = HEXES[hid];
         const [ox, oy] = nextOffset(hid);
@@ -509,9 +567,9 @@
           grp.appendChild(qTxt);
         }
 
-        grp.appendChild(svgEl("rect", { x: cx - 74, y: cy + 38, width: 148, height: 42, rx: 10, fill: "#221912", stroke: "#ebd096", "stroke-width": 3 }));
-        const lbl = svgEl("text", { x: cx, y: cy + 66, "text-anchor": "middle", fill: "#fff7e4", "font-size": 25, "font-weight": "800" });
-        lbl.textContent = tf.unidentified ? `${tf.id.replace("TF-", "")} 未辨` : `${tf.id.replace("TF-", "")}・${tf.cubes}塊`;
+        grp.appendChild(svgEl("rect", { x: cx - 76, y: cy + 38, width: 152, height: 42, rx: 10, fill: "#221912", stroke: "#ebd096", "stroke-width": 3 }));
+        const lbl = svgEl("text", { x: cx, y: cy + 66, "text-anchor": "middle", fill: "#fff7e4", "font-size": 24, "font-weight": "800" });
+        lbl.textContent = tf.unidentified ? `${shortCode} 未辨` : `${shortCode}・${tf.cubes}塊`;
         grp.appendChild(lbl);
 
         if (tf.contactHex === hid) grp.appendChild(svgEl("image", { href: "assets/markers/contact.png", x: cx + 42, y: cy - 92, width: 74, height: 74 }));
@@ -525,33 +583,39 @@
         });
         gPieces.appendChild(grp);
       } else {
-        const pts = tf.hexes.map((hid) => `${HEXES[hid].x},${HEXES[hid].y}`).join(" ");
-        gTrails.appendChild(
-          svgEl("polyline", {
-            points: pts,
-            fill: "none",
-            stroke: isSel ? "#ffd24c" : stCol.fill,
-            "stroke-width": isSel ? 22 : 14,
-            "stroke-dasharray": "26,18",
-            "stroke-linecap": "round",
-            opacity: isSel ? "0.92" : "0.64",
-          })
-        );
+        // 2. UNDIRECTED TRAJECTORY (1..15 根無方向性行軍木條！)
+        if (tf.hexes.length >= 2) {
+          const pts = tf.hexes.map((hid) => `${HEXES[hid].x},${HEXES[hid].y}`).join(" ");
+          gTrails.appendChild(
+            svgEl("polyline", {
+              points: pts,
+              fill: "none",
+              stroke: isSel ? "#ffd24c" : stCol.fill,
+              "stroke-width": isSel ? 22 : 14,
+              "stroke-dasharray": "26,18",
+              "stroke-linecap": "round",
+              opacity: isSel ? "0.92" : "0.64",
+            })
+          );
+        }
 
-        for (let i = 0; i < tf.hexes.length; i++) {
+        const totalSticks = tf.hexes.length;
+        for (let i = 0; i < totalSticks; i++) {
           const hid = tf.hexes[i];
           const h = HEXES[hid];
           const [ox, oy] = nextOffset(hid);
-          const prevH = HEXES[tf.hexes[Math.max(0, i - 1)]];
-          const nextH = HEXES[tf.hexes[Math.min(tf.hexes.length - 1, i + 1)]];
-          const angDeg = (Math.atan2(nextH.y - prevH.y, nextH.x - prevH.x) * 180) / Math.PI;
+          let angDeg = 0;
+          if (totalSticks >= 2) {
+            const prevH = HEXES[tf.hexes[Math.max(0, i - 1)]];
+            const nextH = HEXES[tf.hexes[Math.min(totalSticks - 1, i + 1)]];
+            angDeg = (Math.atan2(nextH.y - prevH.y, nextH.x - prevH.x) * 180) / Math.PI;
+          }
 
           const sx = h.x + ox;
           const sy = h.y + oy;
           const sw = 286;
           const sh = 60;
-          const isHead = i === tf.hexes.length - 1;
-          const isTail = i === 0;
+          const isEndpoint = i === 0 || i === totalSticks - 1;
 
           const sGrp = svgEl("g", {
             transform: `translate(${sx.toFixed(1)}, ${sy.toFixed(1)}) rotate(${angDeg.toFixed(1)})`,
@@ -564,9 +628,9 @@
           sGrp.appendChild(svgEl("rect", { x: -sw / 2, y: -sh / 2, width: sw, height: sh, rx: 6, fill: stCol.fill, stroke: stCol.edge, "stroke-width": 5 }));
           sGrp.appendChild(svgEl("line", { x1: -sw / 2 + 6, y1: -sh / 2 + 7, x2: sw / 2 - 6, y2: -sh / 2 + 7, stroke: stCol.hi, "stroke-width": 5 }));
 
-          const stickLabel = svgEl("text", { x: 0, y: 10, "text-anchor": "middle", fill: stCol.text, "font-size": 26, "font-weight": "800" });
-          const shortCode = tf.id.replace("TF-", "");
-          stickLabel.textContent = isHead ? `${shortCode} ▶ 最新(#${i + 1})` : isTail ? `${shortCode} 尾(#1)` : `${shortCode} #${i + 1}`;
+          const stickLabel = svgEl("text", { x: 0, y: 10, "text-anchor": "middle", fill: stCol.text, "font-size": 25, "font-weight": "800" });
+          stickLabel.textContent =
+            totalSticks === 1 ? `${shortCode}（1根木條）` : isEndpoint ? `${shortCode} 端點(${totalSticks}根)` : `${shortCode} 軌跡`;
           sGrp.appendChild(stickLabel);
 
           sGrp.addEventListener("click", (ev) => {
@@ -578,7 +642,7 @@
 
           if (tf.intelHexes.includes(hid)) gPieces.appendChild(svgEl("image", { href: "assets/markers/intel.png", x: sx + 56, y: sy - 96, width: 84, height: 84 }));
           if (tf.contactHex === hid) gPieces.appendChild(svgEl("image", { href: "assets/markers/contact.png", x: sx - 134, y: sy - 96, width: 84, height: 84 }));
-          if (isHead && tf.hasDecoy) gPieces.appendChild(svgEl("image", { href: "assets/markers/decoy.png", x: sx - 42, y: sy - 112, width: 84, height: 84 }));
+          if (i === totalSticks - 1 && tf.hasDecoy) gPieces.appendChild(svgEl("image", { href: "assets/markers/decoy.png", x: sx - 42, y: sy - 112, width: 84, height: 84 }));
         }
       }
     }
@@ -588,62 +652,81 @@
       gHighlights.appendChild(svgEl("polygon", { points: hexVerticesStr(sh.x, sh.y, R - 6), class: "hex-selected" }));
     }
 
+    // A. FREE TWO-ENDED TRAJECTORY PLOTTING HIGHLIGHTS (0 MP cost!)
     if (st.marchDraft) {
       const tf = ENG.getTF(st.marchDraft.tfId);
-      const curHex = tf.hexes[tf.hexes.length - 1];
-      const hCur = HEXES[curHex];
-      for (const nb of hCur.nb) {
-        if (tf.hexes.length >= 2 && tf.hexes[tf.hexes.length - 2] === nb) continue;
-        const leg = ENG.checkStepLegality(tf, curHex, nb);
-        if (!leg.ok) continue;
-        const nh = HEXES[nb];
-        const cost = ENG.getStepCost(tf, curHex, nb, st.marchDraft.guideAvail && nh.lv > hCur.lv);
-        const needRiver = Boolean(leg.ferry && st.marchDraft.mode !== "river");
-        const canAfford =
-          needRiver ||
-          st.marchDraft.mpLeft >= cost ||
-          (st.marchDraft.mode === "land" && st.marchDraft.stepsAdded === 0 && st.marchDraft.mpLeft >= 1 && !leg.ferry);
-        if (!canAfford) continue;
-
+      const exts = ENG.getLegalTrajectoryExtensions(tf);
+      const drawnHexes = new Set();
+      for (const ext of exts) {
+        if (drawnHexes.has(ext.hexId)) continue;
+        drawnHexes.add(ext.hexId);
+        const nh = HEXES[ext.hexId];
+        if (!nh) continue;
+        const isRiver = Boolean(ext.ferry);
         const poly = svgEl("polygon", {
           points: hexVerticesStr(nh.x, nh.y, R - 10),
-          class: needRiver ? "hex-step-river" : "hex-step-valid",
+          class: isRiver ? "hex-step-river" : "hex-step-valid",
         });
         poly.addEventListener("click", (ev) => {
           if (UI.cam.moved) return;
           ev.stopPropagation();
-          handleMarchStepClick(nb);
+          handleMarchStepClick(ext.hexId, ext.end);
         });
         gHighlights.appendChild(poly);
-
-        const badgeTxt = needRiver ? `🎲跨河 ${leg.ferry.name}` : `-${cost} MP${nh.lv > hCur.lv ? "(上山)" : ""}`;
-        gHighlights.appendChild(
-          svgEl("rect", {
-            x: nh.x - 115,
-            y: nh.y - 34,
-            width: 230,
-            height: 60,
-            rx: 15,
-            fill: needRiver ? "#c45c0c" : "#1b6b33",
-            stroke: "#fff6dc",
-            "stroke-width": 5,
-            "pointer-events": "none",
-          })
-        );
-        const bt = svgEl("text", {
-          x: nh.x,
-          y: nh.y + 7,
-          "text-anchor": "middle",
-          fill: "#ffffff",
-          "font-size": 31,
-          "font-weight": "900",
-          "pointer-events": "none",
-        });
-        bt.textContent = badgeTxt;
-        gHighlights.appendChild(bt);
+        drawSvgBadge(gHighlights, nh.x, nh.y, isRiver ? `🌉 跨${ext.ferry.name}` : "＋鋪設木條", isRiver ? "#c45c0c" : "#1b6b33");
       }
     }
 
+    // B. INTERACTIVE TIME-LAPSE HIGHLIGHTS (Two-ended MP removal OR Station placement!)
+    if (st.activeTimeLapse) {
+      const tl = st.activeTimeLapse;
+      if (!tl.awaitingStationPick) {
+        const ends = ENG.getRemovableEnds(tl);
+        for (const e of ends) {
+          const eh = HEXES[e.hexId];
+          if (!eh) continue;
+          const poly = svgEl("polygon", {
+            points: hexVerticesStr(eh.x, eh.y, R - 10),
+            class: e.hasIntel ? "hex-remove-intel" : "hex-remove-stick",
+          });
+          poly.addEventListener("click", (ev) => {
+            if (UI.cam.moved) return;
+            ev.stopPropagation();
+            const r = ENG.removeTimeLapseStick(e.hexId);
+            if (!r.ok && r.msg) showBanner(r.msg, true);
+            else hideBanner();
+          });
+          gHighlights.appendChild(poly);
+          drawSvgBadge(
+            gHighlights,
+            eh.x,
+            eh.y,
+            `✂ 拔除 -${e.cost}MP${e.hasIntel ? "(情報)" : ""}`,
+            e.hasIntel ? "#b37409" : "#b82d18"
+          );
+        }
+      } else {
+        for (const hid of tl.removedHexes) {
+          const rh = HEXES[hid];
+          if (!rh) continue;
+          const poly = svgEl("polygon", {
+            points: hexVerticesStr(rh.x, rh.y, R - 10),
+            class: "hex-place-station",
+          });
+          poly.addEventListener("click", (ev) => {
+            if (UI.cam.moved) return;
+            ev.stopPropagation();
+            const r = ENG.pickTimeLapseStationHex(hid);
+            if (!r.ok && r.msg) showBanner(r.msg, true);
+            else hideBanner();
+          });
+          gHighlights.appendChild(poly);
+          drawSvgBadge(gHighlights, rh.x, rh.y, `📍 放圓柱 @ ${hid}`, "#1d7a3c");
+        }
+      }
+    }
+
+    // C. TARGET ACTION CANDIDATES (Signals / Sweep / Engage / Air / Guerrilla)
     const targetCandidates = getActionCandidates(st);
     for (const cand of targetCandidates) {
       const ch = HEXES[cand.hexId];
@@ -657,6 +740,7 @@
       gHighlights.appendChild(poly);
     }
 
+    // D. TUTORIAL SPOTLIGHT RINGS
     const tutHexes = window.ChishuiTutorial ? window.ChishuiTutorial.getTargetHexes() : [];
     for (const thid of tutHexes) {
       const th = HEXES[thid];
@@ -716,7 +800,7 @@
 
     if (UI.actionMode === "signals") {
       for (const e of st.tfs) {
-        if (e.offmap || e.eliminated || e.completed || e.side !== opp) continue;
+        if (e.offmap || e.eliminated || e.completed || e.side !== opp || ENG.isStation(e)) continue;
         for (const ih of e.intelHexes) list.push({ mode: "signals", targetTf: e, hexId: ih });
       }
     } else if (UI.actionMode === "sweep" && selTF && selTF.side === side) {
@@ -754,31 +838,114 @@
   function executeCandidateAction(cand) {
     UI.actionMode = null;
     hideBanner();
-    if (cand.mode === "signals") ENG.actionSignals(cand.targetTf.id, cand.hexId);
-    else if (cand.mode === "sweep") ENG.actionSweep(cand.activeTf.id, cand.targetTf.id, cand.hexId);
-    else if (cand.mode === "engage") ENG.actionEngage(cand.activeTf.id, cand.targetTf.id, cand.hexId);
-    else if (cand.mode === "air") ENG.actionAirStrike(cand.targetTf.id, cand.hexId);
-    else if (cand.mode === "guerrilla") ENG.actionGuerrilla(cand.activeTf.id, cand.targetTf.id, cand.hexId, "ambush");
+    const st = ENG.state;
+
+    if (cand.mode === "signals") {
+      // Optional friendly trajectory Time Lapse in the same hex (Atlantic Chase p. 22 & p. 45)
+      const coFriendlyTrajs = st.tfs.filter(
+        (t) => !t.offmap && !t.eliminated && !t.completed && t.side === st.initiative && !ENG.isStation(t) && t.hexes.includes(cand.hexId)
+      );
+      if (coFriendlyTrajs.length > 0 && st.scenarioNum !== 0) {
+        openModal(
+          `
+          <div class="modal-hdr">
+            <h2>📡 情報鎖定 — ${cand.hexId} ${HEXES[cand.hexId].name || ""}</h2>
+            <button class="btn-outline" id="mClose">取消</button>
+          </div>
+          <div class="modal-body" style="display:flex;flex-direction:column;gap:10px;">
+            <p>即將把敵方 <b>${cand.targetTf.name}</b> 強制收束為 <b>${cand.hexId} 收束點（圓柱）</b>。同格有我方木條軌跡，您可自選是否順帶對其中 1 支執行時間推移：</p>
+            <button class="btn-crimson" id="sigBtnNoContract" style="padding:11px;font-size:14.5px;">⚡ 直接鎖定敵軍（我方軌跡保持不動）</button>
+            ${coFriendlyTrajs
+              .map(
+                (f) =>
+                  `<button class="btn-brass" data-sig-contract="${f.id}" style="padding:11px;font-size:14px;">✂ 鎖定敵軍 ＋ 順帶收攏我方【${f.name}】軌跡</button>`
+              )
+              .join("")}
+          </div>
+        `,
+          "user"
+        );
+        $("mClose").onclick = closeModal;
+        $("sigBtnNoContract").onclick = () => {
+          closeModal();
+          ENG.actionSignals(cand.targetTf.id, cand.hexId, null);
+        };
+        $("modalCard").querySelectorAll("[data-sig-contract]").forEach((b) => {
+          b.onclick = () => {
+            closeModal();
+            ENG.actionSignals(cand.targetTf.id, cand.hexId, b.getAttribute("data-sig-contract"));
+          };
+        });
+        return;
+      }
+      ENG.actionSignals(cand.targetTf.id, cand.hexId, null);
+    } else if (cand.mode === "sweep") {
+      ENG.actionSweep(cand.activeTf.id, cand.targetTf.id, cand.hexId);
+    } else if (cand.mode === "engage") {
+      ENG.actionEngage(cand.activeTf.id, cand.targetTf.id, cand.hexId);
+    } else if (cand.mode === "air") {
+      ENG.actionAirStrike(cand.targetTf.id, cand.hexId);
+    } else if (cand.mode === "guerrilla") {
+      const canAmbush =
+        ENG.isStation(cand.targetTf) || cand.targetTf.intelHexes.includes(cand.hexId) || cand.targetTf.contactHex === cand.hexId;
+      const canIntel = !ENG.isStation(cand.targetTf) && !cand.targetTf.intelHexes.includes(cand.hexId);
+
+      if (canAmbush && canIntel) {
+        openModal(
+          `
+          <div class="modal-hdr">
+            <h2>🌲 游擊戰術選擇 — ${cand.hexId} ${HEXES[cand.hexId].name || ""}</h2>
+            <button class="btn-outline" id="mClose">取消</button>
+          </div>
+          <div class="modal-body" style="display:flex;flex-direction:column;gap:10px;">
+            <button class="btn-crimson" id="gBtnAmbush" style="padding:11px;font-size:14.5px;">🗡 發動【游擊伏擊】（檢定打擊敵方兵力木塊）</button>
+            <button class="btn-brass" id="gBtnIntel" style="padding:11px;font-size:14.5px;">👁 執行【游擊偵察】（直接對敵軌跡掛上「情報」標記）</button>
+          </div>
+        `,
+          "user"
+        );
+        $("mClose").onclick = closeModal;
+        $("gBtnAmbush").onclick = () => {
+          closeModal();
+          ENG.actionGuerrilla(cand.activeTf.id, cand.targetTf.id, cand.hexId, "ambush");
+        };
+        $("gBtnIntel").onclick = () => {
+          closeModal();
+          ENG.actionGuerrilla(cand.activeTf.id, cand.targetTf.id, cand.hexId, "intel");
+        };
+      } else if (canAmbush) {
+        ENG.actionGuerrilla(cand.activeTf.id, cand.targetTf.id, cand.hexId, "ambush");
+      } else {
+        ENG.actionGuerrilla(cand.activeTf.id, cand.targetTf.id, cand.hexId, "intel");
+      }
+    }
   }
 
-  function handleMarchStepClick(toHex) {
-    const res = ENG.stepMarch(toHex);
-    if (res.needRiverRoll) {
-      UI.pendingRiverTargetHex = toHex;
-      renderAll();
+  function handleMarchStepClick(toHex, preferredEnd = "auto") {
+    const res = ENG.stepMarch(toHex, preferredEnd);
+    if (!res.ok) {
+      if (res.msg) showBanner(res.msg, true);
       return;
     }
-    UI.pendingRiverTargetHex = null;
     UI.selectedHexId = toHex;
-    if (!res.ok && res.msg) showBanner(res.msg, true);
-    else {
-      hideBanner();
-      if (isMobileViewport()) focusHex(toHex, UI.cam.scale);
-    }
+    hideBanner();
+    if (isMobileViewport()) focusHex(toHex, UI.cam.scale);
   }
 
   function onHexOrPieceClicked(hexId, tfId) {
     const st = ENG.state;
+    if (st.activeTimeLapse) {
+      if (st.activeTimeLapse.awaitingStationPick) {
+        const r = ENG.pickTimeLapseStationHex(hexId);
+        if (!r.ok && r.msg) showBanner(r.msg, true);
+        else hideBanner();
+      } else {
+        const r = ENG.removeTimeLapseStick(hexId);
+        if (!r.ok && r.msg) showBanner(r.msg, true);
+        else hideBanner();
+      }
+      return;
+    }
     if (st.marchDraft) {
       handleMarchStepClick(hexId);
       return;
@@ -797,7 +964,7 @@
   }
 
   // =====================================================================
-  // LEFT SIDEBAR / DRAWER: TASK FORCE CARDS & LEADER SKILLS
+  // LEFT SIDEBAR / DRAWER: TASK FORCE CARDS & LEADER SKILLS (v3.0)
   // =====================================================================
   function renderTaskForceList(st) {
     const box = $("tfDisplayList");
@@ -822,7 +989,9 @@
           const uses = st.leaderUses[ln] || 0;
           const ld = LEADERS[ln];
           const canClick = side === controlledSide && st.initiative === side && uses > 0;
-          html += `<button class="skill-btn" data-hq-skill="${ln}" ${canClick ? "" : "disabled"} title="${ld.desc}">★ ${ln}：${ld.skillName} (${uses})</button>`;
+          html += `<button class="skill-btn" data-hq-skill="${ln}" ${canClick ? "" : "disabled"} title="${ld ? ld.desc : ""}">★ ${ln}：${
+            ld ? ld.skillName : ""
+          } (${uses})</button>`;
         }
         if (side === st.playerSide) {
           st.reinforcements.forEach((rf, idx) => {
@@ -844,8 +1013,8 @@
         card.className = `tf-card stick-${tf.stick} ${UI.selectedTfId === tf.id ? "selected" : ""}`;
         card.setAttribute("data-tf-card", tf.id);
         const sticks = ENG.getStickCount(tf);
-        const isCylOnMap = !tf.offmap && !tf.eliminated && !tf.completed && tf.hexes.length === 1;
-        const isCylParked = !tf.offmap && !tf.eliminated && !tf.completed && tf.hexes.length > 1;
+        const isCylOnMap = ENG.isStation(tf);
+        const isCylParked = !tf.offmap && !tf.eliminated && !tf.completed && !isCylOnMap;
         const locTxt = tf.eliminated
           ? "✖ 已潰散"
           : tf.completed
@@ -854,7 +1023,9 @@
           ? "場外待命"
           : isCylOnMap
           ? `收束點圓柱 @ ${tf.hexes[0]}`
-          : `木條 ${sticks}/15 根 (頭:${tf.hexes[tf.hexes.length - 1]})`;
+          : sticks === 1
+          ? `木條 1/15 根 @ ${tf.hexes[0]}`
+          : `木條 ${sticks}/15 根 (${tf.hexes[0]}↔${tf.hexes[tf.hexes.length - 1]})`;
 
         const portraitHtml =
           !tf.unidentified && tf.leaders.length > 0
@@ -863,17 +1034,19 @@
 
         let cubesHtml = "";
         if (tf.unidentified) {
-          cubesHtml = `<span style="font-size:11.5px;color:#6e5d49;font-weight:700;">迷霧未辨識（基礎 ${ENG.getLandMP(tf)} MP）</span>`;
+          cubesHtml = `<span style="font-size:11.5px;color:#6e5d49;font-weight:700;">迷霧未辨識（交戰/受創時揭曉）</span>`;
         } else if (!tf.eliminated && !tf.completed) {
-          for (let i = 0; i < tf.cubes; i++) cubesHtml += `<span class="cube-icon cube-${tf.stick}"></span>`;
-          cubesHtml += `<span style="font-size:11.5px;font-weight:700;margin-left:3px;">${tf.cubes}塊</span>`;
+          const echelonCnt = Math.ceil(tf.cubes / 3);
+          cubesHtml += renderGroupedCubesHtml(tf.stick, tf.cubes);
+          cubesHtml += `<span style="font-size:11px;font-weight:800;margin-left:3px;color:#3d2f20;">${tf.cubes}塊(${formatTroops(tf)}・${echelonCnt}梯隊)</span>`;
         }
 
         const cylClass = isCylParked ? `cylinder-socket parked cyl-${tf.stick}` : "cylinder-socket";
         const cylHtml = isCylParked ? `<div>圓柱<br/>在座</div>` : isCylOnMap ? `<div>圓柱<br/>在圖</div>` : `<div>—</div>`;
 
         let tagsHtml = "";
-        if (tf.hasBaggage) tagsHtml += `<span class="mini-tag tag-baggage">大搬家輜重</span>`;
+        if (ENG.isRiverSpanning(tf)) tagsHtml += `<span class="mini-tag tag-intel">跨河移除擲1d6</span>`;
+        if (tf.hasBaggage) tagsHtml += `<span class="mini-tag tag-baggage">大搬家(2MP)</span>`;
         if (tf.hasDecoy) tagsHtml += `<span class="mini-tag tag-decoy">假主力空城計</span>`;
         if (tf.evasive > 0) tagsHtml += `<span class="mini-tag tag-evasive">迴避機動</span>`;
         if (tf.contactHex) tagsHtml += `<span class="mini-tag tag-contact">接觸@${tf.contactHex}</span>`;
@@ -901,7 +1074,7 @@
             <div class="tf-info-col">
               <div class="tf-meta-row">
                 <span>${tf.unidentified ? "未辨識指揮官" : tf.leaders.join("、") || "地方指揮官"}</span>
-                ${!tf.eliminated && !tf.completed && !tf.offmap ? `<span class="mp-badge">陸地 ${ENG.getLandMP(tf)} MP</span>` : ""}
+                ${!tf.eliminated && !tf.completed && !tf.offmap ? `<span class="mp-badge">移除 ${ENG.getTimeLapseMP(tf)} MP</span>` : ""}
               </div>
               <div class="cubes-row">${cubesHtml}</div>
             </div>
@@ -912,6 +1085,7 @@
 
         card.addEventListener("click", (e) => {
           if (e.target.tagName === "BUTTON") return;
+          if (st.activeTimeLapse || st.marchDraft) return;
           UI.selectedTfId = tf.id;
           if (tf.hexes.length > 0) {
             UI.selectedHexId = tf.hexes[tf.hexes.length - 1];
@@ -955,7 +1129,8 @@
 
   function triggerSkillUI(leaderName) {
     if (leaderName === "毛澤東") {
-      openModal(`
+      openModal(
+        `
         <div class="modal-hdr">
           <h2>★ 毛澤東【四渡奇謀】（預擲 2d6 調整航跡總數）</h2>
           <button class="btn-outline" id="mClose">取消</button>
@@ -965,7 +1140,9 @@
           <button class="btn-brass" id="maoPlus" style="padding:12px;font-size:15px;">▲ 增加航跡總數 (+2d6)：隱蔽行蹤、閃避敵軍搜索與空襲</button>
           <button class="btn-crimson" id="maoMinus" style="padding:12px;font-size:15px;">▼ 減少航跡總數 (-2d6)：精準合圍、提升搜索或圍殲命中率</button>
         </div>
-      `);
+      `,
+        "user"
+      );
       $("mClose").onclick = closeModal;
       $("maoPlus").onclick = () => {
         closeModal();
@@ -989,7 +1166,7 @@
   }
 
   // =====================================================================
-  // BOTTOM ACTION DOCK
+  // BOTTOM ACTION DOCK (FREE TRAJECTORY / INTERACTIVE TIME LAPSE / 9 ACTIONS)
   // =====================================================================
   function renderActionDock(st) {
     const dock = $("actionDock");
@@ -1008,6 +1185,80 @@
       return;
     }
 
+    // 1. INTERACTIVE TIME LAPSE (時間推移 ＝ 花費 MP 從任意一端拔除木條！)
+    if (st.activeTimeLapse) {
+      dock.classList.add("dock-wrap-mode");
+      const tl = st.activeTimeLapse;
+      const tf = ENG.getTF(tl.tfId);
+
+      if (tl.awaitingStationPick) {
+        dock.innerHTML = `
+          <span style="color:#6df08c;font-size:13px;font-weight:800;">
+            📍 【${tf.name}】木條已全數拔除！請點選剛拔除木條的任意一格放上【收束點圓柱】：
+          </span>
+          ${tl.removedHexes
+            .map(
+              (hid) =>
+                `<button class="btn-brass" data-pick-st="${hid}">📍 放於 ${hid} ${HEXES[hid].name || ""}</button>`
+            )
+            .join("")}
+        `;
+        dock.querySelectorAll("[data-pick-st]").forEach((b) => {
+          b.onclick = () => {
+            ENG.pickTimeLapseStationHex(b.getAttribute("data-pick-st"));
+            hideBanner();
+          };
+        });
+        return;
+      }
+
+      const ends = ENG.getRemovableEnds(tl);
+      const canStop = ENG.canStopTimeLapseVoluntarily(tl);
+      const canLinBoost = tl.spanning && tl.removedHexes.length === 0 && tl.mpLeft < 6 && tf.leaders.includes("林彪") && st.leaderUses["林彪"] > 0;
+      const canZhuBoost = tl.spanning && tl.removedHexes.length === 0 && tl.mpLeft < 6 && ENG.canUseSkill(tf.side, "朱德");
+
+      dock.innerHTML = `
+        <span style="color:#fff5dc;font-size:13px;font-weight:700;">
+          ✂ 【${tl.reasonLabel}】${tf.name}（剩 ${tf.hexes.length} 根木條）｜${
+        tl.spanning ? `跨河擲骰 ` : "固定公式 "
+      }可用 <b style="color:#ffcf5c;font-size:15px;">${tl.mpLeft} MP</b>：
+        </span>
+        ${ends
+          .map(
+            (e) =>
+              `<button class="btn-crimson" data-tl-rem="${e.hexId}">✂ 拔 ${e.hexId} ${HEXES[e.hexId].name || ""} (-${e.cost}MP${
+                e.hasIntel ? "・情報限制" : ""
+              })</button>`
+          )
+          .join("")}
+        ${canLinBoost ? `<button class="btn-brass" id="btnLinTL">★ 林彪直取 6MP</button>` : ""}
+        ${canZhuBoost ? `<button class="btn-brass" id="btnZhuTL">★ 朱德改骰 6MP</button>` : ""}
+        <button class="btn-brass" id="btnAutoTimeLapse">⚡ 自動拔除</button>
+        ${canStop ? `<button class="btn-outline" id="btnStopTimeLapse">✓ 保留情報段結束</button>` : ""}
+      `;
+      dock.querySelectorAll("[data-tl-rem]").forEach((b) => {
+        b.onclick = () => {
+          const r = ENG.removeTimeLapseStick(b.getAttribute("data-tl-rem"));
+          if (!r.ok && r.msg) showBanner(r.msg, true);
+          else hideBanner();
+        };
+      });
+      if ($("btnLinTL")) $("btnLinTL").onclick = () => ENG.boostRiverTimeLapseTo6("林彪");
+      if ($("btnZhuTL")) $("btnZhuTL").onclick = () => ENG.boostRiverTimeLapseTo6("朱德");
+      $("btnAutoTimeLapse").onclick = () => {
+        ENG.autoFinishTimeLapse();
+        hideBanner();
+      };
+      if ($("btnStopTimeLapse")) {
+        $("btnStopTimeLapse").onclick = () => {
+          ENG.stopTimeLapseVoluntarily();
+          hideBanner();
+        };
+      }
+      return;
+    }
+
+    // 2. SOLITAIRE AI TURN
     if (st.mode === "solitaire" && st.initiative === st.enemySide && !st.pendingInitiative && !st.battle) {
       dock.classList.add("dock-wrap-mode");
       const oppLbl = st.enemySide === "red" ? "紅方 AI" : "國方 AI";
@@ -1023,69 +1274,33 @@
 
     stopAiAuto();
 
+    // 3. FREE TWO-ENDED TRAJECTORY PLOTTING (1. 行軍佈勢 — 免花 MP、跨河鋪設不擲骰！)
     if (st.marchDraft) {
       dock.classList.add("dock-wrap-mode");
       const tf = ENG.getTF(st.marchDraft.tfId);
-      let riverPromptHtml = "";
-      if (UI.pendingRiverTargetHex) {
-        const curHex = tf.hexes[tf.hexes.length - 1];
-        const f = FERRIES[[curHex, UI.pendingRiverTargetHex].sort().join("-")];
-        const canLin = tf.leaders.includes("林彪") && st.leaderUses["林彪"] > 0;
-        const canZhu = ENG.canUseSkill(tf.side, "朱德");
-        riverPromptHtml = `
-          <button class="btn-crimson" id="btnRollRiver">🎲 擲渡河骰跨【${f ? f.name : "渡口"}】</button>
-          ${canLin ? `<button class="btn-brass" id="btnLinRiver">★ 林彪直取 6MP</button>` : ""}
-          ${canZhu ? `<button class="btn-brass" id="btnZhuRiver">★ 朱德改骰 6</button>` : ""}
-        `;
-      }
+      const sticks = ENG.getStickCount(tf);
       dock.innerHTML = `
         <span style="color:#fff5dc;font-size:13px;font-weight:700;">
-          【鋪木條】${tf.id.replace("TF-", "")} (${ENG.getStickCount(tf)}/15根)｜剩餘 <b style="color:#6df08c;font-size:15px;">${st.marchDraft.mpLeft} MP</b>
+          【鋪設情報軌跡（免花 MP）】${tf.id.replace("TF-", "")} ${tf.name}：場上 <b style="color:#6df08c;font-size:15px;">${sticks} / 15</b> 根木條（可從兩端點選綠／橘框格延伸）
         </span>
-        ${riverPromptHtml}
-        <button class="btn-brass" id="btnCommitMarch">✓ 確認鋪設</button>
-        <button class="btn-outline" id="btnCancelMarch">✕ 取消</button>
+        <button class="btn-brass" id="btnCommitMarch">✓ 確認鋪設（保權）</button>
+        <button class="btn-outline" id="btnCancelMarch">✕ 取消復原</button>
       `;
       $("btnCommitMarch").onclick = () => {
-        UI.pendingRiverTargetHex = null;
         UI.actionMode = null;
         const r = ENG.commitMarch();
         if (!r.ok && r.msg) showBanner(r.msg, true);
         else hideBanner();
       };
       $("btnCancelMarch").onclick = () => {
-        UI.pendingRiverTargetHex = null;
         UI.actionMode = null;
         ENG.cancelMarch();
         hideBanner();
       };
-      if ($("btnRollRiver")) {
-        $("btnRollRiver").onclick = () => {
-          const toH = UI.pendingRiverTargetHex;
-          UI.pendingRiverTargetHex = null;
-          ENG.rollRiverForDraft(false, false);
-          if (toH) ENG.stepMarch(toH);
-        };
-      }
-      if ($("btnLinRiver")) {
-        $("btnLinRiver").onclick = () => {
-          const toH = UI.pendingRiverTargetHex;
-          UI.pendingRiverTargetHex = null;
-          ENG.rollRiverForDraft(true, false);
-          if (toH) ENG.stepMarch(toH);
-        };
-      }
-      if ($("btnZhuRiver")) {
-        $("btnZhuRiver").onclick = () => {
-          const toH = UI.pendingRiverTargetHex;
-          UI.pendingRiverTargetHex = null;
-          ENG.rollRiverForDraft(false, true);
-          if (toH) ENG.stepMarch(toH);
-        };
-      }
       return;
     }
 
+    // 4. STANDARD 9-ACTION COMMAND DOCK
     const side = st.initiative;
     const opp = side === "red" ? "kmt" : "red";
     let selTF = ENG.getTF(UI.selectedTfId);
@@ -1094,11 +1309,11 @@
       if (selTF) UI.selectedTfId = selTF.id;
     }
 
-    const canMarch = Boolean(selTF && selTF.hexes.length < 15);
-    const canPass = Boolean(selTF && selTF.hexes.length > 1);
-    const anyTrajToPass = st.tfs.some((t) => !t.offmap && !t.eliminated && !t.completed && t.side === side && t.hexes.length > 1);
+    const canMarch = Boolean(selTF && (ENG.isStation(selTF) || selTF.hexes.length < 15));
+    const canPass = Boolean(selTF && !ENG.isStation(selTF));
+    const anyTrajToPass = st.tfs.some((t) => !t.offmap && !t.eliminated && !t.completed && t.side === side && !ENG.isStation(t));
     const canReorg = Boolean(selTF && ENG.isStation(selTF));
-    const hasSignals = st.tfs.some((e) => !e.offmap && !e.eliminated && e.side === opp && e.intelHexes.length > 0);
+    const hasSignals = st.tfs.some((e) => !e.offmap && !e.eliminated && e.side === opp && !ENG.isStation(e) && e.intelHexes.length > 0);
     const hasSweep = Boolean(
       selTF && selTF.hexes.some((h) => st.tfs.some((e) => !e.offmap && !e.eliminated && e.side === opp && !ENG.isStation(e) && e.hexes.includes(h)))
     );
@@ -1112,21 +1327,23 @@
       selTF && selTF.stick === "black" && selTF.hexes.some((h) => st.tfs.some((e) => !e.offmap && !e.eliminated && e.side === opp && e.hexes.includes(h)))
     );
     const brkHexes = st.scenario.structured.breakoutHexes || [];
+    const minRvOk = !st.scenario.structured.minRvForBreakout || st.markers.rvRemovedCount >= st.scenario.structured.minRvForBreakout;
     const canBreakout = Boolean(
       selTF &&
         side === "red" &&
+        minRvOk &&
         ENG.getStickCount(selTF) <= 6 &&
         selTF.intelHexes.length === 0 &&
-        brkHexes.includes(selTF.hexes[selTF.hexes.length - 1])
+        selTF.hexes.some((h) => brkHexes.includes(h))
     );
 
     const actions = [
       {
         id: "march",
         name: "1. 行軍佈勢",
-        sub: selTF ? `鋪軌(${ENG.getLandMP(selTF)}MP)` : "選中縱隊",
+        sub: selTF ? `免MP鋪軌(${ENG.getStickCount(selTF)}/15)` : "選中縱隊",
         enabled: canMarch,
-        tip: "鋪設木條軌跡（上限 15 根）；跨渡口時擲 1d6 渡河骰。",
+        tip: "鋪設無方向情報木條（上限 15 根）：完全不花 MP、跨河鋪設不擲骰，可從兩端自由延伸並保留主動權！",
         fn: () => {
           UI.actionMode = null;
           setMobileDrawer("map");
@@ -1138,15 +1355,21 @@
       {
         id: "pass",
         name: "2. 休整收攏",
-        sub: canPass ? (ENG.isRiverSpanning(selTF) ? "跨河擲骰收尾" : "收尾釋放木條") : anyTrajToPass ? "請選軌跡隊" : "移交主動權",
+        sub: canPass
+          ? ENG.isRiverSpanning(selTF)
+            ? "跨河擲1d6拔木條"
+            : `花${ENG.getTimeLapseMP(selTF)}MP拔木條`
+          : anyTrajToPass
+          ? "請選木條隊"
+          : "移交主動權",
         enabled: true,
-        tip: "收回舊端木條並移交主動權。",
+        tip: "執行時間推移：花費移動力 MP（跨河改擲 1d6 MP）從任意一端拔除木條，完成後移交主動權。",
         fn: () => {
           UI.actionMode = null;
           setMobileDrawer("map");
           if (canPass) ENG.actionPass(selTF.id);
           else if (!anyTrajToPass) ENG.actionDirectHandover();
-          else showBanner("請先點選一支有 2 根以上木條的己方軌跡進行休整收攏！", true);
+          else showBanner("請先點選一支場上有木條的己方軌跡執行休整收攏！", true);
         },
       },
       {
@@ -1154,7 +1377,7 @@
         name: "3. 整編／會合",
         sub: "奪船/扎西/會合",
         enabled: canReorg,
-        tip: "收束點（圓柱）專用：奪船、扎西整編、啟動會合點或同格調撥木塊。",
+        tip: "收束點（圓柱）專用：奪船、扎西整編、啟動會合點或同格圓柱調撥 10mm 木塊。",
         fn: () => openReorgModal(selTF),
       },
       {
@@ -1162,7 +1385,7 @@
         name: "4. 情報鎖定",
         sub: "強轉敵圓柱",
         enabled: hasSignals,
-        tip: "將帶情報之敵軌跡強制收攏為收束點（圓柱）。",
+        tip: "將附有情報標記之敵軌跡強制收束為收束點（圓柱），結尾對手擲奪取主動權（SI）。",
         fn: () => {
           setMobileDrawer("map");
           toggleTargetMode("signals", "請點選紅框敵方「情報」軌跡格！");
@@ -1173,7 +1396,7 @@
         name: "5. 搜索包抄",
         sub: "打同格敵木條",
         enabled: hasSweep,
-        tip: "攻擊同格敵方木條軌跡。",
+        tip: "攻擊同格敵方木條軌跡（完成後參戰軌跡執行時間推移）。",
         fn: () => {
           setMobileDrawer("map");
           toggleTargetMode("sweep", "請點選紅框格對敵木條發動【搜索包抄】！");
@@ -1181,13 +1404,13 @@
       },
       {
         id: "engage",
-        name: "6. 圍殲伏擊",
+        name: "6. 圍殲交戰",
         sub: "打同格敵圓柱",
         enabled: hasEngage,
-        tip: "攻擊同格敵方收束點（圓柱）進入山地野戰板！",
+        tip: "攻擊同格敵方收束點（圓柱），進入方案 A【梯隊分堆制】三區山地野戰板！",
         fn: () => {
           setMobileDrawer("map");
-          toggleTargetMode("engage", "請點選紅框格對敵圓柱發動【圍殲伏擊】！");
+          toggleTargetMode("engage", "請點選紅框格對敵圓柱發動【圍殲交戰】！");
         },
       },
       {
@@ -1203,21 +1426,21 @@
       },
       {
         id: "guerrilla",
-        name: "8. 游擊伏擊",
-        sub: "黑木條高山+2",
+        name: "8. 游擊／偵察",
+        sub: "掛情報或伏擊",
         enabled: hasGuerrilla,
-        tip: "黑木條游擊隊伏擊同格敵軍。",
+        tip: "黑木條游擊隊對同格敵軌跡掛上情報，或對敵圓柱／帶情報敵木條發動高山伏擊（+2）。",
         fn: () => {
           setMobileDrawer("map");
-          toggleTargetMode("guerrilla", "請點選紅框同格敵軍發動【游擊伏擊】！");
+          toggleTargetMode("guerrilla", "請點選紅框同格敵軍執行【游擊偵察／伏擊】！");
         },
       },
       {
         id: "breakout",
         name: "9. 戰略突圍",
-        sub: "≤6木條無情報",
+        sub: "≤6木條對手先SI",
         enabled: canBreakout,
-        tip: "於突圍／會師目標格完成戰略突圍！",
+        tip: "於突圍／會師目標格宣告突圍：對手先擲奪取主動權（SI），對手失敗則突圍成功並保權！",
         fn: () => {
           const r = ENG.actionBreakout(selTF.id);
           if (!r.ok) showBanner(r.msg, true);
@@ -1261,7 +1484,7 @@
     }
     UI.aiTimer = setInterval(() => {
       const st = ENG.state;
-      if (!st || st.ended || st.battle || st.pendingInitiative || st.initiative !== st.enemySide) {
+      if (!st || st.ended || st.battle || st.pendingInitiative || st.activeTimeLapse || st.initiative !== st.enemySide) {
         stopAiAuto();
         renderAll();
         return;
@@ -1298,22 +1521,22 @@
         <span style="background:#35291e;color:#ebd096;padding:1px 7px;border-radius:4px;font-size:11.5px;">${h.prov}省｜${lvSpec.label} (${h.elev}m)</span>
       </div>
       <div style="font-size:12px;color:#5a4a38;margin-bottom:6px;">
-        ▪ 地形效果：${
+        ▪ 時間推移消耗：${
           h.lv === 0
-            ? "<b>0級淺綠盆地（國軍空襲/搜索 +1）</b>"
+            ? "<b>0級淺綠盆地（國軍空襲/搜索 +1；拔木條上山 2 MP）</b>"
             : h.fog
             ? "<b>≥5級永久山霧（禁空襲、迴避加倍 -2/+2、野戰 2 輪）</b>"
-            : "標準山地（無公路上山 2 MP，平地/下山/公路 1 MP）"
+            : "標準山地（時間推移無公路拔往高處 2 MP，平地/下山/公路 1 MP）"
         }
-        ${h.pass ? "<br/>▪ <b>雄關隘口 )(</b>：山地野戰第 1 輪守方自動掩護 (-1)" : ""}
-        ${h.air ? "<br/>▪ <b>航空基地 ✚</b>：國軍 2 格內常態空襲與空援" : ""}
+        ${h.pass ? "<br/>▪ <b>雄關隘口 )(</b>：非奇襲山地野戰第 1 輪守軍各梯隊自動掩護 (-1)" : ""}
+        ${h.air ? "<br/>▪ <b>航空基地 ✚</b>：紅軍木條進入掛情報；國軍 2 格內常態空襲與空援" : ""}
         ${st.markers.rv.has(h.id) ? "<br/>▪ <b style='color:#286634;'>【會合點標記】</b>：收束點圓柱停駐時按「3.整編／會合」啟動！" : ""}
-        ${st.markers.militia.has(h.id) ? "<br/>▪ <b style='color:#9c261c;'>【民團封鎖】</b>：紅軍進入掛情報，★渡口奪船 -1" : ""}
+        ${st.markers.militia.has(h.id) ? "<br/>▪ <b style='color:#9c261c;'>【民團封鎖】</b>：紅軍木條進入掛情報，★渡口奪船 -1" : ""}
       </div>
     `;
 
     if (adjFerries.length > 0) {
-      html += `<div style="margin-bottom:6px;font-size:12px;"><b>鄰接渡口：</b>`;
+      html += `<div style="margin-bottom:6px;font-size:12px;"><b>鄰接渡口（跨河軌跡時間推移改擲 1d6 MP）：</b>`;
       for (const f of adjFerries) {
         const hasBoat = st.markers.boats.has(f.key);
         const burned = st.markers.burnedFerries.has(f.key) || st.markers.kmtFortFerries.has(f.key);
@@ -1327,7 +1550,9 @@
     if (tfsHere.length > 0) {
       html += `<div style="font-size:12px;"><b>格內縱隊：</b>`;
       for (const t of tfsHere) {
-        const form = ENG.isStation(t) ? "收束點（圓柱）" : `軌跡木條 #${t.hexes.indexOf(h.id) + 1}/${t.hexes.length}`;
+        const form = ENG.isStation(t)
+          ? `收束點（圓柱・0段）`
+          : `無方向木條軌跡（共 ${t.hexes.length} 根${t.intelHexes.includes(h.id) ? "・附情報" : ""}）`;
         html += `<div style="padding:4px 7px;margin-top:4px;background:#efe6d2;border-radius:4px;border-left:3px solid ${
           STICK_STYLES[t.stick].fill
         };"><b>${t.id.replace("TF-", "")} ${t.name}</b> — ${form}</div>`;
@@ -1354,15 +1579,17 @@
   }
 
   // =====================================================================
-  // MODALS
+  // MODALS (REORG / OPTION A MULTI-ECHELON BATTLE BOARD / INITIATIVE / RULES)
   // =====================================================================
-  function openModal(html) {
+  function openModal(html, kind = "user") {
+    UI.modalKind = kind;
     $("modalCard").innerHTML = html;
     $("modalBackdrop").classList.remove("hidden");
     if (window.ChishuiTutorial) window.ChishuiTutorial.sync();
   }
 
   function closeModal() {
+    UI.modalKind = null;
     $("modalBackdrop").classList.add("hidden");
     if (window.ChishuiTutorial) window.ChishuiTutorial.sync();
   }
@@ -1385,13 +1612,13 @@
 
     let body = `<p style="margin-bottom:12px;">當前選中收束點（圓柱）：<b>${tf.name}</b>（位於 <b>${hid} ${
       HEXES[hid].name || ""
-    }</b>，<b>${tf.cubes}</b> 顆木塊 → 陸地 <b>${ENG.getLandMP(tf)} MP</b>）</p><div style="display:flex;flex-direction:column;gap:10px;">`;
+    }</b>，<b>${tf.cubes}</b> 顆木塊 ${formatTroops(tf)} → 時間推移 <b>${ENG.getTimeLapseMP(tf)} MP</b>）</p><div style="display:flex;flex-direction:column;gap:10px;">`;
 
     if (hasRV) {
       body += `<button class="btn-brass" id="mBtnRV" style="padding:11px;font-size:14.5px;">★ 啟動所在格【會合點】任務（宿營疑兵／籌糧／奪取糧庫）</button>`;
     }
     if (canZhaxi) {
-      body += `<button class="btn-crimson" id="mBtnZhaxi" style="padding:11px;font-size:14.5px;">★ 執行【扎西整編（1206）】（移除大搬家，全紅木條 +1 MP！）</button>`;
+      body += `<button class="btn-crimson" id="mBtnZhaxi" style="padding:11px;font-size:14.5px;">★ 執行【扎西整編（1206）】（卸除大搬家輜重，軍委恢復高速 MP！）</button>`;
     }
     for (const f of breakoutFerries) {
       if (tf.side === "red") {
@@ -1406,7 +1633,7 @@
       body += `<button class="btn-crimson" id="mBtnKmtBurn" style="padding:11px;font-size:14px;">🔥 於 ${f.name} 執行「毀船封渡」（+1 VP）</button>`;
     }
     if (coFriendly.length > 0) {
-      body += `<div style="background:#ebe1cc;padding:10px;border-radius:8px;"><b>同格收束點兵力木塊調撥：</b><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">`;
+      body += `<div style="background:#ebe1cc;padding:10px;border-radius:8px;"><b>同格收束點 10mm 兵力木塊調撥：</b><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">`;
       for (const o of coFriendly) {
         body += `<button class="btn-outline" style="color:#221a13;background:#fff;" data-give-to="${o.id}">${tf.name} 撥 1 塊 ➔ ${o.name} (${o.cubes}塊)</button>`;
         body += `<button class="btn-outline" style="color:#221a13;background:#fff;" data-take-from="${o.id}">${o.name} (${o.cubes}塊) 撥 1 塊 ➔ ${tf.name}</button>`;
@@ -1418,13 +1645,16 @@
     }
     body += `</div>`;
 
-    openModal(`
+    openModal(
+      `
       <div class="modal-hdr">
         <h2>整編分合／會合點／渡口奪船</h2>
         <button class="btn-outline" id="mClose">關閉</button>
       </div>
       <div class="modal-body">${body}</div>
-    `);
+    `,
+      "user"
+    );
 
     $("mClose").onclick = closeModal;
     if ($("mBtnRV")) $("mBtnRV").onclick = () => { closeModal(); ENG.actionTriggerRV(tf.id); };
@@ -1444,73 +1674,206 @@
     });
   }
 
+  function ensureBattleManeuverDraft(b, pEchs) {
+    const key = `${b.hexId}-R${b.round}-${b.phase}`;
+    if (UI.battleManeuverRoundKey !== key || !UI.battleManeuverDraft) {
+      UI.battleManeuverRoundKey = key;
+      UI.battleManeuverDraft = {};
+      for (const ech of pEchs) {
+        UI.battleManeuverDraft[ech.id] = {
+          delta: ech.zone < 2 ? 1 : 0,
+          cover: false,
+        };
+      }
+    }
+    return UI.battleManeuverDraft;
+  }
+
   function renderBattleOrInitiativeModal(st) {
     if (st.battle) {
       const b = st.battle;
       const redTF = ENG.getTF(b.redId);
       const kmtTF = ENG.getTF(b.kmtId);
       const h = HEXES[b.hexId];
-      const canFlank =
-        b.phase === "fire" &&
-        !b.redFlankUsed &&
-        b.redZone >= 1 &&
-        st.playerSide === "red" &&
-        redTF.leaders.some((l) => ["林彪", "彭德懷", "陳賡", "羅炳輝"].includes(l));
+      const pSide = st.mode === "hotseat" ? st.initiative : st.playerSide;
+      const pTF = pSide === "red" ? redTF : kmtTF;
+      const pEchs = (pSide === "red" ? b.redEchelons : b.kmtEchelons).filter((e) => e.cubes > 0);
+      const enemyEchs = (pSide === "red" ? b.kmtEchelons : b.redEchelons).filter((e) => e.cubes > 0);
 
-      const unitChip = (tf, cov) => {
-        const pImg = tf.leaders[0] ? `<img src="assets/portraits/${encodeURIComponent(tf.leaders[0])}.webp" />` : "";
+      const canFlank = b.phase === "fire" && pSide === "red" && ENG.canRedCloseAssault(b);
+      const draftOrders = b.phase === "maneuver" ? ensureBattleManeuverDraft(b, pEchs) : null;
+
+      const renderEchelonCard = (ech, tf) => {
+        if (ech.cubes <= 0) return "";
+        const isMine = ech.side === pSide;
+        const tac = ENG.getTacticalVal(tf);
+        const pImg = ech.hasLeader && tf.leaders[0] ? `<img src="assets/portraits/${encodeURIComponent(tf.leaders[0])}.webp" alt="" />` : "";
         let cbs = "";
-        for (let i = 0; i < tf.cubes; i++) cbs += `<span class="cube-icon cube-${tf.stick}"></span>`;
-        return `<div class="b-unit-chip">${pImg}<div><div>${tf.name} (戰${
-          ENG.getTacticalVal(tf) >= 0 ? "+" + ENG.getTacticalVal(tf) : ENG.getTacticalVal(tf)
-        })</div><div style="display:flex;gap:4px;align-items:center;margin-top:3px;flex-wrap:wrap;">${cbs} <span>${tf.cubes}塊(${ENG.getLandMP(
-          tf
-        )}MP)</span> ${cov ? `<span class="mini-tag tag-evasive">掩護-${cov}</span>` : ""}</div></div></div>`;
+        for (let i = 0; i < ech.cubes; i++) cbs += `<span class="cube-icon cube-${ech.stick}"></span>`;
+
+        let controlHtml = "";
+        if (isMine && b.phase === "fire" && enemyEchs.length > 0) {
+          if (enemyEchs.length === 1) {
+            const onlyE = enemyEchs[0];
+            const rng = ENG.getBattleRange(ech.zone, onlyE.zone);
+            controlHtml = `<div style="font-size:11px;color:#5a4630;margin-top:3px;">🎯 目標：${onlyE.label}［${rng.label}］</div>`;
+          } else {
+            controlHtml = `<select class="b-tgt-select" data-ech-tgt="${ech.id}">
+              ${enemyEchs
+                .map((en) => {
+                  const rng = ENG.getBattleRange(ech.zone, en.zone);
+                  return `<option value="${en.id}" ${ech.targetId === en.id ? "selected" : ""}>🎯 打 ${en.label}(${en.cubes}塊)［${rng.label}］</option>`;
+                })
+                .join("")}
+            </select>`;
+          }
+        } else if (isMine && b.phase === "maneuver" && draftOrders && draftOrders[ech.id]) {
+          const ord = draftOrders[ech.id];
+          controlHtml = `<div class="b-man-pills">
+            <button class="b-man-pill ${ord.delta === 1 ? "active" : ""}" data-m-ech="${ech.id}" data-m-delta="1" ${ech.zone >= 2 ? "disabled" : ""}>▲推進</button>
+            <button class="b-man-pill ${ord.delta === 0 ? "active" : ""}" data-m-ech="${ech.id}" data-m-delta="0">●留守</button>
+            <button class="b-man-pill ${ord.delta === -1 ? "active" : ""}" data-m-ech="${ech.id}" data-m-delta="-1" ${ech.zone <= 0 ? "disabled" : ""}>▼後撤</button>
+            <button class="b-man-pill ${ord.cover ? "active" : ""}" data-m-cov="${ech.id}">🛡掩護</button>
+          </div>`;
+        }
+
+        return `<div class="b-unit-chip ech-${ech.side}">
+          ${pImg}
+          <div>
+            <div>${ech.hasLeader ? "★ " : ""}${ech.label}</div>
+            <div style="display:flex;gap:4px;align-items:center;margin-top:3px;flex-wrap:wrap;">
+              ${cbs}
+              <span><b>${ech.cubes}塊</b>(火力+${ech.cubes})</span>
+              ${ech.hasLeader && tac !== 0 ? `<span class="mini-tag tag-intel">將領${tac > 0 ? "+" + tac : tac}</span>` : ""}
+              ${ech.cover > 0 ? `<span class="mini-tag tag-evasive">掩護-${ech.cover}</span>` : ""}
+              ${ech.flankUsed ? `<span class="mini-tag tag-contact">已穿插</span>` : ""}
+            </div>
+            ${controlHtml}
+          </div>
+        </div>`;
       };
 
-      openModal(`
+      const renderZoneEchelons = (list, tf, z) => {
+        const cards = list.filter((e) => e.cubes > 0 && e.zone === z).map((e) => renderEchelonCard(e, tf));
+        return cards.length > 0 ? cards.join("") : `<span style="color:#7b6b58;font-size:12px;">—</span>`;
+      };
+
+      const closeCards = [
+        ...b.kmtEchelons.filter((e) => e.cubes > 0 && e.zone === 2).map((e) => renderEchelonCard(e, kmtTF)),
+        ...b.redEchelons.filter((e) => e.cubes > 0 && e.zone === 2).map((e) => renderEchelonCard(e, redTF)),
+      ];
+
+      let phaseButtonsHtml = "";
+      if (b.phase === "fire") {
+        phaseButtonsHtml = `
+          <button class="btn-crimson" id="bBtnFire" style="padding:11px 18px;font-size:14.5px;flex:1;min-width:190px;">🎲 第 ${b.round} 輪全梯隊開火射擊</button>
+          ${
+            canFlank
+              ? `<button class="btn-brass" id="bBtnFireFlank" style="padding:11px 18px;font-size:14.5px;flex:1;min-width:210px;">★ 開火＋【近戰穿插】（無視掩護）</button>`
+              : ""
+          }
+        `;
+      } else if (b.phase === "maneuver") {
+        const orderHint =
+          b.slowerSide === pSide ? "我方移動力較慢，本步由我方先決定機動（快速敵軍將後動反應）" : "慢速敵軍已完成機動！現在由快速我方後動反應";
+        phaseButtonsHtml = `
+          <div style="width:100%;text-align:center;font-size:12px;color:#6e2019;font-weight:800;margin-bottom:2px;">⚡ 機動順序：${orderHint}</div>
+          <button class="btn-crimson" id="bBtnAdv" style="padding:10px 14px;font-size:13.5px;flex:1;min-width:140px;">▲ 全梯隊推進一區</button>
+          <button class="btn-brass" id="bBtnCommitOrders" style="padding:10px 14px;font-size:13.5px;flex:1;min-width:155px;">✓ 依各梯隊個別指令機動</button>
+          <button class="btn-outline" id="bBtnCov" style="color:#221a13;background:#fff;padding:10px 14px;font-size:13.5px;flex:1;min-width:130px;">🛡 全軍就地掩護</button>
+          <button class="btn-outline" id="bBtnRet" style="color:#221a13;background:#fff;padding:10px 14px;font-size:13.5px;flex:1;min-width:130px;">▼ 全軍後撤一區</button>
+        `;
+      } else {
+        const canPartialEv = pTF && pTF.evasive > 0 && pEchs.some((e) => e.zone === 0);
+        phaseButtonsHtml = `
+          <button class="btn-crimson" id="bBtnNextRound" style="padding:11px 16px;font-size:14px;flex:1;min-width:185px;">⚔ 繼續下一輪交戰（第 ${
+            b.round + 1
+          }/${b.maxRounds} 輪）</button>
+          <button class="btn-brass" id="bBtnBreakAway" style="padding:11px 16px;font-size:14px;flex:1;min-width:185px;">🏃 嘗試全軍脫離戰場 (2d6 ≥ 9)</button>
+          ${
+            canPartialEv
+              ? `<button class="btn-outline" id="bBtnPartialEv" style="color:#1b5e32;border-color:#1b5e32;background:#fff;padding:10px 14px;font-size:13px;flex:1;min-width:200px;">★ 消耗迴避：撤出遠區 1 梯隊</button>`
+              : ""
+          }
+        `;
+      }
+
+      openModal(
+        `
         <div class="modal-hdr">
-          <h2>⚔ 三區山地野戰板 — ${b.hexId} ${h.name || ""}（第 ${b.round}/${b.maxRounds} 輪）</h2>
+          <h2>⚔ 三區梯隊山地野戰板 — ${b.hexId} ${h.name || ""}（第 ${b.round}/${b.maxRounds} 輪${b.surprise && b.round === 1 ? "・★奇襲先攻" : ""}）</h2>
         </div>
         <div class="modal-body">
+          <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:12px;color:#5a4630;margin-bottom:6px;">
+            <span>🔵 <b>${kmtTF.name}</b>（移除 ${ENG.getTimeLapseMP(kmtTF)} MP）</span>
+            <span>🔴 <b>${redTF.name}</b>（移除 ${ENG.getTimeLapseMP(redTF)} MP）</span>
+          </div>
           <div class="battle-zones">
-            <div class="b-zone z-kmt"><strong>國軍外圍區 (脫離+2)</strong><div>${b.kmtZone === 0 ? unitChip(kmtTF, b.kmtCover) : "—"}</div></div>
-            <div class="b-zone z-kmt"><strong>國軍前沿區</strong><div>${b.kmtZone === 1 ? unitChip(kmtTF, b.kmtCover) : "—"}</div></div>
-            <div class="b-zone z-close"><strong>🔥 共同貼近區 (3d6取高2)</strong><div style="display:flex;gap:8px;flex-wrap:wrap;">${
-              b.kmtZone === 2 ? unitChip(kmtTF, b.kmtCover) : ""
-            }${b.redZone === 2 ? unitChip(redTF, b.redCover) : ""}</div></div>
-            <div class="b-zone z-red"><strong>紅軍前沿區 (可穿插)</strong><div>${b.redZone === 1 ? unitChip(redTF, b.redCover) : "—"}</div></div>
-            <div class="b-zone z-red"><strong>紅軍外圍區 (脫離+2)</strong><div>${b.redZone === 0 ? unitChip(redTF, b.redCover) : "—"}</div></div>
+            <div class="b-zone z-kmt">
+              <div class="b-zone-title">國方遠區<br/><span style="font-size:11px;font-weight:600;color:#3d587a;">極遠3d6取低2／遠距2d6｜全在此區脫離+2</span></div>
+              <div class="b-ech-list">${renderZoneEchelons(b.kmtEchelons, kmtTF, 0)}</div>
+            </div>
+            <div class="b-zone z-kmt">
+              <div class="b-zone-title">國方近區<br/><span style="font-size:11px;font-weight:600;color:#3d587a;">近距標準 2d6</span></div>
+              <div class="b-ech-list">${renderZoneEchelons(b.kmtEchelons, kmtTF, 1)}</div>
+            </div>
+            <div class="b-zone z-close">
+              <div class="b-zone-title">🔥 共同貼近區<br/><span style="font-size:11px;font-weight:600;color:#7a4e12;">貼近肉搏 3d6取高2（遠↔貼近仍為遠距2d6）</span></div>
+              <div class="b-ech-list">${closeCards.length > 0 ? closeCards.join("") : `<span style="color:#7b6b58;font-size:12px;">—</span>`}</div>
+            </div>
+            <div class="b-zone z-red">
+              <div class="b-zone-title">紅方近區<br/><span style="font-size:11px;font-weight:600;color:#7a261e;">近距 2d6｜紅軍名將可發動穿插</span></div>
+              <div class="b-ech-list">${renderZoneEchelons(b.redEchelons, redTF, 1)}</div>
+            </div>
+            <div class="b-zone z-red">
+              <div class="b-zone-title">紅方遠區<br/><span style="font-size:11px;font-weight:600;color:#7a261e;">極遠3d6取低2／遠距2d6｜全在此區脫離+2</span></div>
+              <div class="b-ech-list">${renderZoneEchelons(b.redEchelons, redTF, 0)}</div>
+            </div>
           </div>
 
-          <div style="background:#241c15;color:#f7edd9;padding:10px 12px;border-radius:8px;margin-bottom:12px;font-size:12.5px;line-height:1.5;">
+          <div style="background:#241c15;color:#f7edd9;padding:10px 12px;border-radius:8px;margin-bottom:12px;font-size:12.3px;line-height:1.5;max-height:150px;overflow-y:auto;">
             ${b.roundLog.map((l) => `<div>▪ ${l}</div>`).join("")}
           </div>
 
           <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
-            ${
-              b.phase === "fire"
-                ? `<button class="btn-crimson" id="bBtnFire" style="padding:11px 18px;font-size:14.5px;flex:1;min-width:180px;">🎲 第 ${b.round} 輪同步開火</button>
-                   ${
-                     canFlank
-                       ? `<button class="btn-brass" id="bBtnFireFlank" style="padding:11px 18px;font-size:14.5px;flex:1;min-width:200px;">★ 開火＋【迂迴穿插】</button>`
-                       : ""
-                   }`
-                : `<button class="btn-crimson" id="bBtnAdv" style="padding:10px 14px;font-size:13.5px;flex:1;min-width:130px;">▲ 推進一區</button>
-                   <button class="btn-brass" id="bBtnCov" style="padding:10px 14px;font-size:13.5px;flex:1;min-width:130px;">🛡 掩護/築碉</button>
-                   <button class="btn-outline" id="bBtnRet" style="color:#221a13;background:#fff;padding:10px 14px;font-size:13.5px;flex:1;min-width:120px;">▼ 後撤一區</button>
-                   <button class="btn-brass" id="bBtnEsc" style="padding:10px 14px;font-size:13.5px;flex:1;min-width:150px;">🏃 速度差脫離</button>`
-            }
+            ${phaseButtonsHtml}
           </div>
         </div>
-      `);
+      `,
+        "battle"
+      );
+
+      $("modalCard").querySelectorAll("[data-ech-tgt]").forEach((sel) => {
+        sel.onchange = () => ENG.setBattleEchelonTarget(sel.getAttribute("data-ech-tgt"), sel.value);
+      });
+      $("modalCard").querySelectorAll("[data-m-ech]").forEach((btn) => {
+        btn.onclick = () => {
+          const eid = btn.getAttribute("data-m-ech");
+          if (UI.battleManeuverDraft && UI.battleManeuverDraft[eid]) {
+            UI.battleManeuverDraft[eid].delta = Number(btn.getAttribute("data-m-delta"));
+            renderBattleOrInitiativeModal(st);
+          }
+        };
+      });
+      $("modalCard").querySelectorAll("[data-m-cov]").forEach((btn) => {
+        btn.onclick = () => {
+          const eid = btn.getAttribute("data-m-cov");
+          if (UI.battleManeuverDraft && UI.battleManeuverDraft[eid]) {
+            UI.battleManeuverDraft[eid].cover = !UI.battleManeuverDraft[eid].cover;
+            renderBattleOrInitiativeModal(st);
+          }
+        };
+      });
 
       if ($("bBtnFire")) $("bBtnFire").onclick = () => ENG.battleFireAndFlank(false);
       if ($("bBtnFireFlank")) $("bBtnFireFlank").onclick = () => ENG.battleFireAndFlank(true);
       if ($("bBtnAdv")) $("bBtnAdv").onclick = () => ENG.battleManeuver("advance");
+      if ($("bBtnCommitOrders")) $("bBtnCommitOrders").onclick = () => ENG.battleManeuver(UI.battleManeuverDraft);
       if ($("bBtnCov")) $("bBtnCov").onclick = () => ENG.battleManeuver("cover");
       if ($("bBtnRet")) $("bBtnRet").onclick = () => ENG.battleManeuver("retreat");
-      if ($("bBtnEsc")) $("bBtnEsc").onclick = () => ENG.battleManeuver("escape");
+      if ($("bBtnNextRound")) $("bBtnNextRound").onclick = () => ENG.battleBreakAway(false, false);
+      if ($("bBtnBreakAway")) $("bBtnBreakAway").onclick = () => ENG.battleBreakAway(true, false);
+      if ($("bBtnPartialEv")) $("bBtnPartialEv").onclick = () => ENG.battleBreakAway(false, true);
       return;
     }
 
@@ -1521,7 +1884,8 @@
       const canLin = cSide === "red" && p.type === "SI" && ENG.canUseSkill("red", "林彪");
       const eligibleForEv = st.tfs.filter((t) => !t.offmap && !t.eliminated && !t.completed && t.side === cSide && t.evasive === 0);
 
-      openModal(`
+      openModal(
+        `
         <div class="modal-hdr">
           <h2>⚡ ${p.type === "SI" ? "奪取主動權 (2d6+失敗計數≥9)" : "爭奪主動權 (雙方1d6比大小)"}</h2>
         </div>
@@ -1536,14 +1900,19 @@
                    ${hasEv ? `<button class="btn-brass" id="iBtnRollSIEv" style="padding:11px 16px;font-size:14px;flex:1;min-width:190px;">🎲 消耗迴避 (+1/+2) 奪權</button>` : ""}
                    ${canLin ? `<button class="btn-brass" id="iBtnLinSI" style="padding:11px 16px;font-size:14px;flex:1;min-width:190px;">★ 林彪特技：奪權必勝！</button>` : ""}
                    ${eligibleForEv
-                     .map((t) => `<button class="btn-outline" style="color:#221a13;background:#fff;padding:10px 12px;flex:1;min-width:170px;" data-ev-tf="${t.id}">放棄奪權：【${t.name}】拿迴避</button>`)
+                     .map(
+                       (t) =>
+                         `<button class="btn-outline" style="color:#221a13;background:#fff;padding:10px 12px;flex:1;min-width:170px;" data-ev-tf="${t.id}">放棄奪權：【${t.name}】拿迴避</button>`
+                     )
                      .join("")}`
                 : `<button class="btn-crimson" id="iBtnRollVie" style="padding:11px 16px;font-size:14px;flex:1;min-width:210px;">🎲 雙方各擲 1d6 爭奪主動權 (+${st.tally})</button>
                    ${hasEv ? `<button class="btn-brass" id="iBtnRollVieEv" style="padding:11px 16px;font-size:14px;flex:1;min-width:200px;">🎲 消耗迴避標記爭奪主動權</button>` : ""}`
             }
           </div>
         </div>
-      `);
+      `,
+        "initiative"
+      );
 
       if ($("iBtnRollSI")) $("iBtnRollSI").onclick = () => { closeModal(); ENG.resolveSeizeInitiative(false, false); };
       if ($("iBtnRollSIEv")) $("iBtnRollSIEv").onclick = () => { closeModal(); ENG.resolveSeizeInitiative(true, false); };
@@ -1563,7 +1932,7 @@
           <div style="flex:1;min-width:220px;">
             <div style="font-size:12px;font-weight:900;color:#ffd875;margin-bottom:3px;">🎓 初次遊玩強烈推薦｜劇本 00（${tutSc.code}）</div>
             <div style="font-family:'Songti TC',serif;font-size:17px;font-weight:900;color:#fff7e6;margin-bottom:4px;">${tutSc.title}</div>
-            <div style="font-size:12.5px;color:#eadbc1;line-height:1.45;">一步一步互動高亮指引：10 分鐘親手學會 15 根木條、收束點圓柱、10mm 木塊移動力、跨河擲骰、情報鎖定、主動權失敗計數與三區山地野戰板！</div>
+            <div style="font-size:12.5px;color:#eadbc1;line-height:1.45;">一步一步互動高亮指引：親手學會無方向 15 根情報木條、雙端時間推移拔木條（跨河擲 1d6 MP）、四色 10mm 真實兵力木塊與三區梯隊山地野戰板！</div>
           </div>
           <button class="btn-tutorial" style="padding:10px 16px;font-size:14px;flex-shrink:0;">▶ 立即開始教學</button>
         </div>`
@@ -1586,7 +1955,8 @@
       })
       .join("");
 
-    openModal(`
+    openModal(
+      `
       <div class="modal-hdr">
         <h2>新手實戰教學 ＆ 全 12 個單人劇本（全圖 375 格開放）</h2>
         <button class="btn-outline" id="mClose">關閉</button>
@@ -1596,7 +1966,9 @@
         <p style="margin-bottom:12px;font-size:13px;line-height:1.5;">${DATA.intro.why_non_chronological.replace(/\*\*/g, "")}</p>
         <div class="scenario-grid">${cardsHtml}</div>
       </div>
-    `);
+    `,
+      "user"
+    );
     $("mClose").onclick = closeModal;
     $("modalCard").querySelectorAll("[data-pick-sc]").forEach((el) => {
       el.onclick = () => {
@@ -1616,7 +1988,8 @@
     const activeCol = ENG.getActiveActionTableColumn();
     const idt = sc.identifyTableText;
 
-    openModal(`
+    openModal(
+      `
       <div class="modal-hdr">
         <h2>劇本 ${String(sc.num).padStart(2, "0")}（${sc.code}）：《${sc.title}》</h2>
         <button class="btn-outline" id="mClose">關閉</button>
@@ -1663,33 +2036,39 @@
           </table>
         </div>
       </div>
-    `);
+    `,
+      "user"
+    );
     $("mClose").onclick = closeModal;
   }
 
   function openRulesModal() {
-    openModal(`
+    openModal(
+      `
       <div class="modal-hdr">
-        <h2>《四渡赤水》規則與手機手勢速查</h2>
+        <h2>《四渡赤水》v3.0 核心規則與觸控速查</h2>
         <button class="btn-outline" id="mClose">關閉</button>
       </div>
-      <div class="modal-body" style="line-height:1.6;font-size:13.5px;">
-        <h3 style="color:#8c1d15;margin-bottom:5px;">📱 手機觸控操作說明</h3>
-        <p style="margin-bottom:10px;">▪ <b>單指拖曳</b>移動版圖、<b>雙指捏合</b>無段縮放、<b>單指輕點</b>選取六角格或鋪設木條。<br/>
-        ▪ 左上角浮動膠囊顯示當前選中縱隊，點<b>「換隊」</b>可一鍵輪換己方縱隊；下方導覽列可隨時滑出<b>縱隊特技</b>、<b>格位地形</b>與<b>戰地電報</b>。亦可透過瀏覽器「加入主畫面」以獨立全螢幕 App 遊玩！</p>
+      <div class="modal-body" style="line-height:1.62;font-size:13.5px;">
+        <h3 style="color:#a6221a;margin-bottom:5px;">一、鋪設軌跡（1. 行軍佈勢）＝ 畫出情報迷霧線，完全不花 MP！</h3>
+        <p style="margin-bottom:10px;">▪ <b>收束點（圓柱，算 0 段）</b>代表位置完全確定的部隊；<b>行軍軌跡（1～15 根無方向木條，不分頭尾）</b>代表敵我情報不確定的可能行蹤線。<br/>
+        ▪ 執行<b>【1. 行軍佈勢】</b>時：若從圓柱出發，先把原格圓柱換成第 1 根木條，接著可從軌跡<b>任一端或兩端</b>自由延伸（上限 15 根），<b>完全不消耗 MP、跨河鋪設也不擲骰</b>，結束後保留主動權！</p>
 
-        <h3 style="color:#a6221a;margin-bottom:5px;">一、四色 15 木條與收束點（木製圓柱）</h3>
-        <p style="margin-bottom:10px;">▪ 每支縱隊上限 <b>15 根木條</b>（紅＝紅軍正規、黑＝紅軍游擊、藍＝中央軍、白＝川黔滇湘軍閥）＋ <b>1 枚收束點圓柱</b>（單格定位算 0 段）。</p>
+        <h3 style="color:#1a4888;margin-bottom:5px;">二、移動力（MP）＝ 時間推移（移除軌跡木條）的預算！</h3>
+        <p style="margin-bottom:10px;">▪ 在<b>【2. 休整收攏】</b>或搜索／圍殲後執行<b>時間推移（移除軌跡）</b>時，才花費 MP 從<b>任意一端（或兩端交替）</b>拔除木條（無公路上山 <b>2 MP</b>；平地／下山／公路／黑木條 <b>1 MP</b>）。<br/>
+        ▪ <b>未跨河軌跡</b>使用四色木塊固定 MP；<b>只要當前軌跡橫跨河流渡口</b>，就不使用公式 MP，<b>一律改擲純 1d6（1～6 MP）</b>決定本次可拔除多少木條！<br/>
+        ▪ 若木條全數拔光（剩 0 根），可將<b>收束點（圓柱）放於本次剛被拔除木條的任意一格</b>！</p>
 
-        <h3 style="color:#1a4888;margin-bottom:5px;">二、10mm 木塊移動力公式與高程消耗</h3>
-        <p style="margin-bottom:10px;">▪ <b>陸地基礎 MP = max(2, 7 − 木塊數 N)</b>（扎西整編 1206 後全紅木條正規軍永久 <b>+1 MP</b>）。<br/>
-        ▪ 平地／下山／公路上山／黑木條游擊上山＝<b>1 MP</b>；無公路上山＝<b>2 MP</b>。</p>
+        <h3 style="color:#8c1d15;margin-bottom:5px;">三、四色 10mm 木塊真實兵力規模與【梯隊分堆制】山地野戰</h3>
+        <p style="margin-bottom:10px;">▪ <b>黑木塊＝300人/顆</b>（游擊隊，1–2塊7MP／3–4塊6MP）｜<b>紅木塊＝1,000人/顆</b>（主力團，1–2塊7MP／3–4塊6MP／5–6塊5MP／7–9塊4MP／10–12塊3MP）｜<b>白木塊＝2,500人/顆</b>（軍閥，1–2塊5MP／3–4塊4MP／5–9塊3MP／10–12塊2MP）｜<b>藍木塊＝3,000人/顆</b>（中央軍，1–4塊4MP／5–6塊3MP／7–12塊2MP，極遠/遠距火力+1）。<br/>
+        ▪ 進入<b>三區山地野戰板</b>時，每支縱隊按 <b>每 3 顆木塊一組（餘 1–2 顆自成一組）</b> 分為多個<b>「戰鬥梯隊」</b>，木塊數直接等於該梯隊火力加值（+1～+3）；每輪依序結算<b>① 開火射擊（9–11拔1塊、≥12拔2塊）➔ ② 近戰穿插 ➔ ③ 慢速先動／快速後動機動 ➔ ④ 2d6≥9 脫離戰鬥</b>！</p>
 
-        <h3 style="color:#a6221a;margin-bottom:5px;">三、跨河擲骰與主動權失敗計數</h3>
-        <p>▪ 跨河鋪設軌跡或收攏橫跨河流的舊岸木條時，改擲 <b>1d6（輕兵+1／標準±0／重兵-1，保底 1 MP）</b>；舊岸收清即於新岸首格停住。<br/>
-        ▪ 每次奪取／爭奪主動權失敗時，<b>主動權失敗計數 +1</b>；一旦主動權易手立即歸 0。</p>
+        <h3 style="color:#316439;margin-bottom:5px;">📱 手機觸控手勢</h3>
+        <p>▪ <b>單指拖曳</b>移動版圖、<b>雙指捏合</b>無段縮放、<b>單指輕點</b>延伸兩端木條或雙向拔除木條；左上角膠囊可一鍵<b>「換隊」</b>。</p>
       </div>
-    `);
+    `,
+      "user"
+    );
     $("mClose").onclick = closeModal;
   }
 
@@ -1698,7 +2077,8 @@
     const sc = st.scenario;
     const score = ENG.computeScenarioScore();
 
-    openModal(`
+    openModal(
+      `
       <div class="modal-hdr">
         <h2>📜 《${sc.code} ${sc.title}》戰後簡報表</h2>
         <button class="btn-outline" id="mClose">關閉</button>
@@ -1737,7 +2117,9 @@
           </tbody>
         </table>
       </div>
-    `);
+    `,
+      "user"
+    );
     $("mClose").onclick = closeModal;
   }
 
@@ -1766,7 +2148,7 @@
     $("initValue").textContent = st.initiative === "red" ? "紅方" : "國方";
 
     $("tallyValue").textContent = st.tally > 0 ? `+${st.tally}` : "0";
-    $("zhaxiValue").textContent = st.zhaxiDone ? "已整編 (+1MP)" : "未整編 (大搬家)";
+    $("zhaxiValue").textContent = st.zhaxiDone ? "已整編 (輕裝)" : "未整編 (大搬家2MP)";
 
     const score = ENG.computeScenarioScore();
     $("vpValue").textContent = `${score.total} VP`;
@@ -1785,9 +2167,13 @@
     renderHexInspector(st);
     renderActionDock(st);
     renderBattleLog(st);
+
     if (st.battle || st.pendingInitiative) {
       renderBattleOrInitiativeModal(st);
+    } else if (UI.modalKind === "battle" || UI.modalKind === "initiative") {
+      closeModal();
     }
+
     if (window.ChishuiTutorial) {
       window.ChishuiTutorial.sync();
     }
@@ -1817,7 +2203,10 @@
   function loadScenarioUI(num) {
     stopAiAuto();
     UI.actionMode = null;
-    UI.pendingRiverTargetHex = null;
+    UI.battleManeuverDraft = null;
+    if (UI.modalKind === "battle" || UI.modalKind === "initiative") {
+      closeModal();
+    }
     const mode = ENG.state ? ENG.state.mode : "solitaire";
     const st = ENG.startScenario(num, mode);
     UI.seenLogSeq = st.logSeq;
@@ -1870,7 +2259,6 @@
       }
     };
 
-    // Wire Mobile Bottom Navigation Tabs & Drawer Close Buttons
     const tabBar = $("mobileTabBar");
     if (tabBar) {
       tabBar.querySelectorAll(".m-tab").forEach((btn) => {

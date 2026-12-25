@@ -235,13 +235,13 @@ def build_page1():
         draw_bold(d, (bx + pbw // 2, y + 78), pt, f_song(21), RED if i == 0 else INK, anchor="mm")
         d.text((bx + pbw // 2, y + 110), ps, font=f_hei(15), fill=MUTED, anchor="mm")
 
-    # Right box: Core MP & River-Crossing Formula (replaces old Weather Box!)
+    # Right box: Core MP & River-Crossing Formula (v3.0: Trajectory costs 0 MP; MP removes sticks!)
     wx0 = x + pw_box + 18
     d.rectangle([wx0, y, wx0 + wx_box, y + 146], fill=(252, 244, 228), outline=RED, width=3)
-    draw_bold(d, (wx0 + 16, y + 26), "陸地移動力公式 ＆ 跨河擲骰核心法則（無天氣）", f_song(21), RED, anchor="lm")
-    d.text((wx0 + 16, y + 60), clean("▪ 未跨河（鋪設／收尾）：MP ＝ max(2, 7 − 木塊數 N)（扎西後紅軍 +1）"), font=f_hei(18), fill=INK, anchor="lm")
-    d.text((wx0 + 16, y + 92), clean("▪ 地形消耗：平地／下山／公路上山 ＝ 1 MP ｜ 無公路上山 ＝ 2 MP"), font=f_hei(18), fill=BLUE, anchor="lm")
-    d.text((wx0 + 16, y + 122), clean("▪ 跨河鋪設或取消河舊岸軌跡：改擲 1d6（1–2塊+1 / 5+塊-1）作為 MP！"), font=f_hei(18), fill=RED, anchor="lm")
+    draw_bold(d, (wx0 + 16, y + 26), "v3.0 鋪設軌跡（免 MP）＆ 時間推移移除軌跡（花 MP）鐵律", f_song(20), RED, anchor="lm")
+    d.text((wx0 + 16, y + 60), clean("▪ 鋪設軌跡：不花 MP、跨河不擲骰！可雙端延伸至上限 15 根木條（保權）"), font=f_hei(17), fill=INK, anchor="lm")
+    d.text((wx0 + 16, y + 92), clean("▪ 移除軌跡(時間推移)：花 MP 雙端拔木條（無公路上山 2 MP，餘皆 1 MP）"), font=f_hei(17), fill=BLUE, anchor="lm")
+    d.text((wx0 + 16, y + 122), clean("▪ 未跨河用四色木塊規模 MP；只要軌跡橫跨河流，一律改擲純 1d6 為 MP！"), font=f_hei(17), fill=RED, anchor="lm")
     y += 158
 
     # Initiative Failure Tally & VP Track
@@ -332,23 +332,22 @@ def build_page1():
 
     ry = y + 62
     rules_blocks = [
-        ("1. 區域射程與基礎骰數", [
-            "▪ 外圍 — 外圍：極遠（擲 3d6 取低 2）",
-            "▪ 外圍 — 前沿／貼近、或 前沿 — 前沿：標準（擲 2d6）",
-            "▪ 前沿／貼近 — 貼近：貼近強擊（擲 3d6 取高 2！）",
+        ("1. 梯隊分堆編組 ＆ 四段射程骰制（方案 A）", [
+            "▪ 進場：將 10mm 木塊按每 3 顆一組（餘 1–2 顆自成 1 組）分堆為「戰鬥梯隊」！",
+            "▪ 遠—遠＝極遠（3d6取低2）｜遠—近 或 遠—貼近＝遠距（標準 2d6！）",
+            "▪ 近—近＝近距（標準 2d6）｜近—貼近 或 貼近—貼近＝貼近（3d6取高2！）",
         ], BLUE),
-        ("2. 火力對射公式（雙方同輪同步擲骰結算）", [
-            "▪ 總和 ＝ 擲骰 ＋ 本區己方木塊數(最多計+4) ＋ 將領戰術值",
-            "▪ 額外修正：目標 ≥5 塊重兵 +1｜目標掩護 -1｜築碉 -2｜白木條軍閥在本省內 +1（黔軍除外）",
-            "▪ ≤ 8：無效 ｜ 9 – 11：打掉敵 1 顆木塊 ｜ ≥ 12：打掉敵 2 顆木塊！",
+        ("2. 每梯隊火力射擊（1 命中 ＝ 拔目標梯隊 1 顆木塊）", [
+            "▪ 總和 ＝ 射程骰 ＋ 該梯隊木塊數(+1~+3) ＋ 藍塊遠距(+1) − 黑塊(-1) ＋ 將領(主力隊)",
+            "▪ 修正：軍閥本省主力 +1｜目標 MP=2 重兵靶大 +1｜攻/守掩護各 -1（築碉 -2）",
+            "▪ ≤ 8：落空 ｜ 9 – 11：拔敵梯隊 1 顆木塊 ｜ ≥ 12：拔敵梯隊 2 顆木塊！",
         ], RED),
-        ("3. 紅軍迂迴穿插（林／彭／陳／羅每戰限 1 次）", [
-            "▪ 將領位於前沿或貼近區：擲 2d6 ＋ 將領戰術值（無視築碉與掩護）",
-            "▪ ≤ 7 無效 ｜ 8 – 9：打掉敵 1 顆木塊 ｜ ≥ 10：打掉敵 2 顆木塊！",
+        ("3. 近戰穿插（貼近區／紅軍名將近區，未掩護，每隊限 1 次）", [
+            "▪ 擲 2d6 ＋ 目標慢速(+1/+2，無視掩護)：10 拔 1 塊 ｜ ≥ 11 直接拔 2 顆木塊！",
         ], RED),
-        ("4. 機動與速度差脫離（輕兵甩開重兵！）", [
-            "▪ 機動：每輪可移動木塊推進／後撤 1 區，或就地掩護(-1)／周渾元築碉(-2)",
-            "▪ 脫離檢定：2d6 ＋ (己方 MP − 敵方 MP) ＋ 全在外圍(+2) − 敵在貼近(-1) ≥ 8 即整隊脫離！戰後雙方轉為收束點（圓柱）＋掛接觸 → 爭奪主動權",
+        ("4. 梯隊機動（慢速方先動！）＆ 脫離戰鬥（≥ 9）", [
+            "▪ 機動：固定 MP 較慢方先移動所有梯隊（移相鄰 1 區＋可放掩護 -1），快速方後動！",
+            "▪ 脫離：2d6（全在遠區+2、敵在近/貼近-1、己較慢-1、董振堂+2）≥ 9 全員脫離；失敗可花迴避撤出遠區 1 梯隊。戰後雙方轉圓柱＋接觸 → 爭奪主動權",
         ], BLUE),
     ]
     for btitle, blines, bcol in rules_blocks:
@@ -447,7 +446,7 @@ def build_page2():
     d.text((rx + 8, y2_r + 16), clean("▪ ≥4級高山伏擊 +2｜打 ≥5 塊重兵或大搬家 +2（民團標記觸發後移除）"), font=f_hei(16), fill=INK, anchor="lm")
     y = max(y2_l, y2_r) + 42
 
-    # Row 3: 2022 Interruption Table
+    # Row 3: 2022 Interruption Table (True Atlantic Chase VforI & Slip!)
     y = section_bar(d, x, y, w, "五、行動中斷表（主動方指定縱隊附有「情報」標記時，先擲無修正 2d6）", accent=BORDER)
     y = draw_table(
         d, x, y + 4,
@@ -455,51 +454,51 @@ def build_page2():
         ["無修正 2d6", "合共 1 枚情報", "合共 2 枚情報", "合共 3 枚情報", "合共 4+ 枚情報"],
         [
             ["2 – 4", "-0 警戒（繼續）", "-1 警戒（本動 -1）", "-2 警戒（本動 -2）", "S 溜走（取消行動）"],
-            ["5 – 6", "-1 警戒（本動 -1）", "-2 警戒（本動 -2）", "S 溜走（取消行動）", "爭奪主動權（取消）"],
-            ["7", "-2 警戒（本動 -2）", "S 溜走（取消行動）", "爭奪主動權（取消）", "移交主動權（取消）"],
-            ["8 – 9", "S 溜走（取消行動）", "爭奪主動權（取消）", "移交主動權（取消）", "移交主動權（取消）"],
-            ["10 – 12", "爭奪主動權（取消）", "移交主動權（取消）", "移交主動權（取消）", "移交主動權（取消）"],
+            ["5 – 6", "-1 警戒（本動 -1）", "-2 警戒（本動 -2）", "S 溜走（取消行動）", "爭奪主動權(保權續行)"],
+            ["7", "-2 警戒（本動 -2）", "S 溜走（取消行動）", "爭奪主動權(保權續行)", "移交主動權（取消）"],
+            ["8 – 9", "S 溜走（取消行動）", "爭奪主動權(保權續行)", "移交主動權（取消）", "移交主動權（取消）"],
+            ["10 – 12", "爭奪主動權(保權續行)", "移交主動權（取消）", "移交主動權（取消）", "移交主動權（取消）"],
         ],
         header_bg=BORDER, font_sz=19, line_h=26, pad_y=7, first_col_color=RED, center_cols=True,
     )
     y += 20
 
-    # Row 4: 10mm Cube MP Formula Table (Left) & River-Crossing 1d6 MP Table (Right)
-    y4_l = section_bar(d, x, y, half_w, "六、10mm 木塊移動力表（未跨河鋪設／收尾）", accent=GREEN)
+    # Row 4: Four-Color 10mm Cube Real Troop Scale & Time-Lapse MP Table (Left) + Cross-River 1d6 Table (Right)
+    y4_l = section_bar(d, x, y, half_w, "六、四色木塊人數與移除軌跡 MP 表（未跨河）", accent=GREEN)
     y4_l = draw_table(
         d, x, y4_l + 4,
-        [220, 290, 310, 322],
-        ["10mm木塊數", "基礎 MP(7-N)", "扎西後紅正規(+1)", "黑木條游擊隊"],
+        [242, 300, 300, 300],
+        ["縱隊木塊數 N", "紅(1千)/黑(300人)", "白軍閥(2500人)", "藍中央(3000人)"],
         [
-            ["1 顆木塊", "6 MP", "7 MP", "6 MP (上山1MP)"],
-            ["2 顆木塊", "5 MP", "6 MP", "5 MP (上山1MP)"],
-            ["3 顆木塊", "4 MP", "5 MP", "（上限 2 顆）"],
-            ["4 顆木塊", "3 MP", "4 MP", "—"],
-            ["5 顆(或大搬家)", "2 MP", "3 MP", "—"],
-            ["6+ 顆重兵", "2 MP", "2 MP", "—"],
+            ["1 – 2 顆", "7 MP (黑上山1)", "5 MP", "4 MP"],
+            ["3 – 4 顆", "6 MP (黑上山1)", "4 MP", "4 MP"],
+            ["5 – 6 顆", "5 MP (黑上山1)", "3 MP", "3 MP"],
+            ["7 – 9 顆", "4 MP", "3 MP", "2 MP"],
+            ["10 – 12 顆", "3 MP", "2 MP", "2 MP"],
+            ["未整編大搬家", "固定 2 MP", "—", "遠距火力 +1"],
         ],
         header_bg=GREEN, font_sz=19, line_h=26, pad_y=6, first_col_color=GREEN, center_cols=True,
     )
-    d.text((x + 6, y4_l + 18), clean("▪ 消耗：平地／下山／公路上山 ＝ 1 MP；無公路上山 ＝ 2 MP。"), font=f_hei(17), fill=INK, anchor="lm")
-    d.text((x + 6, y4_l + 44), clean("▪ 情報限制：收尾若會消去最後 1 枚情報，最多收 2 根(≥4塊限1根)；剩1格轉圓柱。"), font=f_hei(17), fill=MUTED, anchor="lm")
+    d.text((x + 6, y4_l + 18), clean("▪ 鋪設軌跡不花 MP！移除軌跡才花 MP：無公路上山 2 MP，平地/下山/公路 1 MP。"), font=f_hei(16), fill=INK, anchor="lm")
+    d.text((x + 6, y4_l + 44), clean("▪ 情報限制：移除含情報段限 1 枚，且本次總移除上限壓為 2 根(MP≤3限1根)。"), font=f_hei(16), fill=MUTED, anchor="lm")
 
-    y4_r = section_bar(d, rx, y, half_w, "七、跨河擲骰 MP 表（跨河鋪設／收攏河舊岸）", accent=RED)
+    y4_r = section_bar(d, rx, y, half_w, "七、跨河移除軌跡 1d6 表（橫跨河流時適用）", accent=RED)
     y4_r = draw_table(
         d, rx, y4_r + 4,
-        [180, 310, 310, 342],
-        ["擲 1d6", "1–2塊輕兵(+1)", "3–4塊主力(+0)", "5+塊重兵(-1)"],
+        [180, 270, 692],
+        ["擲 1d6", "本次可用 MP", "雙端移除與渡河戰術影響（全部拔光時於剛拔任一格放圓柱）"],
         [
-            ["1", "2 MP", "1 MP (上山受阻!)", "1 MP (上山受阻!)"],
-            ["2", "3 MP", "2 MP", "1 MP (上山受阻!)"],
-            ["3", "4 MP", "3 MP", "2 MP"],
-            ["4", "5 MP", "4 MP", "3 MP"],
-            ["5", "6 MP", "5 MP", "4 MP"],
-            ["6", "7 MP", "6 MP", "5 MP"],
+            ["1", "1 MP", "若兩端皆為無公路上山(需2MP)，本次 0 根被移除（半渡遲滯）！"],
+            ["2", "2 MP", "可拔除 1 根上山端點或 2 根平地／下山端點木條"],
+            ["3", "3 MP", "穩定收攏舊岸尾巴，逐步完成過河"],
+            ["4", "4 MP", "順暢拔除 2–4 根舊岸木條"],
+            ["5", "5 MP", "快速收清舊岸，若 MP 有餘須繼續從任一端拔除合法木條"],
+            ["6", "6 MP", "神速渡江收束！（林彪特技可免擲骰直取 6 MP）"],
         ],
-        header_bg=RED, font_sz=19, line_h=26, pad_y=6, first_col_color=RED, center_cols=True,
+        header_bg=RED, font_sz=18, line_h=26, pad_y=6, first_col_color=RED, center_cols=False,
     )
-    d.text((rx + 6, y4_r + 18), clean("▪ 收攏跨河軌跡時：只取消「河舊岸端」木條，清完舊岸即於新岸首格停住！"), font=f_hei(17), fill=RED, anchor="lm")
-    d.text((rx + 6, y4_r + 44), clean("▪ 擲出 1 MP 而對岸無公路上山(需2MP)＝半渡受阻（本次無法過河）！"), font=f_hei(17), fill=INK, anchor="lm")
+    d.text((rx + 6, y4_r + 18), clean("▪ 從任意一端拔木條皆可，但拔目標岸只會縮短掩護線、讓自己更容易被抓！"), font=f_hei(16), fill=RED, anchor="lm")
+    d.text((rx + 6, y4_r + 44), clean("▪ 只要剩餘 MP 足夠支付任一未受情報阻擋之端點，即須持續移除木條。"), font=f_hei(16), fill=INK, anchor="lm")
 
     y_b = max(y4_l, y4_r) + 68
     y_b = section_bar(d, x, y_b, w, "八、七大格邊水系 25 處渡口與★突圍渡口奪船規則（無橋河邊嚴禁跨越）", accent=BLUE)
@@ -521,25 +520,18 @@ def build_page2():
 # ============================================================
 # PAGE 3: FOUR-COLOR STICK, WOODEN CYLINDER (收束點) & 10MM CUBE TASK FORCE DISPLAY
 # ============================================================
-def draw_cube_mp_track(d, x0, y0, max_cubes, stick_col, is_red_reg=True, is_guerrilla=False):
-    """Draw physical 10mm-cube placement boxes that auto-display current MP!"""
+def draw_cube_mp_track(d, x0, y0, brackets, stick_col, is_guerrilla=False):
+    """Draw v3.0 10mm-cube bracket boxes showing exact Time-Lapse MP for up to 12 cubes!"""
     box_s = 114
     gap = 10
-    for idx in range(1, max_cubes + 1):
-        bx = x0 + (idx - 1) * (box_s + gap)
+    for i, (lbl, mp_txt, sub_txt) in enumerate(brackets):
+        bx = x0 + i * (box_s + gap)
         d.rectangle([bx, y0, bx + box_s, y0 + box_s], fill=(252, 249, 242), outline=stick_col, width=3)
         d.rectangle([bx + 6, y0 + 6, bx + box_s - 6, y0 + box_s - 6], outline=(204, 192, 172), width=1)
-        mp_base = max(2, 7 - idx)
-        mp_zhaxi = max(3, 8 - idx) if idx <= 5 else 2
-        d.text((bx + box_s // 2, y0 + 26), f"{idx} 塊", font=f_hei(19), fill=stick_col, anchor="mm")
-        if is_guerrilla:
-            d.text((bx + box_s // 2, y0 + 64), f"{mp_base} MP", font=f_num(25), fill=INK, anchor="mm")
-            d.text((bx + box_s // 2, y0 + 94), "上山1MP", font=f_hei(15), fill=GREEN, anchor="mm")
-        elif is_red_reg:
-            d.text((bx + box_s // 2, y0 + 62), f"{mp_base} MP", font=f_num(24), fill=INK, anchor="mm")
-            d.text((bx + box_s // 2, y0 + 93), f"整編後:{mp_zhaxi}", font=f_hei(15), fill=RED, anchor="mm")
-        else:
-            d.text((bx + box_s // 2, y0 + 68), f"{mp_base} MP", font=f_num(25), fill=BLUE, anchor="mm")
+        d.text((bx + box_s // 2, y0 + 25), lbl, font=f_hei(18), fill=stick_col, anchor="mm")
+        d.text((bx + box_s // 2, y0 + 62), mp_txt, font=f_num(24), fill=INK, anchor="mm")
+        if sub_txt:
+            d.text((bx + box_s // 2, y0 + 93), sub_txt, font=f_hei(14), fill=GREEN if is_guerrilla else MUTED, anchor="mm")
 
 
 def draw_cylinder_socket(d, px0, py0, px1, py1, stick_col, tint_bg, side_text=False):
@@ -581,15 +573,22 @@ def build_page3():
     y = section_bar(d, x, y, w, "中央紅軍 — 紅木條正規軍縱隊（TF-R1～R5）＆ 黑木條游擊縱隊（TF-G1～G2）", accent=RED)
     y += 8
 
+    red_brackets = [
+        ("1–2 塊", "7 MP", "約1-2千人"),
+        ("3–4 塊", "6 MP", "約3-4千人"),
+        ("5–6 塊", "5 MP", "約5-6千人"),
+        ("7–9 塊", "4 MP", "約7-9千人"),
+        ("10–12塊", "3 MP", "合編兵團"),
+    ]
     red_rows = [
-        ("TF-R1 紅一軍團（15木條＋1圓柱）", "預設：林彪｜4 顆紅木塊", RED, 5, True, False),
-        ("TF-R2 紅三軍團（15木條＋1圓柱）", "預設：彭德懷｜4 顆紅木塊", RED, 5, True, False),
-        ("TF-R3 軍委縱隊（15木條＋1圓柱）", "預設：毛、朱、陳賡｜3 塊＋大搬家輜重(2MP)", RED, 5, True, False),
-        ("TF-R4 紅九軍團（15木條＋1圓柱）", "預設：羅炳輝｜2 顆紅木塊（可掛「假主力」）", RED, 4, True, False),
-        ("TF-R5 紅五軍團（15木條＋1圓柱）", "預設：董振堂｜3 顆紅木塊（殿後減傷）", RED, 5, True, False),
+        ("TF-R1 紅一軍團（15木條＋1圓柱）", "預設：林彪｜8 顆紅木塊（8千人・4 MP）", RED),
+        ("TF-R2 紅三軍團（15木條＋1圓柱）", "預設：彭德懷｜6 顆紅木塊（6千人・5 MP）", RED),
+        ("TF-R3 軍委縱隊（15木條＋1圓柱）", "預設：毛、朱、陳賡｜4 紅塊（未整編大搬家固定 2 MP）", RED),
+        ("TF-R4 紅九軍團（15木條＋1圓柱）", "預設：羅炳輝｜4 顆紅木塊（戰略輕騎・6 MP）", RED),
+        ("TF-R5 紅五軍團（15木條＋1圓柱）", "預設：董振堂｜5 顆紅木塊（殿後鐵盾・5 MP）", RED),
     ]
     rh_slot = 196
-    for name, hint, col, max_c, is_rr, is_g in red_rows:
+    for name, hint, col in red_rows:
         d.rectangle([x, y, x + w, y + rh_slot], fill=(252, 247, 240), outline=col, width=3)
         d.rectangle([x, y, x + 566, y + 44], fill=col)
         draw_bold(d, (x + 18, y + 22), name, f_song(22), (255, 250, 238), anchor="lm")
@@ -600,8 +599,8 @@ def build_page3():
         d.text((x + 152, y + 118), "將領算子置此", font=f_hei(19), fill=col, anchor="mm")
 
         # 10mm Cube MP Track (middle)
-        d.text((x + 312, y + 64), "▼ 由左至右擺放 10mm 紅木塊（最右一顆即當前陸地 MP）：", font=f_hei(16), fill=MUTED, anchor="lm")
-        draw_cube_mp_track(d, x + 312, y + 74, max_c, col, is_red_reg=is_rr, is_guerrilla=is_g)
+        d.text((x + 312, y + 64), "▼ 10mm 紅木塊停放區（1 顆＝1,000 人；依當前顆數對應移除軌跡 MP）：", font=f_hei(16), fill=MUTED, anchor="lm")
+        draw_cube_mp_track(d, x + 312, y + 74, red_brackets, col, is_guerrilla=False)
 
         # Wooden Cylinder (收束點) Socket (right-middle)
         draw_cylinder_socket(d, x + w - 536, y + 56, x + w - 252, y + rh_slot - 14, col, RED_BG, side_text=True)
@@ -616,9 +615,10 @@ def build_page3():
     # Two Black-Stick Guerrilla Detachments side by side + Zhaxi Milestone Box!
     gw3 = (w - 28) // 3
     gh_g = 216
+    g_brackets = [("1–2 塊", "7 MP", "上山1MP"), ("3–6 塊", "6/5MP", "上山1MP")]
     for gi, (gtitle, gsub) in enumerate([
-        ("TF-G1 川南游擊隊（15黑條＋1圓柱）", "徐策／余澤鴻｜1–2 黑塊"),
-        ("TF-G2 黔北烏江游擊（15黑條＋1圓柱）", "游擊支隊｜1–2 黑塊"),
+        ("TF-G1 川南游擊隊（15黑條＋1圓柱）", "徐策｜4 黑塊(1,200人)"),
+        ("TF-G2 黔北烏江游擊（15黑條＋1圓柱）", "支隊｜2 黑塊(600人)"),
     ]):
         gx = x + gi * (gw3 + 14)
         d.rectangle([gx, y, gx + gw3, y + gh_g], fill=BLACK_BG, outline=BLACK_STICK, width=3)
@@ -627,7 +627,7 @@ def build_page3():
         d.text((gx + 14, y + 64), gsub + "｜高山伏擊+2", font=f_hei(17), fill=INK, anchor="lm")
         d.rectangle([gx + 14, y + 86, gx + 178, y + gh_g - 14], fill=(245, 242, 236), outline=BLACK_STICK, width=2)
         d.text((gx + 96, y + 144), "將領算子", font=f_hei(18), fill=BLACK_STICK, anchor="mm")
-        draw_cube_mp_track(d, gx + 194, y + 86, 2, BLACK_STICK, is_red_reg=False, is_guerrilla=True)
+        draw_cube_mp_track(d, gx + 194, y + 86, g_brackets, BLACK_STICK, is_guerrilla=True)
         draw_cylinder_socket(d, gx + 448, y + 86, gx + gw3 - 14, y + gh_g - 14, BLACK_STICK, (245, 242, 236), side_text=True)
 
     zx = x + 2 * (gw3 + 14)
@@ -646,16 +646,16 @@ def build_page3():
     kw = (w - 16) // 2
     kh = 216
     kmt_defs = [
-        ("TF-B1 中央軍周渾元（15藍條＋1圓柱）", "6 顆藍塊(2MP)｜擅築碉-2｜重慶1602", BLUE, BLUE_BG),
-        ("TF-B2 中央軍吳奇偉（15藍條＋1圓柱）", "4 顆藍塊(3MP)｜急進猛攻｜貴陽1610", BLUE, BLUE_BG),
-        ("TF-B3 薛岳／上官雲相（15藍條＋1圓柱）", "4 顆藍塊(3MP)｜中央增援／前敵總部", BLUE, BLUE_BG),
-        ("TF-W1 川軍郭勛祺（15白條＋1圓柱）", "4 顆白塊(3MP)｜川內火力+1｜敘永古藺", WHITE_WARLORD, WHITE_BG),
-        ("TF-W2 川軍潘佐江防（15白條＋1圓柱）", "3 顆白塊(4MP)｜封鎖長江渡口｜宜賓瀘州", WHITE_WARLORD, WHITE_BG),
-        ("TF-W3 黔軍王家烈（15白條＋1圓柱）", "3 顆白塊(4MP)｜火力-1易潰退｜遵義婁山", WHITE_WARLORD, WHITE_BG),
-        ("TF-W4 滇軍孫渡（15白條＋1圓柱）", "4 顆白塊(3MP)｜救火回防貴陽｜昆明0515", WHITE_WARLORD, WHITE_BG),
-        ("TF-W5 湘軍何鍵（15白條＋1圓柱）", "4 顆白塊(3MP)｜固守黔東湘西｜銅仁2407", WHITE_WARLORD, WHITE_BG),
+        ("TF-B1 中央軍周渾元（15藍條＋1圓柱）", "12 藍塊(3.6萬人・2MP)｜築碉-2｜遠距+1", BLUE, BLUE_BG, True),
+        ("TF-B2 中央軍吳奇偉（15藍條＋1圓柱）", "6–10 藍塊(3/2MP)｜急進猛攻｜遠距+1", BLUE, BLUE_BG, True),
+        ("TF-B3 薛岳／上官雲相（15藍條＋1圓柱）", "6 藍塊(1.8萬人・3MP)｜中央追剿增援", BLUE, BLUE_BG, True),
+        ("TF-W1 川軍郭勛祺（15白條＋1圓柱）", "8 白塊(2萬人・3MP)｜川內主力火力+1", WHITE_WARLORD, WHITE_BG, False),
+        ("TF-W2 川軍潘佐江防（15白條＋1圓柱）", "5 白塊(1.25萬人・3MP)｜封鎖長江渡口", WHITE_WARLORD, WHITE_BG, False),
+        ("TF-W3 黔軍王家烈（15白條＋1圓柱）", "5–6 白塊(3MP)｜雙槍兵-1損塊易退", WHITE_WARLORD, WHITE_BG, False),
+        ("TF-W4 滇軍孫渡（15白條＋1圓柱）", "6 白塊(1.5萬人・3MP)｜分兵4塊升4MP", WHITE_WARLORD, WHITE_BG, False),
+        ("TF-W5 湘軍何鍵（15白條＋1圓柱）", "8 白塊(2萬人・3MP)｜固守黔東湘西", WHITE_WARLORD, WHITE_BG, False),
     ]
-    for idx, (ktitle, ksub, kcol, kbg) in enumerate(kmt_defs):
+    for idx, (ktitle, ksub, kcol, kbg, is_blue) in enumerate(kmt_defs):
         gc, gr = idx % 2, idx // 2
         sx = x + gc * (kw + 16)
         sy = y + gr * (kh + 12)
@@ -665,14 +665,17 @@ def build_page3():
         d.text((sx + 16, sy + 62), ksub, font=f_hei(17), fill=INK, anchor="lm")
         d.rectangle([sx + 14, sy + 84, sx + 160, sy + kh - 14], fill=(252, 250, 244), outline=kcol, width=2)
         d.text((sx + 87, sy + 143), "將領算子", font=f_hei(18), fill=kcol, anchor="mm")
-        # 6 compact 10mm cube slots (104px wide x 118px tall)
-        cs_w, cs_h = 104, 118
-        for c_i in range(1, 7):
-            bx = sx + 174 + (c_i - 1) * (cs_w + 8)
-            mp_v = max(2, 7 - c_i)
+        k_brks = (
+            [("1–4塊", "4MP"), ("5–6塊", "3MP"), ("7–9塊", "2MP"), ("10–12塊", "2MP")]
+            if is_blue
+            else [("1–2塊", "5MP"), ("3–4塊", "4MP"), ("5–9塊", "3MP"), ("10–12塊", "2MP")]
+        )
+        cs_w, cs_h = 156, 118
+        for c_i, (blbl, bmp) in enumerate(k_brks):
+            bx = sx + 174 + c_i * (cs_w + 10)
             d.rectangle([bx, sy + 84, bx + cs_w, sy + 84 + cs_h], fill=(255, 253, 248), outline=kcol, width=2)
-            d.text((bx + cs_w // 2, sy + 112), f"{c_i}塊", font=f_hei(18), fill=kcol, anchor="mm")
-            d.text((bx + cs_w // 2, sy + 158), f"{mp_v}MP", font=f_num(22), fill=INK, anchor="mm")
+            d.text((bx + cs_w // 2, sy + 114), blbl, font=f_hei(18), fill=kcol, anchor="mm")
+            d.text((bx + cs_w // 2, sy + 160), bmp, font=f_num(23), fill=INK, anchor="mm")
         # Cylinder socket on the right (sx + 846 to sx + 1132 = 286 px wide!)
         draw_cylinder_socket(d, sx + 848, sy + 84, sx + kw - 14, sy + kh - 14, kcol, (252, 250, 244), side_text=True)
 
@@ -694,15 +697,15 @@ def build_page4():
         [226, 250, 800, 150, 246, 238, 398],
         ["行動名稱", "原版對應", "條件與核心效果（15 木條＋收束點圓柱＋10mm 木塊版）", "中斷", "減少軌跡", "結尾主動權", "備註"],
         [
-            ["行軍佈勢", "Trajectory", "同岸用公式 MP 鋪設木條(圓柱出發原格亦放木條)；跨河改擲 1d6(±修正)MP！", "無", "無", "保留主動權", "每隊上限 15 根"],
-            ["休整收攏", "Pass", "選 1 支己軌跡減少軌跡(同岸用MP，跨河擲1d6收舊岸；剩1格轉圓柱)。", "無", "指定縱隊", "移交主動權", "周/蔣可全軍收攏"],
+            ["行軍佈勢", "Trajectory", "不花 MP！將圓柱換原格第1根木條或從雙端延伸(≤15根)；入敵城/空基/圓柱掛情報。", "無", "無", "保留主動權", "每隊上限 15 根"],
+            ["休整收攏", "Pass", "選 1 支己軌跡花 MP 雙端拔木條(跨河改擲 1d6 為 MP；全拔光放圓柱)。", "無", "指定縱隊", "移交主動權", "周/蔣可全軍收攏"],
             ["整編分合", "Reorganize", "僅限收束點（圓柱）：同格轉移 10mm 木塊與將領、奪船(2d6≥6)、扎西整編。", "無", "僅失敗時", "保留(敗則移交)", "分兵減塊即提速!"],
-            ["情報鎖定", "Signals", "選任一附「情報」之敵軌跡，該格轉為敵收束點（圓柱），餘段木條全收回。", "無", "格內1己軌跡", "奪取主動權", "無須友軍在格內"],
-            ["搜索包抄", "Naval Search", "主動縱隊 vs 同格敵軌跡。查 P.2《搜索包抄表》。", "有", "目標外指定隊", "奪權(戰則爭權)", "半渡咬住舊岸尾巴"],
-            ["圍殲伏擊", "Engage", "主動縱隊 vs 同格敵方收束點（圓柱）。查 P.2《圍殲伏擊表》。", "有", "目標外指定隊", "爭奪主動權", "入 P.1 木塊野戰"],
-            ["空襲轟炸", "Air Strike", "國軍航空基地(1602/1610/0515/2508)常態打 ≤2 格。查《空襲表》。", "有", "目標外指定隊", "爭奪主動權", "≥5級山霧禁作目標"],
-            ["游擊／偵察", "Stealth", "黑木條游擊隊或二局／特務：掛情報或按 P.2《游擊伏擊表》打擊敵木塊。", "僅攻擊", "僅攻擊非目標", "爭奪主動權", "黑木條攻擊後留場"],
-            ["戰略突圍", "Completion", "≤6 根木條且無情報標記，位於已奪船★渡口或劇本指定突圍／會師重鎮。", "無", "僅失敗時", "依攔截奪權", "金沙巧渡免攔截"],
+            ["情報鎖定", "Signals", "選任一附「情報」之敵軌跡，該格轉為敵收束點（圓柱），餘段木條全收回。", "無", "格內1己自選", "奪取主動權", "無須友軍在格內"],
+            ["搜索包抄", "Naval Search", "主動縱隊 vs 同格敵軌跡（可自選協同）。查 P.2《搜索包抄表》。", "有", "目標外指定隊", "奪權(戰則爭權)", "挖洞切側/留3根"],
+            ["圍殲交戰", "Engage", "主動縱隊 vs 同格敵收束點（圓柱）。查《圍殲表》入 P.1 梯隊野戰板。", "有", "未戰全做/戰協同", "爭奪主動權", "戰後雙方轉圓柱"],
+            ["空襲轟炸", "Air Strike", "國軍航空基地(1602/1610/0515/2508)常態打 ≤2 格。查《空襲表》。", "有", "協同縱隊", "爭奪主動權", "≥5級山霧禁作目標"],
+            ["游擊／偵察", "Stealth", "偵察：移位給敵軌跡掛情報；伏擊：打同格敵圓柱或帶情報/接觸之木條。", "僅伏擊", "僅伏擊協同隊", "爭奪主動權", "黑木條攻擊後留場"],
+            ["戰略突圍", "Completion", "無情報、圓柱或≤6根木條且含目標格：對手先擲 SI，失敗則突圍成功！", "無", "僅奪權失敗時", "依 SI 結果", "敗則本隊時間推移"],
         ],
         header_bg=BLUE, font_sz=19, line_h=26, pad_y=7, first_col_color=BLUE,
     )
@@ -870,14 +873,14 @@ def build_page6():
     # Row 1: Red Army Regular Leaders (8)
     row_label("中央紅軍正規軍將領算子（搭配紅色 25mm 木條×15/隊、紅色收束點圓柱 ＆ 紅色 10mm 兵力木塊）")
     r1 = [
-        ("red", "毛澤東", "軍委縱隊統帥", "+1", "2d6加減航跡", "3塊+輜"),
+        ("red", "毛澤東", "軍委縱隊統帥", "+1", "2d6加減航跡", "4紅塊"),
         ("red", "周恩來", "紅軍總政委", "+1", "全軍收攏×2", "總部"),
         ("red", "朱德", "紅軍總司令", "+2", "任一骰改 6", "隨軍委"),
-        ("red", "林彪", "紅一軍團長", "+2", "奪權必勝/渡6", "4紅塊"),
-        ("red", "彭德懷", "紅三軍團長", "+2", "攻防檢定 +2", "4紅塊"),
-        ("red", "董振堂", "紅五軍團長", "+1", "減傷1塊/脫+2", "3紅塊"),
-        ("red", "羅炳輝", "紅九軍團長", "+1", "烏江空城計", "2紅塊"),
-        ("red", "陳賡", "軍委幹部團長", "+2", "★渡口自動奪船", "1-2塊"),
+        ("red", "林彪", "紅一軍團長", "+2", "奪權必勝/渡6", "8紅塊"),
+        ("red", "彭德懷", "紅三軍團長", "+2", "攻防檢定 +2", "6紅塊"),
+        ("red", "董振堂", "紅五軍團長", "+1", "減傷2塊/脫+2", "5紅塊"),
+        ("red", "羅炳輝", "紅九軍團長", "+1", "烏江空城計", "4紅塊"),
+        ("red", "陳賡", "軍委幹部團長", "+2", "★渡口自動奪船", "3紅塊"),
     ]
     for i, args in enumerate(r1):
         draw_leader_counter(im, x0 + i * (sz + gap), y, sz, *args)
@@ -886,14 +889,14 @@ def build_page6():
     # Row 2: Red Intel & Black Guerrilla Leaders (3) + KMT Blue Central Army Leaders (5)
     row_label("紅軍二局／黑木條游擊將領（左 3）＆ 國軍藍木條中央軍將領（右 5）")
     r2 = [
-        ("red", "曾希聖", "軍委二局局長", "+0", "強掛情報破密", "總部"),
-        ("black", "徐策", "川南游擊縱隊", "+1", "免費高山伏擊", "2黑塊"),
-        ("black", "黔北支隊", "黔北烏江游擊", "+0", "敵跨河-2MP", "1黑塊"),
+        ("red", "曾希聖", "軍委二局局長", "+0", "敵軌跡掛情報", "總部"),
+        ("black", "徐策", "川南游擊縱隊", "+1", "免費高山伏擊", "4黑塊"),
+        ("black", "黔北支隊", "黔北烏江游擊", "+0", "敵跨河-2MP", "2黑塊"),
         ("blue", "蔣介石", "軍事委員長", "+0", "全軍收攏×2", "行營"),
         ("blue", "薛岳", "追剿前敵總指", "+1", "2d6扣航跡數", "總部"),
-        ("blue", "周渾元", "中央第二縱隊", "+1", "首輪免費築碉", "6藍塊"),
-        ("blue", "吳奇偉", "中央第一縱隊", "+2", "差1級骰改6", "4藍塊"),
-        ("blue", "上官雲相", "中央增援縱隊", "+1", "進場鋪3MP", "4藍塊"),
+        ("blue", "周渾元", "中央第二縱隊", "+1", "首輪免費築碉", "12藍塊"),
+        ("blue", "吳奇偉", "中央第一縱隊", "+2", "主力骰改 6", "6-10塊"),
+        ("blue", "上官雲相", "中央增援縱隊", "+1", "額外收攏3MP", "6藍塊"),
     ]
     for i, args in enumerate(r2):
         draw_leader_counter(im, x0 + i * (sz + gap), y, sz, *args)
@@ -902,12 +905,12 @@ def build_page6():
     # Row 3: White-Stick Provincial Warlord Leaders (6) + Baggage & Zhaxi Reorg Markers (2)
     row_label("國軍白木條四大地方軍閥將領（川・黔・滇・湘）＆ 紅軍大搬家／扎西整編標記")
     r3 = [
-        ("white", "郭勛祺", "川軍模範師", "+2", "川境火力+1", "4白塊"),
-        ("white", "潘佐", "川軍江防旅", "+1", "守渡奪船-2", "3白塊"),
-        ("white", "廖澤", "川南封江旅", "+1", "守渡奪船-2", "3白塊"),
-        ("white", "王家烈", "黔軍第25軍", "-1", "傷1塊即潰退", "3白塊"),
-        ("white", "孫渡", "滇軍追剿縱隊", "+1", "去情報獲迴避", "4白塊"),
-        ("white", "何鍵", "湘軍湘西防線", "+1", "固守銅仁芷江", "4白塊"),
+        ("white", "郭勛祺", "川軍模範師", "+2", "川境火力+1", "8白塊"),
+        ("white", "潘佐", "川軍江防旅", "+1", "守渡奪船-2", "5白塊"),
+        ("white", "廖澤", "川南封江旅", "+1", "守渡奪船-2", "4-5塊"),
+        ("white", "王家烈", "黔軍第25軍", "-1", "損塊優先脫離", "5-6塊"),
+        ("white", "孫渡", "滇軍追剿縱隊", "+1", "去情報獲迴避", "6白塊"),
+        ("white", "何鍵", "湘軍湘西防線", "+1", "首輪築碉固守", "8白塊"),
     ]
     for i, args in enumerate(r3):
         draw_leader_counter(im, x0 + i * (sz + gap), y, sz, *args)
@@ -963,7 +966,7 @@ def build_page6():
     draw_bold(d, (x0 + 22, y + 28), "實體四色木製配件清單（紅＝紅軍正規｜黑＝紅軍游擊｜藍＝國軍中央軍｜白＝地方軍閥）：", f_song(22), RED, anchor="lm")
     hw_lines = [
         "1. 25×5mm 行軍軌跡木條（每支縱隊上限 15 根）＋ Ø12×10mm 木製圓柱（代表各縱隊「收束點」，每支縱隊 1 枚：紅 5、黑 2、藍 3、白 5，單格定位算 0 段）。",
-        "2. 10×10×10mm 兵力木塊（紅 20、黑 4、藍 15、白 20）：置於 P.3 縱隊展示板方格內，直接顯示當前陸地 MP、野戰火力與耐傷數！",
+        "2. 10×10×10mm 四色兵力木塊（全套 106 顆：紅 32［1千人/顆］、黑 8［300人/顆］、藍 30［3千人/顆］、白 36［2500人/顆］）：置於 P.3 展示板，直接決定移除軌跡 MP 與野戰梯隊戰力！",
     ]
     hy = y + 58
     for hl in hw_lines:
@@ -993,7 +996,13 @@ def main():
         c.drawImage(str(p), 0, 0, width=apw, height=aph, preserveAspectRatio=False)
         c.showPage()
     c.save()
-    print(f"PLAYER AID V2.4 DONE: {pdf_path.name} (6 pages) + 6 PNGs")
+    # Also save standalone single-page Counter Cutout Sheet PDF (P.6)
+    c6_pdf = OUT_DIR / "四渡赤水_將領肖像與圖示算子剪裁版_A4_300DPI.pdf"
+    c6 = rl_canvas.Canvas(str(c6_pdf), pagesize=A4)
+    c6.drawImage(str(OUT_DIR / "aid_p06_counters.png"), 0, 0, width=apw, height=aph, preserveAspectRatio=False)
+    c6.showPage()
+    c6.save()
+    print(f"PLAYER AID V3.0 DONE: {pdf_path.name} (6 pages) + {c6_pdf.name} + 6 PNGs")
 
 
 if __name__ == "__main__":

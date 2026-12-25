@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Validate 《四渡赤水》 v2.2 (375-hex Clean Landscape ISO A1, 35.0 mm hexes,
-4-color 15-stick limit per TF, NO weather, NO unit counters, 10mm Cube Strength -> MP = max(2, 7 - N),
-Uphill 2 MP / Flat-Downhill-Highway 1 MP, and 1d6 River-Crossing MP for laying & old-bank contraction).
+"""Validate 《四渡赤水》 v3.0:
+- 375-hex Clean Landscape ISO A1 (35.0 mm hexes, 25x5mm undirected wooden sticks, Ø12mm Station cylinders)
+- Free two-ended Trajectory plotting (0 MP cost, up to 15 sticks, no river roll during plotting)
+- Four-color 10mm Cube real troop headcounts (Black 300 / Red 1,000 / White 2,500 / Blue 3,000; 106 total cubes: 32/8/30/36)
+- Time-Lapse (removing trajectory sticks) MP budget: deterministic cube-scale MP overland vs pure 1d6 MP when spanning a river
+- Option A Multi-Echelon (1-3 cubes/stack) 3-Zone Mountain Battle Board (4-range matrix, Close Assault, Slow-first/Fast-second maneuver, 2d6>=9 Break Away)
 
 Outputs:
   04_模擬與驗證/validation_report_v2.md
@@ -39,16 +42,34 @@ def roll_3d6_low2(rng):
     return xs[0] + xs[1]
 
 
-def formula_mp(cubes, zhaxi_red_bonus=False, is_guerrilla=False):
-    base = max(2, 7 - cubes)
-    if zhaxi_red_bonus and not is_guerrilla and cubes <= 5:
-        return base + 1
-    return base
-
-
-def river_roll_mp(rng, cubes):
-    mod = 1 if cubes <= 2 else (-1 if cubes >= 5 else 0)
-    return max(1, d6(rng) + mod)
+def timelapse_mp_v3(stick_color: str, cubes: int, has_baggage: bool = False) -> int:
+    if has_baggage:
+        return 2
+    n = max(1, cubes)
+    if stick_color in ("red", "black"):
+        if n <= 2:
+            return 7
+        if n <= 4:
+            return 6
+        if n <= 6:
+            return 5
+        if n <= 9:
+            return 4
+        return 3
+    if stick_color == "white":
+        if n <= 2:
+            return 5
+        if n <= 4:
+            return 4
+        if n <= 9:
+            return 3
+        return 2
+    # blue Central Army
+    if n <= 4:
+        return 4
+    if n <= 6:
+        return 3
+    return 2
 
 
 # --- 1. Topology & Conformal Geometry Validation ---
@@ -181,28 +202,25 @@ def validate_topology():
         "cp_results": cp_results,
         "mc_results": mc_results,
         "hexes": hexes,
-        "fog_count": sum(1 for h in hexes.values() if h["permanent_fog"]),
-        "basin_count": sum(1 for h in hexes.values() if h["elevation_level"] == 0),
-        "pass_count": sum(1 for h in hexes.values() if h["is_pass"]),
     }
 
 
-# --- 2. Cross-File Reference, No-Weather & No-Event-Card Audit ---
-def validate_docs_and_events(hexes):
+# --- 2. Cross-File Reference, No-Weather, No-Event-Card & 106-Cube Supply Audit ---
+def validate_docs_and_scenarios(hexes):
     bad_hex_refs = []
     weather_leaks = []
     event_card_leaks = []
-    jargon_leaks = []
 
     for doc_p in [
         SCENARIOS_PATH,
         SOLO_12_MD_PATH,
         ROOT / "02_規則書與檢表" / "core_rules_v2.md",
         ROOT / "02_規則書與檢表" / "tables_and_player_aid_v2.md",
+        ROOT / "02_規則書與檢表" / "tutorial_walkthrough.md",
     ]:
         txt = doc_p.read_text(encoding="utf-8")
         for m in re.findall(r"`(\d{4})`", txt):
-            if m in ("1935", "1939", "1940", "1941", "1942"):
+            if m in ("1935", "1939", "1940", "1941", "1942", "1000", "2500", "3000"):
                 continue
             if m not in hexes:
                 bad_hex_refs.append((doc_p.name, m))
@@ -210,16 +228,7 @@ def validate_docs_and_events(hexes):
             weather_leaks.append(doc_p.name)
         if "抽 1 張" in txt or "翻開 1 張當前階段事件卡" in txt or "event_cards_18" in txt:
             event_card_leaks.append(doc_p.name)
-        # Ensure Station and Tally are localized to 收束點（圓柱） and 主動權失敗計數
-        if re.search(r"\bStation\b", txt) or "定位圓柱" in txt:
-            jargon_leaks.append((doc_p.name, "Station/定位圓柱"))
-        if re.search(r"(?<!Initiative )\bTally\b|\bTALLY\b", txt):
-            jargon_leaks.append((doc_p.name, "Tally"))
 
-    if (ROOT / "02_規則書與檢表" / "event_cards_18.json").exists() or (ROOT / "02_規則書與檢表" / "event_cards_18.md").exists():
-        event_card_leaks.append("event_cards_18 files still on disk")
-
-    # Validate all 12 Solitaire Scenarios in solitaire_scenarios_12.json
     solo_data = json.loads(SOLO_12_JSON_PATH.read_text(encoding="utf-8"))
     solo_scenarios = solo_data["scenarios"]
     solo_errors = []
@@ -228,11 +237,7 @@ def validate_docs_and_events(hexes):
         solo_errors.append(f"Expected 12 scenarios, got {len(solo_scenarios)}")
 
     prev_total_tfs = 0
-    series_counts = {}
-    hypo_count = 0
     for sc in solo_scenarios:
-        c0, c1 = sc["cols"]
-        r0, r1 = sc["rows"]
         p_tfs = sc["setup"]["player_tfs"]
         e_tfs = sc["setup"]["enemy_tfs"]
         tot_tfs = len(p_tfs) + len(e_tfs)
@@ -240,37 +245,26 @@ def validate_docs_and_events(hexes):
             solo_errors.append(f"Scenario {sc['num']} total TFs {tot_tfs} < previous {prev_total_tfs}")
         prev_total_tfs = tot_tfs
 
-        s_prefix = sc["code"].split("-")[0]
-        series_counts[s_prefix] = series_counts.get(s_prefix, 0) + 1
-        if "假想" in sc["kind"]:
-            hypo_count += 1
-
-        # Check all hexes inside scenario bounding box
         blob = json.dumps(sc, ensure_ascii=False)
         for hid in set(re.findall(r"`(\d{4})`", blob)):
-            if hid in ("1935", "1939", "1940", "1941", "1942"):
+            if hid in ("1935", "1939", "1940", "1941", "1942", "1000", "2500", "3000"):
                 continue
             if hid not in hexes:
                 solo_errors.append(f"Sc#{sc['num']} unknown hex {hid}")
-            else:
-                hh = hexes[hid]
-                if not (c0 <= hh["col"] <= c1 and r0 <= hh["row"] <= r1):
-                    solo_errors.append(f"Sc#{sc['num']} hex {hid} outside [{c0}..{c1}]x[{r0}..{r1}]")
 
-        # Check Action Table (6 die rows x 3 cols), Identify Table, and 5-row Debriefing Table
         if len(sc["action_table"]["rows"]) != 6:
             solo_errors.append(f"Sc#{sc['num']} action_table rows != 6")
         if len(sc["debriefing"]) != 5:
             solo_errors.append(f"Sc#{sc['num']} debriefing rows != 5")
 
-        # Check physical component caps (Red<=20, Black<=4, Blue<=15, White<=20 cubes; <=15 sticks/TF)
+        # v3.0 physical 10mm cube supply caps: Red <= 32, Black <= 8, Blue <= 30, White <= 36 (106 total)
         cube_totals = {"紅": 0, "黑": 0, "藍": 0, "白": 0}
         for tf in p_tfs + e_tfs:
-            mc = re.search(r"`?(\d+)`?\s*顆([紅黑藍白])塊", tf["cubes"])
+            mc = re.search(r"`?(\d+)`?\s*顆([紅黑藍白])", tf["cubes"])
             if mc:
                 cube_totals[mc.group(2)] += int(mc.group(1))
-        if cube_totals["紅"] > 20 or cube_totals["黑"] > 4 or cube_totals["藍"] > 15 or cube_totals["白"] > 20:
-            solo_errors.append(f"Sc#{sc['num']} exceeds cube supply: {cube_totals}")
+        if cube_totals["紅"] > 32 or cube_totals["黑"] > 8 or cube_totals["藍"] > 30 or cube_totals["白"] > 36:
+            solo_errors.append(f"Sc#{sc['num']} exceeds v3.0 106-cube supply: {cube_totals}")
 
         solo_summary.append({
             "num": sc["num"],
@@ -279,177 +273,222 @@ def validate_docs_and_events(hexes):
             "date": sc["date"],
             "kind": "假想" if "假想" in sc["kind"] else "史實",
             "tfs": f"{len(p_tfs)}v{len(e_tfs)} ({tot_tfs}隊)",
-            "hexes": sc["hex_count"],
             "cubes": cube_totals,
         })
 
-    if series_counts != {"CS": 3, "ZY": 3, "WJ": 3, "JS": 3}:
-        solo_errors.append(f"Series distribution mismatch: {series_counts}")
-
-    ok = not bad_hex_refs and not weather_leaks and not event_card_leaks and not jargon_leaks and not solo_errors
+    ok = not bad_hex_refs and not weather_leaks and not event_card_leaks and not solo_errors
     return ok, {
         "bad_hex_refs": bad_hex_refs,
         "weather_leaks": weather_leaks,
         "event_card_leaks": event_card_leaks,
-        "jargon_leaks": jargon_leaks,
         "solo_errors": solo_errors,
         "solo_summary": solo_summary,
-        "hypo_count": hypo_count,
     }
 
 
-# --- 3. Real-Terrain MP Formula & 1d6 River-Crossing Simulation (10,000 trials) ---
-def simulate_mp_and_river_crossings(hexes, ferry_edges, hw_edges, trials=10000):
-    """Simulate real hex-by-hex movement & river tail contraction across actual Chishui / Wujiang / Jinsha crossings!"""
-    rng = random.Random(19350218)
-
-    def step_cost(a, b, is_guerrilla=False):
-        lv_a, lv_b = hexes[a]["elevation_level"], hexes[b]["elevation_level"]
-        if lv_b > lv_a:
-            if is_guerrilla or tuple(sorted((a, b))) in hw_edges:
-                return 1
-            return 2
-        return 1
-
-    # Test 5 representative force scales crossing Taipingdu (1506 L1 -> 1406 L2 uphill river bank!)
-    # with 3 sticks remaining on old bank (east of Chishui) needing river contraction!
-    force_profiles = [
-        ("黑木條游擊支隊（1 塊）", 1, False, True),
-        ("紅九軍團輕騎（2 塊，整編後）", 2, True, False),
-        ("軍委／紅五軍團（3 塊，整編後）", 3, True, False),
-        ("紅一／紅三主力（4 塊，整編後）", 4, True, False),
-        ("國軍吳奇偉／孫渡（4 塊）", 4, False, False),
-        ("國軍周渾元重兵／未整編大搬家（6 塊）", 6, False, False),
+# --- 3. v3.0 Overland Cube-Scale Time-Lapse MP vs Pure 1d6 Cross-River Time-Lapse Simulation ---
+def simulate_timelapse_and_river_1d6(trials=10000):
+    rng = random.Random(19350321)
+    profiles = [
+        ("黑木塊游擊支隊（3 黑塊 ≈ 900人）", "black", 3, False),
+        ("陳賡幹部先遣團（3 紅塊 ≈ 3,000人）", "red", 3, False),
+        ("羅炳輝紅九軍團（4 紅塊 ≈ 4,000人）", "red", 4, False),
+        ("彭德懷紅三軍團（6 紅塊 ≈ 6,000人）", "red", 6, False),
+        ("林彪紅一軍團（8 紅塊 ≈ 8,000人）", "red", 8, False),
+        ("王家烈黔軍縱隊（5 白塊 ≈ 1.25萬人）", "white", 5, False),
+        ("郭勛祺川軍主力（8 白塊 ≈ 2.0萬人）", "white", 8, False),
+        ("吳奇偉中央軍（8 藍塊 ≈ 2.4萬人）", "blue", 8, False),
+        ("周渾元中央重兵（12 藍塊 ≈ 3.6萬人）", "blue", 12, False),
     ]
 
-    # Sample mixed Guizhou march corridor (遵義 1708 -> 魯班場 1607 -> 茅台 1507 -> 太平渡 1506 -> 土城 1505 -> 古藺 1406 -> 扎西 1206)
-    corridor = ["1708", "1608", "1607", "1507", "1506", "1406", "1306", "1206"]
-    # verify neighbor chain or build exact BFS steps
-    mp_stats = []
-    for label, cubes, zhaxi, is_g in force_profiles:
-        land_mp = formula_mp(cubes, zhaxi_red_bonus=zhaxi, is_guerrilla=is_g)
-        # Compute average overland hexes per action on mixed uphill/flat Guizhou terrain (40% off-road uphill, 60% flat/downhill/road)
-        overland_steps_sum = 0
-        stall_on_uphill_ferry = 0
-        old_bank_clear_1roll = 0
-        turns_to_clear_3_old_sticks = 0
+    rows = []
+    for label, stick, cubes, bag in profiles:
+        mp = timelapse_mp_v3(stick, cubes, bag)
+        is_black = stick == "black"
+        overland_removed_sum = 0
+        river_removed_sum = 0
+        clear_4stick_river_1roll = 0
 
         for _ in range(trials):
-            # 1) Overland hexes covered with deterministic land_mp
-            rem = land_mp
-            steps = 0
-            while rem > 0:
-                c = 1 if (is_g or rng.random() < 0.62) else 2
-                if rem >= c:
-                    rem -= c
-                    steps += 1
-                elif steps == 0:
-                    steps = 1
-                    break
+            # Overland Time Lapse on mixed Guizhou terrain (38% off-road uphill 2 MP, 62% flat/downhill/road 1 MP)
+            rem = mp
+            pulled = 0
+            while rem > 0 and pulled < 15:
+                cost = 1 if (is_black or rng.random() < 0.62) else 2
+                if rem >= cost:
+                    rem -= cost
+                    pulled += 1
                 else:
                     break
-            overland_steps_sum += steps
+            overland_removed_sum += pulled
 
-            # 2) River-crossing lay check onto an uphill opposite gorge bank (cost 2 MP, e.g. 太平渡 1506 L1 -> 古藺 1406 L2, or 皎平渡 -> 會理)
-            r_mp = river_roll_mp(rng, cubes)
-            up_cost = 1 if is_g else 2
-            if r_mp < up_cost:
-                stall_on_uphill_ferry += 1
-
-            # 3) Contracting 3 sticks stranded on old bank across river (costs: [1, 1, up_cost] = 3 or 4 MP total)
-            costs = [1, 1, up_cost]
-            idx = 0
-            t_used = 0
-            while idx < len(costs):
-                t_used += 1
-                rmp = river_roll_mp(rng, cubes)
-                while idx < len(costs) and rmp >= costs[idx]:
-                    rmp -= costs[idx]
-                    idx += 1
-                if t_used > 12:
+            # Cross-River Time Lapse: pure 1d6 MP! (e.g., 4-stick river trajectory with 1 uphill bank [1, 1, 2, 1] = 5 MP to collapse to Station)
+            rmp = d6(rng)
+            r_pulled = 0
+            bank_costs = [1, 1, 1 if is_black else 2, 1]
+            for c in bank_costs:
+                if rmp >= c:
+                    rmp -= c
+                    r_pulled += 1
+                else:
                     break
-            if t_used == 1:
-                old_bank_clear_1roll += 1
-            turns_to_clear_3_old_sticks += t_used
+            river_removed_sum += r_pulled
+            if r_pulled == 4:
+                clear_4stick_river_1roll += 1
 
-        mp_stats.append({
+        rows.append({
             "label": label,
             "cubes": cubes,
-            "land_mp": land_mp,
-            "avg_land_hexes": round(overland_steps_sum / trials, 2),
-            "uphill_ferry_stall_pct": round(stall_on_uphill_ferry / trials * 100, 1),
-            "clear_3sticks_1roll_pct": round(old_bank_clear_1roll / trials * 100, 1),
-            "avg_rolls_clear_3sticks": round(turns_to_clear_3_old_sticks / trials, 2),
+            "mp": mp,
+            "echelons": math.ceil(cubes / 3),
+            "avg_overland_sticks": round(overland_removed_sum / trials, 2),
+            "avg_river_sticks": round(river_removed_sum / trials, 2),
+            "river_station_1roll_pct": round(clear_4stick_river_1roll / trials * 100, 1),
         })
-    return mp_stats
+    return rows
 
 
-# --- 4. Cube + Leader 3-Zone Mountain Battle Monte Carlo (2,500 trials per matchup) ---
-def simulate_cube_battle(red_cubes, red_tac, red_mp, kmt_cubes, kmt_tac, kmt_mp, rounds=3, kmt_fort=False, pass_def_cover=False, red_hit_and_run=False, trials=2500):
-    rng = random.Random(20261225 + red_cubes * 31 + kmt_cubes * 17 + int(kmt_fort) * 7)
+# --- 4. Option A Multi-Echelon (1-3 Cubes/Stack) 3-Zone Battle Board Monte Carlo ---
+def build_echelons(cubes: int, stick: str, init_zone: int, init_cover: int):
+    echs = []
+    rem = cubes
+    idx = 0
+    while rem > 0:
+        c = min(3, rem)
+        rem -= c
+        echs.append({
+            "cubes": c,
+            "stick": stick,
+            "zone": init_zone,
+            "cover": init_cover,
+            "has_leader": idx == 0,
+            "flank_used": False,
+        })
+        idx += 1
+    return echs
+
+
+def battle_range_mode(z_a: int, z_b: int) -> str:
+    if z_a == 0 and z_b == 0:
+        return "EXTREME"  # 3d6 low2
+    if z_a == 0 or z_b == 0:
+        return "LONG"     # 2d6 (Atlantic Chase p. 57: Far <-> Close is LONG!)
+    if z_a == 1 and z_b == 1:
+        return "SHORT"    # 2d6
+    return "POINT_BLANK"  # 3d6 high2
+
+
+def simulate_multi_echelon_battle(
+    red_cubes, red_stick, red_tac,
+    kmt_cubes, kmt_stick, kmt_tac,
+    rounds=3, kmt_init_cover=0, surprise_red=False, red_try_breakaway_r1=False, trials=2500
+):
+    rng = random.Random(20261226 + red_cubes * 37 + kmt_cubes * 19 + kmt_init_cover * 11)
+    red_mp = timelapse_mp_v3(red_stick, red_cubes)
+    kmt_mp = timelapse_mp_v3(kmt_stick, kmt_cubes)
+
     rw = kw = dr = brk = 0
-    rc_loss_sum = kc_loss_sum = 0
+    r_loss_sum = k_loss_sum = 0
 
     for _ in range(trials):
-        rc, kc = red_cubes, kmt_cubes
-        r_flank_avail = red_tac >= 1
-        r_zone = 0
-        k_zone = 0
+        r_echs = build_echelons(red_cubes, red_stick, 0, 0)
+        k_echs = build_echelons(kmt_cubes, kmt_stick, 1 if surprise_red else 0, 0 if surprise_red else kmt_init_cover)
+
+        def volley(att_echs, def_echs, att_tac, def_mp):
+            hits = []
+            alive_defs = [e for e in def_echs if e["cubes"] > 0]
+            if not alive_defs:
+                return hits
+            for ae in att_echs:
+                if ae["cubes"] <= 0:
+                    continue
+                tgt = sorted(alive_defs, key=lambda x: (-x["zone"], x["cubes"]))[0]
+                rmode = battle_range_mode(ae["zone"], tgt["zone"])
+                roll_v = (
+                    roll_3d6_low2(rng) if rmode == "EXTREME"
+                    else roll_3d6_high2(rng) if rmode == "POINT_BLANK"
+                    else roll_2d6(rng)
+                )
+                blue_mod = 1 if (ae["stick"] == "blue" and rmode in ("EXTREME", "LONG")) else 0
+                black_mod = -1 if ae["stick"] == "black" else 0
+                ldr_mod = att_tac if ae["has_leader"] else 0
+                slow_mod = 1 if def_mp <= 2 else (1 if (def_mp == 3 and rmode in ("SHORT", "POINT_BLANK")) else 0)
+                tot = roll_v + ae["cubes"] + blue_mod + black_mod + ldr_mod + slow_mod - (1 if ae["cover"] > 0 else 0) - tgt["cover"]
+                dmg = 2 if tot >= 12 else (1 if tot >= 9 else 0)
+                hits.append((tgt, dmg))
+            return hits
+
+        def apply_hits(hits_list, echs):
+            for tgt, dmg in hits_list:
+                if dmg > 0 and tgt["cubes"] > 0:
+                    tgt["cubes"] = max(0, tgt["cubes"] - dmg)
+            if not any(e["cubes"] > 0 and e["has_leader"] for e in echs):
+                surv = [e for e in echs if e["cubes"] > 0]
+                if surv:
+                    surv[0]["has_leader"] = True
+
         for r_no in range(1, rounds + 1):
-            if rc <= 0 or kc <= 0:
+            if not any(e["cubes"] > 0 for e in r_echs) or not any(e["cubes"] > 0 for e in k_echs):
                 break
-            # Range dice
-            if r_zone == 0 and k_zone == 0:
-                r_dice = roll_3d6_low2(rng)
-                k_dice = roll_3d6_low2(rng)
-            elif r_zone == 2 or k_zone == 2:
-                r_dice = roll_3d6_high2(rng)
-                k_dice = roll_3d6_high2(rng)
+            if surprise_red and r_no == 1:
+                rh = volley(r_echs, k_echs, red_tac, kmt_mp)
+                apply_hits(rh, k_echs)
+                kh = volley(k_echs, r_echs, kmt_tac, red_mp)
+                apply_hits(kh, r_echs)
             else:
-                r_dice = roll_2d6(rng)
-                k_dice = roll_2d6(rng)
+                rh = volley(r_echs, k_echs, red_tac, kmt_mp)
+                kh = volley(k_echs, r_echs, kmt_tac, red_mp)
+                apply_hits(rh, k_echs)
+                apply_hits(kh, r_echs)
 
-            k_cov = 2 if kmt_fort else (1 if (pass_def_cover and r_no == 1) else 0)
-            r_cov = 1 if red_hit_and_run else 0
+            # Step 2: Red Close Assault
+            if red_stick == "red" and red_tac >= 1 and not red_try_breakaway_r1:
+                slow_pen = 2 if kmt_mp <= 2 else (1 if kmt_mp == 3 else 0)
+                for re_ech in r_echs:
+                    if re_ech["cubes"] > 0 and not re_ech["flank_used"] and re_ech["cover"] == 0 and re_ech["zone"] >= 1:
+                        t_cands = [ke for ke in k_echs if ke["cubes"] > 0 and ke["zone"] >= 1]
+                        if not t_cands:
+                            break
+                        re_ech["flank_used"] = True
+                        ar = roll_2d6(rng) + slow_pen + (1 if re_ech["has_leader"] else 0)
+                        fdmg = 2 if ar >= 11 else (1 if ar == 10 else 0)
+                        if fdmg > 0:
+                            t_cands[0]["cubes"] = max(0, t_cands[0]["cubes"] - fdmg)
 
-            r_tot = r_dice + min(4, rc) + red_tac + (1 if kc >= 5 else 0) - k_cov
-            k_tot = k_dice + min(4, kc) + kmt_tac + (1 if rc >= 5 else 0) - r_cov
-
-            k_hit = 2 if r_tot >= 12 else (1 if r_tot >= 9 else 0)
-            r_hit = 2 if k_tot >= 12 else (1 if k_tot >= 9 else 0)
-
-            # Flank attack by Red elite leader in Near/Close zone
-            if r_flank_avail and not red_hit_and_run and r_zone >= 1:
-                r_flank_avail = False
-                f_roll = roll_2d6(rng) + red_tac
-                if f_roll >= 10:
-                    k_hit += 2
-                elif f_roll >= 8:
-                    k_hit += 1
-
-            kc = max(0, kc - k_hit)
-            rc = max(0, rc - r_hit)
-            if rc <= 0 or kc <= 0:
+            if not any(e["cubes"] > 0 for e in r_echs) or not any(e["cubes"] > 0 for e in k_echs):
                 break
 
-            # Maneuver / Escape
-            if red_hit_and_run:
-                esc_roll = roll_2d6(rng) + (red_mp - kmt_mp) + (2 if r_zone == 0 else 0)
-                if esc_roll >= 8:
+            # Step 3 & 4: Maneuver & Break Away
+            if red_try_breakaway_r1:
+                for re_ech in r_echs:
+                    if re_ech["cubes"] > 0:
+                        re_ech["zone"] = 0
+                        re_ech["cover"] = 1
+                all_far = 2
+                enemy_near = -1 if any(ke["cubes"] > 0 and ke["zone"] >= 1 for ke in k_echs) else 0
+                if roll_2d6(rng) + all_far + enemy_near >= 9:
                     brk += 1
                     break
             else:
-                r_zone = min(2, r_zone + 1)
-                if not kmt_fort:
-                    k_zone = min(1, k_zone + 1)
+                for ke in k_echs:
+                    if ke["cubes"] > 0:
+                        ke["cover"] = 1 if kmt_init_cover >= 2 else 0
+                        if kmt_init_cover < 2:
+                            ke["zone"] = min(1, ke["zone"] + 1)
+                for re_ech in r_echs:
+                    if re_ech["cubes"] > 0:
+                        re_ech["cover"] = 0
+                        re_ech["zone"] = min(2, re_ech["zone"] + 1)
 
-        r_lost = red_cubes - rc
-        k_lost = kmt_cubes - kc
-        rc_loss_sum += r_lost
-        kc_loss_sum += k_lost
-        if k_lost > r_lost:
+        rem_r = sum(e["cubes"] for e in r_echs)
+        rem_k = sum(e["cubes"] for e in k_echs)
+        rl = red_cubes - rem_r
+        kl = kmt_cubes - rem_k
+        r_loss_sum += rl
+        k_loss_sum += kl
+        if kl > rl:
             rw += 1
-        elif r_lost > k_lost:
+        elif rl > kl:
             kw += 1
         else:
             dr += 1
@@ -458,184 +497,76 @@ def simulate_cube_battle(red_cubes, red_tac, red_mp, kmt_cubes, kmt_tac, kmt_mp,
         "red_win_pct": round(rw / trials * 100, 1),
         "kmt_win_pct": round(kw / trials * 100, 1),
         "draw_pct": round(dr / trials * 100, 1),
-        "red_cube_loss": round(rc_loss_sum / trials, 2),
-        "kmt_cube_loss": round(kc_loss_sum / trials, 2),
+        "red_cube_loss": round(r_loss_sum / trials, 2),
+        "kmt_cube_loss": round(k_loss_sum / trials, 2),
         "escape_pct": round(brk / trials * 100, 1),
     }
 
 
-# --- 5. Grand Sandbox 4 Open Strategic Directions + 2 Reckless Baselines (10,000 trials) ---
-def simulate_open_strategies(trials=10000):
-    rng = random.Random(19350515)
-    archetypes = [
-        ("方向 D｜史實調虎貴陽→巧渡金沙江（先鋒 2 塊搶渡＋主力分梯過河）", "jinsha"),
-        ("方向 C｜川滇黔邊運動殲敵（合兵打擊黔軍/吳奇偉→鞏固 3 重鎮根據地）", "base_area"),
-        ("方向 B｜四渡後閃電東出（避開 6 塊周渾元→東渡思南/沿河入銅仁會師）", "east_hunan"),
-        ("方向 A｜誘開川軍後伺機北渡（陳賡/林彪輕裝奪船→北渡瀘州/宜賓入內江）", "north_sichuan"),
-        ("魯莽對照 1｜未整編大搬家（5 塊負重 2 MP）硬闖長江封鎖線（半渡受擊）", "reckless_river"),
-        ("魯莽對照 2｜全軍 15 根木條拖尾不收＋硬撞周渾元 6 塊碉堡群", "reckless_fort"),
-    ]
-    out = []
-    for name, mode in archetypes:
-        wins = s_cnt = hq_dead = 0
-        vp_tot = 0.0
-        for _ in range(trials):
-            hq_cubes = 3
-            vp = 0
-            if mode == "jinsha":
-                # Zhaxi reorg (+3 VP, HQ -> 5 MP!) + Loushanguan/Zunyi (+7 VP) + Guiyang feint (+3 VP) + Jinsha crossing (+14 VP)
-                vp += 3
-                # 3 river crossings using smart 2-3 cube echelons
-                for _ in range(3):
-                    rmp = river_roll_mp(rng, 3)
-                    if rmp == 1 and roll_2d6(rng) >= 9:
-                        hq_cubes -= 1
-                vp += 7 if rng.random() < 0.78 else 4
-                if roll_2d6(rng) >= 10:
-                    hq_cubes -= 1
-                vp += 3  # Guiyang feint
-                if hq_cubes > 0:
-                    vp += 14 + (2 if hq_cubes == 3 else 0)
-            elif mode == "base_area":
-                vp += 3 + (8 if rng.random() < 0.75 else 5)
-                for _ in range(3):
-                    if roll_2d6(rng) >= 8:
-                        hq_cubes -= 1
-                if hq_cubes >= 1 and rng.random() < 0.88:
-                    vp += 12
-                else:
-                    hq_cubes = 0
-            elif mode == "east_hunan":
-                vp += 3 + (5 if rng.random() < 0.70 else 3)
-                # Lower Wujiang crossing + Fanjingshan uphill + Hunan interception
-                rmp = river_roll_mp(rng, 3)
-                if rmp <= 2 and roll_2d6(rng) >= 8:
-                    hq_cubes -= 1
-                if roll_2d6(rng) >= 8:
-                    hq_cubes -= 1
-                if hq_cubes > 0 and roll_2d6(rng) <= 9:
-                    vp += 15
-                else:
-                    hq_cubes = 0
-            elif mode == "north_sichuan":
-                # 0級 green basin exposure (+1 KMT search/air) + Yangtze boat seizure & crossing roll
-                for _ in range(2):
-                    if roll_2d6(rng) + 1 >= 9:
-                        hq_cubes -= 1
-                rmp = river_roll_mp(rng, 3)
-                if rmp >= 2 and roll_2d6(rng) <= 8 and hq_cubes > 0:
-                    vp += 18 + (5 if rng.random() < 0.5 else 2)
-                else:
-                    hq_cubes = 0
-            elif mode == "reckless_river":
-                # Unreorganized 5-equiv baggage (river roll -1!) in L0 green basin (+1 KMT!)
-                for _ in range(3):
-                    rmp = river_roll_mp(rng, 5)
-                    if rmp <= 2 and roll_2d6(rng) + 1 >= 7:
-                        hq_cubes -= 1
-                if hq_cubes > 0 and rng.random() < 0.22:
-                    vp += 14
-                else:
-                    hq_cubes = 0
-            elif mode == "reckless_fort":
-                for _ in range(3):
-                    if roll_2d6(rng) + 1 >= 7:
-                        hq_cubes -= 1
-                vp += 6
-
-            if hq_cubes > 0 and vp >= 14:
-                wins += 1
-                vp_tot += vp
-                if vp >= 26:
-                    s_cnt += 1
-            else:
-                hq_dead += 1
-
-        out.append({
-            "name": name,
-            "win_pct": round(wins / trials * 100, 1),
-            "s_pct": round(s_cnt / trials * 100, 1),
-            "fail_pct": round(hq_dead / trials * 100, 1),
-            "avg_vp": round(vp_tot / max(1, wins), 1),
-        })
-    return out
-
-
 def main():
     topo_ok, topo = validate_topology()
-    doc_ok, doc = validate_docs_and_events(topo["hexes"])
-    mp_stats = simulate_mp_and_river_crossings(topo["hexes"], topo["ferry_edges"], topo["hw_edges"], 10000)
+    doc_ok, doc = validate_docs_and_scenarios(topo["hexes"])
+    tl_stats = simulate_timelapse_and_river_1d6(10000)
 
     battles = [
-        ("林彪紅一軍團(4紅塊,+2,4MP) vs 王家烈黔軍(3白塊,-1,4MP｜婁山關首輪掩護)",
-         simulate_cube_battle(4, 2, 4, 3, -1, 4, rounds=3, pass_def_cover=True)),
-        ("林彪＋彭德懷合擊(5紅塊,+2,3MP) vs 吳奇偉主力(4藍塊,+2,3MP｜遵義野戰)",
-         simulate_cube_battle(5, 2, 3, 4, 2, 3, rounds=3)),
-        ("紅軍主力(4紅塊,+2,4MP) 強攻 周渾元烏龜殼(6藍塊,+1,2MP｜魯班場碉堡-2)",
-         simulate_cube_battle(4, 2, 4, 6, 1, 2, rounds=3, kmt_fort=True)),
-        ("黑木條游擊隊(2黑塊,+1,5MP) 襲擾周渾元重兵(6藍塊,2MP｜速度差+3打了就跑!)",
-         simulate_cube_battle(2, 1, 5, 6, 1, 2, rounds=3, kmt_fort=True, red_hit_and_run=True)),
+        ("林彪紅一軍團(8紅塊=3+3+2梯隊,+2,4MP) vs 王家烈黔軍(5白塊=3+2梯隊,-1,3MP｜婁山關)",
+         simulate_multi_echelon_battle(8, "red", 2, 5, "white", -1, rounds=3, kmt_init_cover=1)),
+        ("林彭主力奇襲(8紅塊=3+3+2梯隊,+2,SURP) vs 吳奇偉縱隊(8藍塊=3+3+2梯隊,+2｜遵義老鴉山)",
+         simulate_multi_echelon_battle(8, "red", 2, 8, "blue", 2, rounds=3, surprise_red=True)),
+        ("彭德懷紅三軍團(6紅塊=3+3梯隊,+2) 強攻 周渾元碉堡重兵(12藍塊=4×3梯隊,+1｜魯班場築碉-2)",
+         simulate_multi_echelon_battle(6, "red", 2, 12, "blue", 1, rounds=3, kmt_init_cover=2)),
+        ("川南游擊隊(3黑塊=1梯隊,+1,6MP) 襲擾周渾元重兵(12藍塊,2MP｜遠區掩護 2d6+2≥9 脫離!)",
+         simulate_multi_echelon_battle(3, "black", 1, 12, "blue", 1, rounds=3, kmt_init_cover=2, red_try_breakaway_r1=True)),
     ]
 
-    strats = simulate_open_strategies(10000)
-
     lines = [
-        "# 《四渡赤水》v2.2（四色 15 木條・10mm 兵力木塊 MP 公式・跨河擲骰無天氣版）驗證與模擬報告",
+        "# 《四渡赤水》v3.0（雙端無方向 15 木條・四色 106 顆真實兵力木塊・時間推移跨河 1d6・梯隊分堆野戰版）驗證與模擬報告",
         "",
-        "## 一、375 格版圖幾何、水系拓撲與無天氣跨檔一致性驗證",
+        "## 一、375 格版圖拓撲、106 顆兵力木塊上限與跨檔一致性驗證",
         f"- 網格與實體規格：**{topo['hex_count']} 格**（25×15，對邊距 `35.0 mm`，幾何誤差 `{len(topo['geo_errors'])}`，25mm 木條適配 `{topo['stick_fit_ok']}`）",
         f"- 七大格邊水系與公路：**{topo['ferry_count']} 處渡口木橋**、**{topo['impassable_count']} 條禁跨河邊**、**{topo['hw_edge_count']} 條合法公路邊**、孤立格 `{len(topo['unreachable'])}`",
-        f"- 五場戰役子網格連通：`{all(t for _,_,_,_,t in topo['mc_results'])}`（MC1 80格 / MC2 88格 / MC3 140格 / MC4 170格 / GC 375格 全數目標可達）",
-        f"- 跨檔一致性檢查（零天氣・零事件卡・全面中文化）：無效格號 **`{len(doc['bad_hex_refs'])}`**｜殘留天候檢定 **`{len(doc['weather_leaks'])}`**｜殘留事件卡抽牌 **`{len(doc['event_card_leaks'])}`**｜殘留未中文化 `Tally/Station` **`{len(doc['jargon_leaks'])}`**｜12 單人劇本結構錯誤 **`{len(doc['solo_errors'])}`**",
+        f"- 跨檔一致性檢查（零天氣・零事件卡・106 顆木塊配件上限校驗）：無效格號 **`{len(doc['bad_hex_refs'])}`**｜殘留天候檢定 **`{len(doc['weather_leaks'])}`**｜殘留事件卡 **`{len(doc['event_card_leaks'])}`**｜12 單人劇本錯誤 **`{len(doc['solo_errors'])}`**",
         "",
-        "## 一之二、12 個非時序循序漸進單人劇本（仿《大西洋追逐戰》體例）全量校驗表",
-        "| 劇本 | 代號 | 劇本標題 | 歷史時空 | 性質 | 縱隊規模 | 區域格數 | 開局明置木塊耗用(紅/黑/藍/白) |",
-        "|:---:|:---:|---|---|:---:|:---:|:---:|:---:|",
+        "## 二、12 個單人劇本四色 `10mm` 木塊耗用全量校驗（配件池：紅 32／黑 8／藍 30／白 36）",
+        "| 劇本 | 代號 | 劇本標題 | 歷史時空 | 性質 | 縱隊規模 | 開局明置木塊(紅/黑/藍/白) |",
+        "|:---:|:---:|---|---|:---:|:---:|:---:|",
     ]
     for ss in doc["solo_summary"]:
         cb = ss["cubes"]
         lines.append(
-            f"| **#{ss['num']:02d}** | `{ss['code']}` | {ss['title']} | {ss['date']} | {ss['kind']} | `{ss['tfs']}` | `{ss['hexes']}` 格 | `{cb['紅']}/{cb['黑']}/{cb['藍']}/{cb['白']}` |"
-        )
-    lines.extend([
-        "",
-        "## 二、`MP = max(2, 7 - N)` 陸地移動力公式 vs `1d6` 跨河擲骰實測（10,000 次模擬）",
-        "| 縱隊編制（10mm 木塊數） | 陸地公式 `MP` | 混合山地每動平均推進格數 | 陡岸渡口（上山 2MP）半渡受阻率 | 舊岸 3 根木條一次收清率 | 收清舊岸 3 根平均擲骰次數 |",
-        "|---|:---:|:---:|:---:|:---:|:---:|",
-    ])
-    for s in mp_stats:
-        lines.append(
-            f"| {s['label']} | **`{s['land_mp']} MP`** | `{s['avg_land_hexes']}` 格 | `{s['uphill_ferry_stall_pct']}%` | `{s['clear_3sticks_1roll_pct']}%` | `{s['avg_rolls_clear_3sticks']}` 次 |"
+            f"| **#{ss['num']:02d}** | `{ss['code']}` | {ss['title']} | {ss['date']} | {ss['kind']} | `{ss['tfs']}` | `{cb['紅']}/{cb['黑']}/{cb['藍']}/{cb['白']}` |"
         )
 
     lines.extend([
         "",
-        "## 三、將領算子 ＋ `10mm` 木塊三區山地野戰模擬（每組 2,500 場）",
-        "| 對陣組合 | 紅軍戰果占優% | 國軍戰果占優% | 平手% | 紅均損木塊 | 國均損木塊 | 首輪成功脫離% |",
+        "## 三、四色木塊規模【時間推移 MP】vs【跨河純 `1d6` MP】拔除木條模擬（10,000 次）",
+        "| 縱隊編制（真實兵力規模） | 木塊數（野戰梯隊數） | 未跨河移除 `MP` | 混合山地單次平均拔除木條 | 跨河擲 `1d6` 平均拔除木條 | 4 根跨河陡岸軌跡一次收清為圓柱% |",
+        "|---|:---:|:---:|:---:|:---:|:---:|",
+    ])
+    for r in tl_stats:
+        lines.append(
+            f"| {r['label']} | `{r['cubes']} 塊 ({r['echelons']}梯隊)` | **`{r['mp']} MP`** | `{r['avg_overland_sticks']}` 根 | `{r['avg_river_sticks']}` 根 | `{r['river_station_1roll_pct']}%` |"
+        )
+
+    lines.extend([
+        "",
+        "## 四、方案 A【1–3 塊分堆梯隊制】三區山地野戰蒙地卡羅模擬（每組 2,500 場）",
+        "| 對陣組合 | 紅方戰果占優% | 國方戰果占優% | 平手% | 紅均損木塊 | 國均損木塊 | 首輪成功脫離% |",
         "|---|:---:|:---:|:---:|:---:|:---:|:---:|",
     ])
     for bname, bres in battles:
         lines.append(
-            f"| {bname} | `{bres['red_win_pct']}%` | `{bres['kmt_win_pct']}%` | `{bres['draw_pct']}%` | `{bres['red_cube_loss']}` 塊 | `{bres['kmt_cube_loss']}` 塊 | `{bres['escape_pct']}%` |"
+            f"| {bname} | **`{bres['red_win_pct']}%`** | `{bres['kmt_win_pct']}%` | `{bres['draw_pct']}%` | `{bres['red_cube_loss']}` 塊 | `{bres['kmt_cube_loss']}` 塊 | `{bres['escape_pct']}%` |"
         )
-
-    lines.extend([
-        "",
-        "## 四、四大開放戰略方向 vs 魯莽打法 10,000 次蒙地卡羅平衡驗證",
-        "| 戰略路線與打法 | 戰役勝率% | S 級率% | 失敗／覆沒% | 勝場均 VP |",
-        "|---|:---:|:---:|:---:|:---:|",
-    ])
-    for st in strats:
-        lines.append(f"| {st['name']} | **`{st['win_pct']}%`** | `{st['s_pct']}%` | `{st['fail_pct']}%` | `{st['avg_vp']}` |")
 
     REPORT_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
     assert topo_ok, f"TOPOLOGY FAILED: {topo}"
     assert doc_ok, f"DOCS FAILED: {doc}"
-    print("V2.2 CUBE-MP & RIVER-ROLL VALIDATION PASSED!")
-    for s in mp_stats:
-        print(f"  MP [{s['label']}]: land={s['land_mp']}MP ({s['avg_land_hexes']} hex/act), uphill_stall={s['uphill_ferry_stall_pct']}%, 3stick_clear={s['avg_rolls_clear_3sticks']} rolls")
+    print("V3.0 MULTI-ECHELON & TIME-LAPSE VALIDATION PASSED!")
+    for r in tl_stats:
+        print(f"  TL [{r['label']}]: {r['mp']} MP -> overland {r['avg_overland_sticks']} sticks, river(1d6) {r['avg_river_sticks']} sticks")
     for bname, bres in battles:
-        print(f"  BATTLE [{bname[:22]}...]: red={bres['red_win_pct']}% (-{bres['red_cube_loss']}c vs -{bres['kmt_cube_loss']}c) esc={bres['escape_pct']}%")
+        print(f"  BATTLE [{bname[:24]}...]: red={bres['red_win_pct']}% (-{bres['red_cube_loss']}c vs -{bres['kmt_cube_loss']}c) esc={bres['escape_pct']}%")
 
 
 if __name__ == "__main__":

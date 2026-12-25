@@ -33,129 +33,129 @@ for d in (WEB_DIR, ASSETS_DIR, PORTRAITS_OUT, MARKERS_OUT):
 
 LEADERS_DB = {
     "毛澤東": {"name": "毛澤東", "role": "軍委縱隊統帥", "side": "red", "stick": "red", "tac": 1, "uses": 1, "skillName": "四渡奇謀", "skillType": "traj_2d6", "desc": "行動檢定前擲 2d6，自選加或減於本次航跡總數。"},
-    "周恩來": {"name": "周恩來", "role": "紅軍總政委", "side": "red", "stick": "red", "tac": 1, "uses": 2, "skillName": "全軍收攏", "skillType": "all_pass", "desc": "執行休整時升級為「全軍收攏」，令所有己方軌跡依序收尾（限 2 次）。"},
-    "朱德": {"name": "朱德", "role": "紅軍總司令", "side": "red", "stick": "red", "tac": 2, "uses": 1, "skillName": "總座督戰", "skillType": "die_to_6", "desc": "將本次跨河（直取 6 MP + 修正）或行動／奪權其中 1 顆骰直接改為 6。"},
-    "林彪": {"name": "林彪", "role": "紅一軍團長", "side": "red", "stick": "red", "tac": 2, "uses": 1, "skillName": "神速先鋒", "skillType": "lin_biao", "desc": "奪取主動權自動成功並獲迴避；或本次跨河免擲骰直取 6 MP！"},
-    "彭德懷": {"name": "彭德懷", "role": "紅三軍團長", "side": "red", "stick": "red", "tac": 2, "uses": 1, "skillName": "橫刀立馬", "skillType": "attack_plus2", "desc": "下次搜索包抄、圍殲伏擊或野戰火力檢定額外 +2。"},
-    "董振堂": {"name": "董振堂", "role": "紅五軍團長", "side": "red", "stick": "red", "tac": 1, "uses": 1, "skillName": "殿後鐵盾", "skillType": "shield_1", "desc": "減免本隊或同格友軍 1 顆兵力木塊損失，且野戰脫離 +2。"},
-    "羅炳輝": {"name": "羅炳輝", "role": "紅九軍團長", "side": "red", "stick": "red", "tac": 1, "uses": 1, "skillName": "烏江空城計", "skillType": "decoy_lure", "desc": "為本隊掛上「假主力」並令 3 格內最近 1 支國軍掛上「情報」標記。"},
+    "周恩來": {"name": "周恩來", "role": "紅軍總政委", "side": "red", "stick": "red", "tac": 1, "uses": 2, "skillName": "全軍收攏", "skillType": "all_pass", "desc": "執行休整時升級為「全軍收攏」，令所有己方軌跡依序執行時間推移（限 2 次）。"},
+    "朱德": {"name": "朱德", "role": "紅軍總司令", "side": "red", "stick": "red", "tac": 2, "uses": 1, "skillName": "總座督戰", "skillType": "die_to_6", "desc": "將本次跨河移除軌跡 1d6（直取 6 MP）或行動／奪權其中 1 顆骰直接改為 6。"},
+    "林彪": {"name": "林彪", "role": "紅一軍團長", "side": "red", "stick": "red", "tac": 2, "uses": 1, "skillName": "神速先鋒", "skillType": "lin_biao", "desc": "奪取主動權自動成功並獲迴避；或跨河時間推移免擲骰直取 6 MP！"},
+    "彭德懷": {"name": "彭德懷", "role": "紅三軍團長", "side": "red", "stick": "red", "tac": 2, "uses": 1, "skillName": "橫刀立馬", "skillType": "attack_plus2", "desc": "下次搜索包抄、圍殲交戰或野戰主力梯隊火力檢定額外 +2。"},
+    "董振堂": {"name": "董振堂", "role": "紅五軍團長", "side": "red", "stick": "red", "tac": 1, "uses": 1, "skillName": "殿後鐵盾", "skillType": "shield_1", "desc": "減免本隊或同格友軍最多 2 顆兵力木塊損失，且野戰脫離常態 +2。"},
+    "羅炳輝": {"name": "羅炳輝", "role": "紅九軍團長", "side": "red", "stick": "red", "tac": 1, "uses": 1, "skillName": "烏江空城計", "skillType": "decoy_lure", "desc": "為本隊掛上「假主力」並令 3 格內最近 1 支國軍軌跡掛上「情報」標記。"},
     "陳賡": {"name": "陳賡", "role": "軍委幹部團長", "side": "red", "stick": "red", "tac": 2, "uses": 1, "skillName": "奇襲奪船", "skillType": "auto_boats", "desc": "位於★長江／金沙江渡口時，自動奪船成功（放「已奪渡船」）並清除該格民團！"},
-    "曾希聖": {"name": "曾希聖", "role": "軍委二局局長", "side": "red", "stick": "red", "tac": 0, "uses": 1, "skillName": "二局破密", "skillType": "reveal_intel", "desc": "立即對任意 1 支國軍掛「情報」並辨識其真實兵力（同時解除川軍密碼迷霧）。"},
-    "徐策": {"name": "徐策", "role": "川南游擊縱隊", "side": "red", "stick": "black", "tac": 1, "uses": 1, "skillName": "竹海伏擊", "skillType": "free_ambush", "desc": "對同格國軍免費發動 1 次 +2 游擊伏擊且保留主動權。"},
-    "黔北支隊": {"name": "黔北支隊", "role": "黔北烏江游擊", "side": "red", "stick": "black", "tac": 0, "uses": 1, "skillName": "拆橋擾敵", "skillType": "sabotage_river", "desc": "令 2 格內 1 支國軍下次跨河擲骰強制 -2 MP。"},
-    "蔣介石": {"name": "蔣介石", "role": "軍事委員長", "side": "kmt", "stick": "blue", "tac": 0, "uses": 2, "skillName": "全軍收攏", "skillType": "all_pass", "desc": "休整升級為「全軍收攏」，令所有國方軌跡依序收尾（限 2 次）。"},
+    "曾希聖": {"name": "曾希聖", "role": "軍委二局局長", "side": "red", "stick": "red", "tac": 0, "uses": 1, "skillName": "二局破密", "skillType": "reveal_intel", "desc": "立即在任意 1 支國軍軌跡任一段掛上 1 枚「情報」標記（並解除川軍密碼迷霧）。"},
+    "徐策": {"name": "徐策", "role": "川南游擊縱隊", "side": "red", "stick": "black", "tac": 1, "uses": 1, "skillName": "竹海伏擊", "skillType": "free_ambush", "desc": "對同格敵圓柱或帶情報／接觸之敵木條免費發動 1 次 +2 游擊伏擊並保留主動權。"},
+    "黔北支隊": {"name": "黔北支隊", "role": "黔北烏江游擊", "side": "red", "stick": "black", "tac": 0, "uses": 1, "skillName": "拆橋擾敵", "skillType": "sabotage_river", "desc": "令 2 格內 1 支國軍下次跨河時間推移 1d6 強制 -2 MP！"},
+    "蔣介石": {"name": "蔣介石", "role": "軍事委員長", "side": "kmt", "stick": "blue", "tac": 0, "uses": 2, "skillName": "全軍收攏", "skillType": "all_pass", "desc": "休整升級為「全軍收攏」，令所有國方軌跡依序執行時間推移（限 2 次）。"},
     "薛岳": {"name": "薛岳", "role": "追剿前敵總指", "side": "kmt", "stick": "blue", "tac": 1, "uses": 1, "skillName": "伯陵合圍", "skillType": "xue_2d6", "desc": "主動搜索或圍殲時預擲 2d6 扣減航跡總數，壓縮敵軍閃避空間。"},
-    "周渾元": {"name": "周渾元", "role": "中央第二縱隊", "side": "kmt", "stick": "blue", "tac": 1, "uses": 1, "skillName": "烏龜殼築碉", "skillType": "auto_fort", "desc": "進入山地野戰第 1 輪自動免費獲得「築碉（-2）」防禦工事。"},
-    "吳奇偉": {"name": "吳奇偉", "role": "中央第一縱隊", "side": "kmt", "stick": "blue", "tac": 2, "uses": 1, "skillName": "急進猛攻", "skillType": "die_to_6", "desc": "圍殲或野戰火力將 1 顆骰改為 6，強行撕開防線。"},
-    "上官雲相": {"name": "上官雲相", "role": "中央增援縱隊", "side": "kmt", "stick": "blue", "tac": 1, "uses": 1, "skillName": "強行急進", "skillType": "free_3mp", "desc": "立即獲得一次額外 3 MP 免費陸地推進。"},
-    "郭勛祺": {"name": "郭勛祺", "role": "川軍模範師", "side": "kmt", "stick": "white", "tac": 2, "prov": "四川", "uses": 1, "skillName": "川境悍將", "skillType": "attack_plus2", "desc": "四川省境內野戰常態 +1；發動特技本輪火力再 +2。"},
+    "周渾元": {"name": "周渾元", "role": "中央第二縱隊", "side": "kmt", "stick": "blue", "tac": 1, "uses": 1, "skillName": "烏龜殼築碉", "skillType": "auto_fort", "desc": "進入山地野戰第 1 輪全梯隊自動獲得「築碉（-2）」防禦工事。"},
+    "吳奇偉": {"name": "吳奇偉", "role": "中央第一縱隊", "side": "kmt", "stick": "blue", "tac": 2, "uses": 1, "skillName": "急進猛攻", "skillType": "die_to_6", "desc": "圍殲或野戰主力梯隊火力將 1 顆骰改為 6，強行撕開防線。"},
+    "上官雲相": {"name": "上官雲相", "role": "中央增援縱隊", "side": "kmt", "stick": "blue", "tac": 1, "uses": 1, "skillName": "強行急進", "skillType": "free_3mp", "desc": "本隊立即免費執行一次 3 MP 時間推移收攏軌跡。"},
+    "郭勛祺": {"name": "郭勛祺", "role": "川軍模範師", "side": "kmt", "stick": "white", "tac": 2, "prov": "四川", "uses": 1, "skillName": "川境悍將", "skillType": "attack_plus2", "desc": "四川省境內主力梯隊常態 +1；發動特技下次攻擊或野戰火力再 +2。"},
     "潘佐": {"name": "潘佐", "role": "川軍江防旅", "side": "kmt", "stick": "white", "tac": 1, "prov": "四川", "uses": 1, "skillName": "封江收船", "skillType": "river_block", "desc": "駐守長江渡口時紅軍奪船 -2；特技可於所在渡口放置民團封鎖。"},
     "廖澤": {"name": "廖澤", "role": "川南封江旅", "side": "kmt", "stick": "white", "tac": 1, "prov": "四川", "uses": 1, "skillName": "沿江戒嚴", "skillType": "river_block", "desc": "駐守長江渡口時紅軍奪船 -2；特技可於所在渡口放置民團封鎖。"},
-    "王家烈": {"name": "王家烈", "role": "黔軍第25軍", "side": "kmt", "stick": "white", "tac": -1, "prov": "貴州", "uses": 1, "skillName": "黔軍急退", "skillType": "evade_token", "desc": "雙槍黔軍火力 -1、損塊易退；特技立即獲得 1 枚迴避機動保命。"},
-    "孫渡": {"name": "孫渡", "role": "滇軍追剿縱隊", "side": "kmt", "stick": "white", "tac": 1, "prov": "雲南", "uses": 1, "skillName": "輕騎脫困", "skillType": "clear_intel", "desc": "移除本隊所有「情報」標記並立即獲得 1 枚迴避機動標記。"},
-    "何鍵": {"name": "何鍵", "role": "湘軍湘西防線", "side": "kmt", "stick": "white", "tac": 1, "prov": "湖南", "uses": 1, "skillName": "湘西鐵壁", "skillType": "auto_fort", "desc": "湖南省境內常態 +1；特技於野戰首輪獲「築碉（-2）」固守陣地。"},
+    "王家烈": {"name": "王家烈", "role": "黔軍第25軍", "side": "kmt", "stick": "white", "tac": -1, "prov": "貴州", "uses": 1, "skillName": "黔軍急退", "skillType": "evade_token", "desc": "雙槍黔軍戰術 -1、損塊易退；特技立即獲得 1 枚迴避機動保命。"},
+    "孫渡": {"name": "孫渡", "role": "滇軍追剿縱隊", "side": "kmt", "stick": "white", "tac": 1, "prov": "雲南", "uses": 1, "skillName": "輕騎脫困", "skillType": "clear_intel", "desc": "移除本隊 1 枚「情報」標記並立即獲得 1 枚迴避機動標記。"},
+    "何鍵": {"name": "何鍵", "role": "湘軍湘西防線", "side": "kmt", "stick": "white", "tac": 1, "prov": "湖南", "uses": 1, "skillName": "湘西鐵壁", "skillType": "auto_fort", "desc": "湖南省境內常態 +1；特技於野戰首輪全梯隊獲「築碉（-2）」固守陣地。"},
 }
 
 
-# Exact machine-verified identification pools for all 12 scenarios (1d6 -> result)
+# Exact machine-verified v3.0 identification pools for all 12 scenarios (1d6 -> real troop cube scale)
 IDENTIFY_POOLS = {
     1: {
         "blue": [
-            {"range": [1], "leaders": ["上官雲相"], "cubes": 3, "stick": "blue"},
-            {"range": [2, 3], "leaders": ["上官雲相"], "cubes": 4, "stick": "blue"},
-            {"range": [4, 5], "leaders": ["周渾元"], "cubes": 5, "stick": "blue"},
-            {"range": [6], "leaders": ["周渾元"], "cubes": 6, "stick": "blue"},
+            {"range": [1], "leaders": ["上官雲相"], "cubes": 5, "stick": "blue"},
+            {"range": [2, 3], "leaders": ["上官雲相"], "cubes": 6, "stick": "blue"},
+            {"range": [4, 5], "leaders": ["周渾元"], "cubes": 9, "stick": "blue"},
+            {"range": [6], "leaders": ["周渾元"], "cubes": 12, "stick": "blue"},
         ],
         "white": [
             {"range": [1], "fake": True, "msg": "【虛驚情報】僅地方團丁虛張聲勢，整支白木條縱隊立即潰散移除！"},
-            {"range": [2, 3], "leaders": ["王家烈"], "cubes": 2, "stick": "white"},
-            {"range": [4, 5], "leaders": ["王家烈"], "cubes": 3, "stick": "white"},
-            {"range": [6], "leaders": ["何鍵"], "cubes": 3, "stick": "white"},
+            {"range": [2, 3], "leaders": ["王家烈"], "cubes": 4, "stick": "white"},
+            {"range": [4, 5], "leaders": ["王家烈"], "cubes": 5, "stick": "white"},
+            {"range": [6], "leaders": ["何鍵"], "cubes": 5, "stick": "white"},
         ],
     },
     2: {
         "white": [
             {"range": [1], "fake": True, "msg": "【虛驚情報】僅昆明保安騎兵斥候，立即移除此白木條縱隊！"},
-            {"range": [2, 3], "leaders": [], "name": "滇軍地方警備旅", "cubes": 2, "stick": "white", "prov": "雲南"},
-            {"range": [4, 5], "leaders": ["孫渡"], "cubes": 3, "stick": "white"},
-            {"range": [6], "leaders": ["孫渡"], "cubes": 4, "stick": "white"},
+            {"range": [2, 3], "leaders": [], "name": "滇軍地方警備旅", "cubes": 4, "stick": "white", "prov": "雲南"},
+            {"range": [4, 5], "leaders": ["孫渡"], "cubes": 5, "stick": "white"},
+            {"range": [6], "leaders": ["孫渡"], "cubes": 7, "stick": "white"},
         ]
     },
     3: {
         "white": [
             {"range": [1], "fake": True, "msg": "【虛驚情報】僅縣城團防保安隊，立即嚇退移除！"},
-            {"range": [2, 3], "leaders": ["廖澤"], "cubes": 2, "stick": "white"},
-            {"range": [4, 5], "leaders": ["廖澤"], "cubes": 3, "stick": "white"},
-            {"range": [6], "leaders": ["郭勛祺"], "cubes": 4, "stick": "white"},
+            {"range": [2, 3], "leaders": ["廖澤"], "cubes": 4, "stick": "white"},
+            {"range": [4, 5], "leaders": ["廖澤"], "cubes": 5, "stick": "white"},
+            {"range": [6], "leaders": ["郭勛祺"], "cubes": 7, "stick": "white"},
         ]
     },
     4: {
         "blue": [
             {"range": [1], "fake": True, "msg": "【虛驚情報】僅黔西潰兵誤傳，立即移除西路援軍 TF-B1！"},
-            {"range": [2, 3], "leaders": ["王家烈"], "cubes": 2, "stick": "white"},
-            {"range": [4, 5], "leaders": ["周渾元"], "cubes": 4, "stick": "blue"},
-            {"range": [6], "leaders": ["周渾元"], "cubes": 6, "stick": "blue"},
+            {"range": [2, 3], "leaders": ["王家烈"], "cubes": 4, "stick": "white"},
+            {"range": [4, 5], "leaders": ["周渾元"], "cubes": 6, "stick": "blue"},
+            {"range": [6], "leaders": ["周渾元"], "cubes": 12, "stick": "blue"},
         ]
     },
     5: {
         "blue": [
-            {"range": [1], "leaders": ["吳奇偉"], "cubes": 3, "stick": "blue"},
-            {"range": [2, 3], "leaders": ["周渾元"], "cubes": 5, "stick": "blue"},
-            {"range": [4, 5], "leaders": ["周渾元"], "cubes": 6, "stick": "blue"},
-            {"range": [6], "leaders": ["周渾元", "薛岳"], "cubes": 6, "stick": "blue"},
+            {"range": [1], "leaders": ["吳奇偉"], "cubes": 5, "stick": "blue"},
+            {"range": [2, 3], "leaders": ["周渾元"], "cubes": 9, "stick": "blue"},
+            {"range": [4, 5], "leaders": ["周渾元"], "cubes": 12, "stick": "blue"},
+            {"range": [6], "leaders": ["周渾元", "薛岳"], "cubes": 12, "stick": "blue"},
         ],
         "white": [
-            {"range": [1], "leaders": [], "name": "地方保安旅", "cubes": 2, "stick": "white"},
-            {"range": [2, 3], "leaders": ["潘佐"], "cubes": 3, "stick": "white"},
-            {"range": [4, 5], "leaders": ["郭勛祺"], "cubes": 4, "stick": "white"},
-            {"range": [6], "leaders": ["孫渡"], "cubes": 5, "stick": "white"},
+            {"range": [1], "leaders": [], "name": "地方保安旅", "cubes": 4, "stick": "white"},
+            {"range": [2, 3], "leaders": ["潘佐"], "cubes": 5, "stick": "white"},
+            {"range": [4, 5], "leaders": ["郭勛祺"], "cubes": 7, "stick": "white"},
+            {"range": [6], "leaders": ["孫渡"], "cubes": 9, "stick": "white"},
         ],
     },
     6: {
         "red_unique": [
             {"key": "decoy", "weight": 1, "fake": True, "msg": "【假主力旗號】僅百名游擊疑兵插旗燒火！立即移除此紅木條（白追一場空）！"},
-            {"key": "luo", "weight": 1, "leaders": ["羅炳輝"], "cubes": 2, "stick": "red", "name": "紅九軍團"},
-            {"key": "lin", "weight": 1, "leaders": ["林彪"], "cubes": 4, "stick": "red", "name": "紅一軍團"},
-            {"key": "peng", "weight": 1, "leaders": ["彭德懷"], "cubes": 4, "stick": "red", "name": "紅三軍團"},
-            {"key": "mao", "weight": 2, "leaders": ["毛澤東", "朱德"], "cubes": 3, "stick": "red", "name": "毛朱軍委中樞", "isHQ": True},
+            {"key": "luo", "weight": 1, "leaders": ["羅炳輝"], "cubes": 4, "stick": "red", "name": "紅九軍團"},
+            {"key": "lin", "weight": 1, "leaders": ["林彪"], "cubes": 7, "stick": "red", "name": "紅一軍團"},
+            {"key": "peng", "weight": 1, "leaders": ["彭德懷"], "cubes": 6, "stick": "red", "name": "紅三軍團"},
+            {"key": "mao", "weight": 2, "leaders": ["毛澤東", "朱德"], "cubes": 5, "stick": "red", "name": "毛朱軍委中樞", "isHQ": True},
         ]
     },
     7: {
         "TF-W1": [
-            {"range": [1], "leaders": ["郭勛祺"], "cubes": 3, "stick": "white"},
-            {"range": [2, 3, 4], "leaders": ["郭勛祺"], "cubes": 4, "stick": "white"},
-            {"range": [5, 6], "leaders": ["郭勛祺", "潘佐"], "cubes": 5, "stick": "white"},
+            {"range": [1], "leaders": ["郭勛祺"], "cubes": 5, "stick": "white"},
+            {"range": [2, 3, 4], "leaders": ["郭勛祺"], "cubes": 7, "stick": "white"},
+            {"range": [5, 6], "leaders": ["郭勛祺", "潘佐"], "cubes": 9, "stick": "white"},
         ],
         "TF-W2": [
-            {"range": [1], "leaders": ["廖澤"], "cubes": 2, "stick": "white"},
-            {"range": [2, 3, 4], "leaders": ["廖澤"], "cubes": 3, "stick": "white"},
-            {"range": [5, 6], "leaders": ["潘佐"], "cubes": 4, "stick": "white"},
+            {"range": [1], "leaders": ["廖澤"], "cubes": 4, "stick": "white"},
+            {"range": [2, 3, 4], "leaders": ["廖澤"], "cubes": 5, "stick": "white"},
+            {"range": [5, 6], "leaders": ["潘佐"], "cubes": 7, "stick": "white"},
         ],
     },
     8: {},
     9: {
         "white": [
-            {"range": [1], "leaders": [], "name": "川軍新兵補充旅", "cubes": 2, "stick": "white", "prov": "四川"},
-            {"range": [2, 3], "leaders": [], "name": "劉湘第21軍獨立旅", "cubes": 3, "stick": "white", "prov": "四川", "tac": 1},
-            {"range": [4, 5], "leaders": [], "name": "潘文華川南總預備師", "cubes": 4, "stick": "white", "prov": "四川", "tac": 1},
-            {"range": [6], "leaders": [], "name": "劉湘模範警衛師", "cubes": 5, "stick": "white", "prov": "四川", "tac": 2},
+            {"range": [1], "leaders": [], "name": "川軍新兵補充旅", "cubes": 4, "stick": "white", "prov": "四川"},
+            {"range": [2, 3], "leaders": [], "name": "劉湘第21軍獨立旅", "cubes": 5, "stick": "white", "prov": "四川", "tac": 1},
+            {"range": [4, 5], "leaders": [], "name": "潘文華川南總預備師", "cubes": 7, "stick": "white", "prov": "四川", "tac": 1},
+            {"range": [6], "leaders": [], "name": "劉湘模範警衛師", "cubes": 9, "stick": "white", "prov": "四川", "tac": 2},
         ]
     },
     10: {
         "white": [
             {"range": [1], "fake": True, "msg": "【虛驚情報】黔東保安團聞風逃散，湘黔公路東段門戶洞開！"},
-            {"range": [2, 3], "leaders": ["王家烈"], "cubes": 2, "stick": "white"},
-            {"range": [4, 5], "leaders": ["何鍵"], "cubes": 3, "stick": "white", "name": "湘軍第19師李覺旅"},
-            {"range": [6], "leaders": ["何鍵"], "cubes": 4, "stick": "white", "name": "湘軍主力縱隊"},
+            {"range": [2, 3], "leaders": ["王家烈"], "cubes": 4, "stick": "white"},
+            {"range": [4, 5], "leaders": ["何鍵"], "cubes": 5, "stick": "white", "name": "湘軍第19師李覺旅"},
+            {"range": [6], "leaders": ["何鍵"], "cubes": 7, "stick": "white", "name": "湘軍主力縱隊"},
         ]
     },
     11: {
         "red_unique": [
-            {"key": "luo", "weight": 1, "leaders": ["羅炳輝"], "cubes": 2, "stick": "red", "name": "紅九軍團"},
-            {"key": "chen", "weight": 1, "leaders": ["陳賡"], "cubes": 2, "stick": "red", "name": "陳賡幹部團尖刀"},
-            {"key": "peng", "weight": 1, "leaders": ["彭德懷"], "cubes": 4, "stick": "red", "name": "紅三軍團"},
-            {"key": "lin", "weight": 1, "leaders": ["林彪"], "cubes": 4, "stick": "red", "name": "紅一軍團"},
-            {"key": "mao", "weight": 2, "leaders": ["毛澤東", "朱德", "董振堂"], "cubes": 4, "stick": "red", "name": "毛朱中樞兵團", "isHQ": True},
+            {"key": "luo", "weight": 1, "leaders": ["羅炳輝"], "cubes": 4, "stick": "red", "name": "紅九軍團"},
+            {"key": "chen", "weight": 1, "leaders": ["陳賡"], "cubes": 3, "stick": "red", "name": "陳賡幹部團尖刀"},
+            {"key": "peng", "weight": 1, "leaders": ["彭德懷"], "cubes": 6, "stick": "red", "name": "紅三軍團"},
+            {"key": "lin", "weight": 1, "leaders": ["林彪"], "cubes": 7, "stick": "red", "name": "紅一軍團"},
+            {"key": "mao", "weight": 2, "leaders": ["毛澤東", "朱德", "董振堂"], "cubes": 7, "stick": "red", "name": "毛朱中樞兵團", "isHQ": True},
         ]
     },
     12: {},
@@ -175,7 +175,7 @@ SCENARIO_META_EXTRA = {
         "breakoutVp": 4,
         "hqLeaders": {"red": [], "kmt": []},
         "reinforcements": [
-            {"slot": "TF-G2", "side": "red", "stick": "black", "name": "黔北游擊支隊", "hex": "1907", "leaders": ["黔北支隊"], "cubes": 1, "vpCost": 1}
+            {"slot": "TF-G2", "side": "red", "stick": "black", "name": "黔北游擊支隊", "hex": "1907", "leaders": ["黔北支隊"], "cubes": 2, "vpCost": 1}
         ],
     },
     2: {
@@ -208,7 +208,7 @@ SCENARIO_META_EXTRA = {
         "goalCities": ["1707", "1708"],
         "hqLeaders": {"red": [], "kmt": []},
         "reinforcements": [
-            {"slot": "TF-R3", "side": "red", "stick": "red", "name": "陳賡幹部團", "hex": "1705", "leaders": ["陳賡", "朱德"], "cubes": 2, "vpCost": 2}
+            {"slot": "TF-R3", "side": "red", "stick": "red", "name": "陳賡幹部團", "hex": "1705", "leaders": ["陳賡", "朱德"], "cubes": 3, "vpCost": 2}
         ],
     },
     5: {
@@ -295,7 +295,7 @@ SCENARIO_META_EXTRA = {
         "goalCities": ["1708", "1308", "1206", "1508"],
         "hqLeaders": {"red": ["周恩來", "曾希聖"], "kmt": ["蔣介石"]},
         "reinforcements": [
-            {"slot": "TF-G2", "side": "red", "stick": "black", "name": "黔北游擊支隊", "hex": "1907", "leaders": ["黔北支隊"], "cubes": 1, "vpCost": 1}
+            {"slot": "TF-G2", "side": "red", "stick": "black", "name": "黔北游擊支隊", "hex": "1907", "leaders": ["黔北支隊"], "cubes": 2, "vpCost": 1}
         ],
     },
 }
@@ -363,12 +363,14 @@ def parse_tf_entry(tf_raw: dict, side: str, sc_num: int) -> dict:
         display_name = "陳賡幹部團"
     elif sc_num == 3 and slot == "TF-R4":
         display_name = "川南特遣支隊"
+    is_station = (not offmap) and (len(hexes) == 1) and ("軌跡" not in tf_raw["form"])
     return {
         "id": slot,
         "name": display_name,
         "side": side,
         "stick": stick,
         "hexes": [] if offmap else hexes,
+        "isStation": is_station,
         "entryHex": hexes[0] if (offmap and hexes) else None,
         "offmap": offmap,
         "unidentified": unidentified,
@@ -475,36 +477,36 @@ def build_game_data():
             "num": 0,
             "code": "TUT-0",
             "series": "🎓 新手必玩互動教學",
-            "title": "赤水初啼：木條、圓柱與跨河野戰十步演練",
+            "title": "赤水初啼：情報木條、移除軌跡 MP 與梯隊野戰十步演練",
             "date": "1935 年 2 月下旬（二渡赤水—婁山關教學演練）",
             "kind": "互動式新手教學劇本（一步一步手把手引導）",
             "scaleTag": "新手教學｜我方 3 縱隊 vs 敵方 2 縱隊（含十步即時高亮指引）",
             "playerSideLabel": "紅方（教學指導官全程引導）",
             "theaterFocus": "古藺—太平渡—仁懷—桐梓—婁山關—遵義走廊",
-            "epigraph": "「先學會用木條隱藏行蹤、用圓柱收攏出擊、在渡口掌握跨河節奏，你就能指揮三萬紅軍在四十萬追兵間跳出包圍圈！」——《四渡赤水》戰術講武堂",
+            "epigraph": "「地圖上的木條不是死板的腳印，而是讓四十萬敵軍摸不清虛實的情報迷陣；把木條拔短收束的瞬間，就是紅軍鐵拳出擊之時！」——《四渡赤水》v3.0 戰術講武堂",
             "scene": (
                 "1935 年 2 月下旬，完成扎西整編的紅軍正準備二渡赤水殺回黔北！"
-                "在本互動教學劇本中，教學指導官將一步一步帶領你親手操作遊戲的所有核心機制："
-                "認識「收束點（木製圓柱）」與「25mm 行軍軌跡木條」、體驗「10mm 兵力木塊移動力公式」與「無公路上山 2 MP」、"
-                "親手擲「1d6 跨河渡河骰」、啟動桐梓「會合點」、發動將領一次性特技破譯迷霧、收攏跨河舊岸尾巴、"
-                "觀察單人 AI 行動表與「主動權失敗計數」、用「情報鎖定」釘死婁山關黔軍，最後打贏一場「三區山地野戰」奪下遵義！"
+                "在本互動教學劇本中，教學指導官將一步一步帶領你親手操作《四渡赤水》v3.0 的純正《大西洋追逐戰》軌跡引擎："
+                "體驗「鋪設行軍軌跡不消耗 MP（可跨河、可雙端延伸最多 15 根木條）」、「四色 10mm 木塊真實人數決定時間推移（移除軌跡）MP」、"
+                "親手擲「跨河移除軌跡 1d6 MP」並從任意端點花費 MP 拔除木條、啟動桐梓「會合點」、發動曾希聖特技對敵軌跡掛上「情報」、"
+                "用「情報鎖定」釘死婁山關黔軍並見證「主動權失敗計數 +1」，最後將 8 顆紅木塊分堆為「3+3+2 三個戰鬥梯隊」打贏婁山關山地野戰奪下遵義！"
             ),
-            "objective": "跟隨螢幕上方【教學指導官】的 10 個步驟提示，二渡赤水、啟動桐梓會合點、鎖定並擊退婁山關（1707）黔軍，進占遵義（1708）並查閱《戰後簡報表》完成畢業！",
+            "objective": "跟隨螢幕上方【教學指導官】的 10 個步驟提示，二渡赤水鋪軌與跨河拔軌、啟動桐梓會合點、破密鎖定並以三梯隊擊破婁山關（1707）黔軍，進占遵義（1708）畢業！",
             "setupText": {
                 "initiative": "紅方（玩家）。主動權失敗計數置於 0。",
                 "map_area": "聚焦古藺（1406）—太平渡（1506）—桐梓（1706）—婁山關（1707）—遵義（1708）走廊（全圖 375 格皆開放）。",
-                "zhaxi": "已完成扎西整編（紅木條正規軍基礎移動力 +1 MP）。",
-                "markers": "於 1706 桐梓放置 1 枚「會合點」標記；婁山關（1707）黔軍軌跡預先附有 1 枚「情報」標記。",
-                "reinforcements": "總部配屬周恩來（全軍收攏×2）與曾希聖（二局破密×1）。",
+                "zhaxi": "已完成扎西整編（紅一軍團 8 顆紅木塊＝8,000 人 → 移除軌跡 4 MP；紅九軍團 4 顆紅木塊＝4,000 人 → 6 MP）。",
+                "markers": "於 1706 桐梓放置 1 枚「會合點」標記。",
+                "reinforcements": "總部配屬周恩來（全軍收攏×2）與曾希聖（二局破密掛情報×1）。",
             },
-            "theEnd": "完成全部 10 個互動教學步驟（或紅軍踏入 1708 遵義並開啟《戰後簡報表》）即圓滿畢業！",
+            "theEnd": "完成全部 10 個互動教學步驟（攻克婁山關後將紅軍軌跡或圓柱延伸進占 1708 遵義）即圓滿畢業！",
             "specialRules": [
-                "互動高亮指引：每一步都會在地圖目標六角格與下方對應行動按鈕上顯示金色脈衝光圈，手機與電腦皆可輕鬆跟著點選。",
-                "教學保底骰運：為確保你在 5 分鐘內順暢體驗所有規則（不因極端骰點卡關），教學劇本的首次渡河、跨河收尾與婁山關圍殲均設有友善保底。",
+                "互動高亮指引：每一步都會在地圖目標六角格與下方對應按鈕上顯示金色脈衝光圈，手機與電腦皆可輕鬆跟著點選。",
+                "純正軌跡規則：鋪設木條不花 MP（上限 15 根）；移除木條（時間推移）才花費 MP（未跨河看木塊規模 MP，跨河擲 1d6 為 MP，上山拔除 2 MP、平地下山公路 1 MP）。",
             ],
             "actionTable": {
                 "col_header": "教學演練階段",
-                "cols": ["初階（紅軍渡河中）", "中階（進逼婁山關）", "後階（爭奪遵義）"],
+                "cols": ["初階（二渡赤水）", "中階（進逼婁山關）", "後階（爭奪遵義）"],
                 "modifiers": "教學劇本無額外擲骰修正。",
                 "rows": [
                     ["1", "T", "T", "X"],
@@ -515,32 +517,32 @@ def build_game_data():
                     ["6", "P", "P", "P"],
                 ],
                 "codes": [
-                    ["T（北援推進）", "息烽（1709）之國軍先遣隊向遵義（1708）推進一步並移交主動權。"],
-                    ["X（迫使交戰）", "最近紅軍之國軍嘗試搜索或圍殲同格紅軍，若未同格則推進逼近並移交主動權。"],
-                    ["P（休整收攏）", "木條最長的國軍縱隊執行休整收尾並移交主動權。"],
+                    ["T（北援鋪軌）", "息烽（1709）之國軍未辨識北援隊向烏江岸鋪設軌跡並移交主動權。"],
+                    ["X（迫使交戰）", "最近紅軍之國軍嘗試搜索或圍殲同格紅軍。"],
+                    ["P（休整收攏）", "木條最長的國軍縱隊執行時間推移拔除遠端木條並移交主動權。"],
                 ],
             },
             "identifyTableText": {
-                "title": "息烽國軍北援先遣隊（TF-B2）辨識表（擲 1d6）",
+                "title": "息烽國軍北援隊（TF-B2）辨識表（僅於進野戰或受命中時擲 1d6！）",
                 "headers": ["1d6", "藍木條（TF-B2）辨識結果", "戰術特性"],
                 "rows": [
-                    ["1–3", "吳奇偉先頭團（+2）｜3 顆藍塊（4 MP）", "中央軍精銳先鋒，火力強勁"],
-                    ["4–6", "吳奇偉主力旅（+2）｜4 顆藍塊（3 MP）", "沿川黔公路北援遵義"],
+                    ["1–3", "吳奇偉先頭師（+2）｜5 顆藍塊（1.5萬人・3 MP）", "中央軍重火器遠距 +1"],
+                    ["4–6", "吳奇偉北援兩師（+2）｜6 顆藍塊（1.8萬人・3 MP）", "分 3+3 兩梯隊北援遵義"],
                 ],
-                "note": "教學劇本中可透過曾希聖【二局破密】特技在遠距離直接揭開其迷霧身分！",
+                "note": "注意：未辨識敵軍在真正進入野戰板或受空襲／伏擊命中前，永遠保持迷霧狀態（固定 2 MP）！",
             },
             "scoring": [
                 "啟動 1706 桐梓「會合點」標記：+2 VP",
-                "每打掉國軍 1 顆兵力木塊：+2 VP（擊潰整支敵軍額外 +2 VP）",
-                "紅軍踏入或控制婁山關（1707）：+2 VP；踏入或控制遵義（1708）：+4 VP",
+                "每打掉國軍 1 顆兵力木塊：+1 VP（擊潰整支敵軍額外 +3 VP）",
+                "紅軍位於婁山關（1707）：+2 VP；位於遵義（1708）：+4 VP",
                 "紅方每損失 1 顆紅木塊：-1 VP",
             ],
             "debriefing": [
-                ["8 VP 以上", "【特優畢業・運動戰大師！】你已完美掌握四色木條、收束點圓柱、10mm 木塊移動力公式、跨河擲骰與三區山地野戰的全部精髓！現在請大膽挑戰劇本 01《孤軍唱空城》或任意歷史／假想戰役！"],
-                ["5 至 7 VP", "【優秀畢業・指揮若定！】你順利跨過赤水河、擊破婁山關守軍並奪取遵義要衝，已完全熟悉核心操作流程！"],
-                ["2 至 4 VP", "【合格結業！】你已完成基本行軍、渡河與交戰演練，準備好進入正式單人劇本實戰！"],
-                ["0 至 1 VP", "【初試啼聲】你已了解基本介面操作，建議重溫步驟或直接進入劇本 01 小規模實戰磨練！"],
-                ["-1 VP 以下", "【勝敗乃兵家常事】隨時可按「重開本局」再練一次十步教學！"],
+                ["8 VP 以上", "【特優畢業・運動戰大師！】你已完美掌握「鋪設木條免 MP、移除木條花 MP（跨河擲 1d6）」與「1–3 塊分堆梯隊山地野戰」的全部精髓！現在請出征劇本 01《孤軍唱空城》！"],
+                ["5 至 7 VP", "【優秀畢業・指揮若定！】你順利二渡赤水、鎖定並擊破婁山關黔軍奪取遵義，已完全熟悉核心流程！"],
+                ["2 至 4 VP", "【合格結業！】你已完成軌跡鋪設、時間推移拔木條與梯隊野戰演練，準備好進入正式劇本！"],
+                ["0 至 1 VP", "【初試啼聲】你已了解基本操作，建議進入劇本 01 小規模實戰磨練！"],
+                ["-1 VP 以下", "【勝敗乃兵家常事】隨時可按「重練」再體驗一次十步教學！"],
             ],
             "structured": {
                 "playerSide": "red",
@@ -563,11 +565,12 @@ def build_game_data():
                         "side": "red",
                         "stick": "red",
                         "hexes": ["1406"],
+                        "isStation": True,
                         "entryHex": None,
                         "offmap": False,
                         "unidentified": False,
                         "leaders": ["林彪", "彭德懷"],
-                        "cubes": 3,
+                        "cubes": 8,
                         "hasBaggage": False,
                         "hasDecoy": False,
                         "isHQ": False,
@@ -580,12 +583,13 @@ def build_game_data():
                         "name": "紅九軍團",
                         "side": "red",
                         "stick": "red",
-                        "hexes": ["1405", "1506"],
+                        "hexes": ["1405", "1506", "1606"],
+                        "isStation": False,
                         "entryHex": None,
                         "offmap": False,
                         "unidentified": False,
                         "leaders": ["羅炳輝"],
-                        "cubes": 2,
+                        "cubes": 4,
                         "hasBaggage": False,
                         "hasDecoy": False,
                         "isHQ": False,
@@ -599,11 +603,12 @@ def build_game_data():
                         "side": "red",
                         "stick": "red",
                         "hexes": ["1706"],
+                        "isStation": True,
                         "entryHex": None,
                         "offmap": False,
                         "unidentified": False,
                         "leaders": ["陳賡"],
-                        "cubes": 2,
+                        "cubes": 3,
                         "hasBaggage": False,
                         "hasDecoy": False,
                         "isHQ": False,
@@ -617,17 +622,18 @@ def build_game_data():
                         "side": "kmt",
                         "stick": "white",
                         "hexes": ["1708", "1707"],
+                        "isStation": False,
                         "entryHex": None,
                         "offmap": False,
                         "unidentified": False,
                         "leaders": ["王家烈"],
-                        "cubes": 2,
+                        "cubes": 5,
                         "hasBaggage": False,
                         "hasDecoy": False,
                         "isHQ": False,
                         "evasive": 0,
                         "contact": False,
-                        "intelHexes": ["1707"],
+                        "intelHexes": [],
                     },
                     {
                         "id": "TF-B2",
@@ -635,6 +641,7 @@ def build_game_data():
                         "side": "kmt",
                         "stick": "blue",
                         "hexes": ["1709"],
+                        "isStation": True,
                         "entryHex": None,
                         "offmap": False,
                         "unidentified": True,
@@ -650,8 +657,8 @@ def build_game_data():
                 ],
                 "identifyPool": {
                     "blue": [
-                        {"range": [1, 2, 3], "leaders": ["吳奇偉"], "cubes": 3, "stick": "blue"},
-                        {"range": [4, 5, 6], "leaders": ["吳奇偉"], "cubes": 4, "stick": "blue"},
+                        {"range": [1, 2, 3], "leaders": ["吳奇偉"], "cubes": 5, "stick": "blue"},
+                        {"range": [4, 5, 6], "leaders": ["吳奇偉"], "cubes": 6, "stick": "blue"},
                     ]
                 },
             },
