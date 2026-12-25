@@ -1,0 +1,551 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Build optimized static web assets & machine-verified game_data.js for 《四渡赤水》 Online Web Wargame:
+  - 06_線上網頁版/assets/map_board.webp (4966 x 3508 px crisp 0.5x retina board)
+  - 06_線上網頁版/assets/portraits/<leader>.webp (22 vintage 1935 portraits)
+  - 06_線上網頁版/assets/markers/<kind>.png (18 illustrated tactical marker icons)
+  - 06_線上網頁版/game_data.js (375-hex topology + 22 leaders + 12 full solitaire scenarios with structured setups)
+"""
+
+import json
+import re
+import sys
+from pathlib import Path
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "05_原型與輸出"))
+import counter_artwork as ca
+
+TOPO_JSON = ROOT / "01_歷史與資料" / "map_topology_v2.json"
+SOLO_JSON = ROOT / "03_劇本設計" / "solitaire_scenarios_12.json"
+MAP_PNG = ROOT / "05_原型與輸出" / "四渡赤水_v2_寫實地形版圖_A1_300DPI.png"
+PORTRAITS_SRC = ROOT / "05_原型與輸出" / "portraits"
+
+WEB_DIR = ROOT / "06_線上網頁版"
+ASSETS_DIR = WEB_DIR / "assets"
+PORTRAITS_OUT = ASSETS_DIR / "portraits"
+MARKERS_OUT = ASSETS_DIR / "markers"
+for d in (WEB_DIR, ASSETS_DIR, PORTRAITS_OUT, MARKERS_OUT):
+    d.mkdir(parents=True, exist_ok=True)
+
+
+LEADERS_DB = {
+    "毛澤東": {"name": "毛澤東", "role": "軍委縱隊統帥", "side": "red", "stick": "red", "tac": 1, "uses": 1, "skillName": "四渡奇謀", "skillType": "traj_2d6", "desc": "行動檢定前擲 2d6，自選加或減於本次航跡總數。"},
+    "周恩來": {"name": "周恩來", "role": "紅軍總政委", "side": "red", "stick": "red", "tac": 1, "uses": 2, "skillName": "全軍收攏", "skillType": "all_pass", "desc": "執行休整時升級為「全軍收攏」，令所有己方軌跡依序收尾（限 2 次）。"},
+    "朱德": {"name": "朱德", "role": "紅軍總司令", "side": "red", "stick": "red", "tac": 2, "uses": 1, "skillName": "總座督戰", "skillType": "die_to_6", "desc": "將本次跨河（直取 6 MP + 修正）或行動／奪權其中 1 顆骰直接改為 6。"},
+    "林彪": {"name": "林彪", "role": "紅一軍團長", "side": "red", "stick": "red", "tac": 2, "uses": 1, "skillName": "神速先鋒", "skillType": "lin_biao", "desc": "奪取主動權自動成功並獲迴避；或本次跨河免擲骰直取 6 MP！"},
+    "彭德懷": {"name": "彭德懷", "role": "紅三軍團長", "side": "red", "stick": "red", "tac": 2, "uses": 1, "skillName": "橫刀立馬", "skillType": "attack_plus2", "desc": "下次搜索包抄、圍殲伏擊或野戰火力檢定額外 +2。"},
+    "董振堂": {"name": "董振堂", "role": "紅五軍團長", "side": "red", "stick": "red", "tac": 1, "uses": 1, "skillName": "殿後鐵盾", "skillType": "shield_1", "desc": "減免本隊或同格友軍 1 顆兵力木塊損失，且野戰脫離 +2。"},
+    "羅炳輝": {"name": "羅炳輝", "role": "紅九軍團長", "side": "red", "stick": "red", "tac": 1, "uses": 1, "skillName": "烏江空城計", "skillType": "decoy_lure", "desc": "為本隊掛上「假主力」並令 3 格內最近 1 支國軍掛上「情報」標記。"},
+    "陳賡": {"name": "陳賡", "role": "軍委幹部團長", "side": "red", "stick": "red", "tac": 2, "uses": 1, "skillName": "奇襲奪船", "skillType": "auto_boats", "desc": "位於★長江／金沙江渡口時，自動奪船成功（放「已奪渡船」）並清除該格民團！"},
+    "曾希聖": {"name": "曾希聖", "role": "軍委二局局長", "side": "red", "stick": "red", "tac": 0, "uses": 1, "skillName": "二局破密", "skillType": "reveal_intel", "desc": "立即對任意 1 支國軍掛「情報」並辨識其真實兵力（同時解除川軍密碼迷霧）。"},
+    "徐策": {"name": "徐策", "role": "川南游擊縱隊", "side": "red", "stick": "black", "tac": 1, "uses": 1, "skillName": "竹海伏擊", "skillType": "free_ambush", "desc": "對同格國軍免費發動 1 次 +2 游擊伏擊且保留主動權。"},
+    "黔北支隊": {"name": "黔北支隊", "role": "黔北烏江游擊", "side": "red", "stick": "black", "tac": 0, "uses": 1, "skillName": "拆橋擾敵", "skillType": "sabotage_river", "desc": "令 2 格內 1 支國軍下次跨河擲骰強制 -2 MP。"},
+    "蔣介石": {"name": "蔣介石", "role": "軍事委員長", "side": "kmt", "stick": "blue", "tac": 0, "uses": 2, "skillName": "全軍收攏", "skillType": "all_pass", "desc": "休整升級為「全軍收攏」，令所有國方軌跡依序收尾（限 2 次）。"},
+    "薛岳": {"name": "薛岳", "role": "追剿前敵總指", "side": "kmt", "stick": "blue", "tac": 1, "uses": 1, "skillName": "伯陵合圍", "skillType": "xue_2d6", "desc": "主動搜索或圍殲時預擲 2d6 扣減航跡總數，壓縮敵軍閃避空間。"},
+    "周渾元": {"name": "周渾元", "role": "中央第二縱隊", "side": "kmt", "stick": "blue", "tac": 1, "uses": 1, "skillName": "烏龜殼築碉", "skillType": "auto_fort", "desc": "進入山地野戰第 1 輪自動免費獲得「築碉（-2）」防禦工事。"},
+    "吳奇偉": {"name": "吳奇偉", "role": "中央第一縱隊", "side": "kmt", "stick": "blue", "tac": 2, "uses": 1, "skillName": "急進猛攻", "skillType": "die_to_6", "desc": "圍殲或野戰火力將 1 顆骰改為 6，強行撕開防線。"},
+    "上官雲相": {"name": "上官雲相", "role": "中央增援縱隊", "side": "kmt", "stick": "blue", "tac": 1, "uses": 1, "skillName": "強行急進", "skillType": "free_3mp", "desc": "立即獲得一次額外 3 MP 免費陸地推進。"},
+    "郭勛祺": {"name": "郭勛祺", "role": "川軍模範師", "side": "kmt", "stick": "white", "tac": 2, "prov": "四川", "uses": 1, "skillName": "川境悍將", "skillType": "attack_plus2", "desc": "四川省境內野戰常態 +1；發動特技本輪火力再 +2。"},
+    "潘佐": {"name": "潘佐", "role": "川軍江防旅", "side": "kmt", "stick": "white", "tac": 1, "prov": "四川", "uses": 1, "skillName": "封江收船", "skillType": "river_block", "desc": "駐守長江渡口時紅軍奪船 -2；特技可於所在渡口放置民團封鎖。"},
+    "廖澤": {"name": "廖澤", "role": "川南封江旅", "side": "kmt", "stick": "white", "tac": 1, "prov": "四川", "uses": 1, "skillName": "沿江戒嚴", "skillType": "river_block", "desc": "駐守長江渡口時紅軍奪船 -2；特技可於所在渡口放置民團封鎖。"},
+    "王家烈": {"name": "王家烈", "role": "黔軍第25軍", "side": "kmt", "stick": "white", "tac": -1, "prov": "貴州", "uses": 1, "skillName": "黔軍急退", "skillType": "evade_token", "desc": "雙槍黔軍火力 -1、損塊易退；特技立即獲得 1 枚迴避機動保命。"},
+    "孫渡": {"name": "孫渡", "role": "滇軍追剿縱隊", "side": "kmt", "stick": "white", "tac": 1, "prov": "雲南", "uses": 1, "skillName": "輕騎脫困", "skillType": "clear_intel", "desc": "移除本隊所有「情報」標記並立即獲得 1 枚迴避機動標記。"},
+    "何鍵": {"name": "何鍵", "role": "湘軍湘西防線", "side": "kmt", "stick": "white", "tac": 1, "prov": "湖南", "uses": 1, "skillName": "湘西鐵壁", "skillType": "auto_fort", "desc": "湖南省境內常態 +1；特技於野戰首輪獲「築碉（-2）」固守陣地。"},
+}
+
+
+# Exact machine-verified identification pools for all 12 scenarios (1d6 -> result)
+IDENTIFY_POOLS = {
+    1: {
+        "blue": [
+            {"range": [1], "leaders": ["上官雲相"], "cubes": 3, "stick": "blue"},
+            {"range": [2, 3], "leaders": ["上官雲相"], "cubes": 4, "stick": "blue"},
+            {"range": [4, 5], "leaders": ["周渾元"], "cubes": 5, "stick": "blue"},
+            {"range": [6], "leaders": ["周渾元"], "cubes": 6, "stick": "blue"},
+        ],
+        "white": [
+            {"range": [1], "fake": True, "msg": "【虛驚情報】僅地方團丁虛張聲勢，整支白木條縱隊立即潰散移除！"},
+            {"range": [2, 3], "leaders": ["王家烈"], "cubes": 2, "stick": "white"},
+            {"range": [4, 5], "leaders": ["王家烈"], "cubes": 3, "stick": "white"},
+            {"range": [6], "leaders": ["何鍵"], "cubes": 3, "stick": "white"},
+        ],
+    },
+    2: {
+        "white": [
+            {"range": [1], "fake": True, "msg": "【虛驚情報】僅昆明保安騎兵斥候，立即移除此白木條縱隊！"},
+            {"range": [2, 3], "leaders": [], "name": "滇軍地方警備旅", "cubes": 2, "stick": "white", "prov": "雲南"},
+            {"range": [4, 5], "leaders": ["孫渡"], "cubes": 3, "stick": "white"},
+            {"range": [6], "leaders": ["孫渡"], "cubes": 4, "stick": "white"},
+        ]
+    },
+    3: {
+        "white": [
+            {"range": [1], "fake": True, "msg": "【虛驚情報】僅縣城團防保安隊，立即嚇退移除！"},
+            {"range": [2, 3], "leaders": ["廖澤"], "cubes": 2, "stick": "white"},
+            {"range": [4, 5], "leaders": ["廖澤"], "cubes": 3, "stick": "white"},
+            {"range": [6], "leaders": ["郭勛祺"], "cubes": 4, "stick": "white"},
+        ]
+    },
+    4: {
+        "blue": [
+            {"range": [1], "fake": True, "msg": "【虛驚情報】僅黔西潰兵誤傳，立即移除西路援軍 TF-B1！"},
+            {"range": [2, 3], "leaders": ["王家烈"], "cubes": 2, "stick": "white"},
+            {"range": [4, 5], "leaders": ["周渾元"], "cubes": 4, "stick": "blue"},
+            {"range": [6], "leaders": ["周渾元"], "cubes": 6, "stick": "blue"},
+        ]
+    },
+    5: {
+        "blue": [
+            {"range": [1], "leaders": ["吳奇偉"], "cubes": 3, "stick": "blue"},
+            {"range": [2, 3], "leaders": ["周渾元"], "cubes": 5, "stick": "blue"},
+            {"range": [4, 5], "leaders": ["周渾元"], "cubes": 6, "stick": "blue"},
+            {"range": [6], "leaders": ["周渾元", "薛岳"], "cubes": 6, "stick": "blue"},
+        ],
+        "white": [
+            {"range": [1], "leaders": [], "name": "地方保安旅", "cubes": 2, "stick": "white"},
+            {"range": [2, 3], "leaders": ["潘佐"], "cubes": 3, "stick": "white"},
+            {"range": [4, 5], "leaders": ["郭勛祺"], "cubes": 4, "stick": "white"},
+            {"range": [6], "leaders": ["孫渡"], "cubes": 5, "stick": "white"},
+        ],
+    },
+    6: {
+        "red_unique": [
+            {"key": "decoy", "weight": 1, "fake": True, "msg": "【假主力旗號】僅百名游擊疑兵插旗燒火！立即移除此紅木條（白追一場空）！"},
+            {"key": "luo", "weight": 1, "leaders": ["羅炳輝"], "cubes": 2, "stick": "red", "name": "紅九軍團"},
+            {"key": "lin", "weight": 1, "leaders": ["林彪"], "cubes": 4, "stick": "red", "name": "紅一軍團"},
+            {"key": "peng", "weight": 1, "leaders": ["彭德懷"], "cubes": 4, "stick": "red", "name": "紅三軍團"},
+            {"key": "mao", "weight": 2, "leaders": ["毛澤東", "朱德"], "cubes": 3, "stick": "red", "name": "毛朱軍委中樞", "isHQ": True},
+        ]
+    },
+    7: {
+        "TF-W1": [
+            {"range": [1], "leaders": ["郭勛祺"], "cubes": 3, "stick": "white"},
+            {"range": [2, 3, 4], "leaders": ["郭勛祺"], "cubes": 4, "stick": "white"},
+            {"range": [5, 6], "leaders": ["郭勛祺", "潘佐"], "cubes": 5, "stick": "white"},
+        ],
+        "TF-W2": [
+            {"range": [1], "leaders": ["廖澤"], "cubes": 2, "stick": "white"},
+            {"range": [2, 3, 4], "leaders": ["廖澤"], "cubes": 3, "stick": "white"},
+            {"range": [5, 6], "leaders": ["潘佐"], "cubes": 4, "stick": "white"},
+        ],
+    },
+    8: {},
+    9: {
+        "white": [
+            {"range": [1], "leaders": [], "name": "川軍新兵補充旅", "cubes": 2, "stick": "white", "prov": "四川"},
+            {"range": [2, 3], "leaders": [], "name": "劉湘第21軍獨立旅", "cubes": 3, "stick": "white", "prov": "四川", "tac": 1},
+            {"range": [4, 5], "leaders": [], "name": "潘文華川南總預備師", "cubes": 4, "stick": "white", "prov": "四川", "tac": 1},
+            {"range": [6], "leaders": [], "name": "劉湘模範警衛師", "cubes": 5, "stick": "white", "prov": "四川", "tac": 2},
+        ]
+    },
+    10: {
+        "white": [
+            {"range": [1], "fake": True, "msg": "【虛驚情報】黔東保安團聞風逃散，湘黔公路東段門戶洞開！"},
+            {"range": [2, 3], "leaders": ["王家烈"], "cubes": 2, "stick": "white"},
+            {"range": [4, 5], "leaders": ["何鍵"], "cubes": 3, "stick": "white", "name": "湘軍第19師李覺旅"},
+            {"range": [6], "leaders": ["何鍵"], "cubes": 4, "stick": "white", "name": "湘軍主力縱隊"},
+        ]
+    },
+    11: {
+        "red_unique": [
+            {"key": "luo", "weight": 1, "leaders": ["羅炳輝"], "cubes": 2, "stick": "red", "name": "紅九軍團"},
+            {"key": "chen", "weight": 1, "leaders": ["陳賡"], "cubes": 2, "stick": "red", "name": "陳賡幹部團尖刀"},
+            {"key": "peng", "weight": 1, "leaders": ["彭德懷"], "cubes": 4, "stick": "red", "name": "紅三軍團"},
+            {"key": "lin", "weight": 1, "leaders": ["林彪"], "cubes": 4, "stick": "red", "name": "紅一軍團"},
+            {"key": "mao", "weight": 2, "leaders": ["毛澤東", "朱德", "董振堂"], "cubes": 4, "stick": "red", "name": "毛朱中樞兵團", "isHQ": True},
+        ]
+    },
+    12: {},
+}
+
+
+# Scenario-specific structured targets, markers & camera focus
+SCENARIO_META_EXTRA = {
+    1: {
+        "focusHex": "1808",
+        "rvHexes": ["1806", "1907", "1607"],
+        "militiaHexes": ["1508"],
+        "brokenFerries": [["1708", "1709"], ["1608", "1609"], ["1509", "1510"]],
+        "breakoutHexes": ["1308", "2107"],
+        "minRvForBreakout": 1,
+        "rvVp": 2,
+        "breakoutVp": 4,
+        "hqLeaders": {"red": [], "kmt": []},
+        "reinforcements": [
+            {"slot": "TF-G2", "side": "red", "stick": "black", "name": "黔北游擊支隊", "hex": "1907", "leaders": ["黔北支隊"], "cubes": 1, "vpCost": 1}
+        ],
+    },
+    2: {
+        "focusHex": "0512",
+        "rvHexes": [],
+        "militiaHexes": ["0512", "0212", "0611"],
+        "brokenFerries": [],
+        "breakoutHexes": ["0410"],
+        "goalCities": ["0410"],
+        "hqLeaders": {"red": ["朱德"], "kmt": []},
+        "reinforcements": [],
+    },
+    3: {
+        "focusHex": "1205",
+        "rvHexes": ["1205", "1204", "1006"],
+        "militiaHexes": [],
+        "brokenFerries": [],
+        "breakoutHexes": ["1006", "1204"],
+        "goalCities": ["1204", "1006"],
+        "rvVp": 2,
+        "hqLeaders": {"red": [], "kmt": []},
+        "reinforcements": [],
+    },
+    4: {
+        "focusHex": "1707",
+        "rvHexes": [],
+        "militiaHexes": [],
+        "brokenFerries": [],
+        "breakoutHexes": [],
+        "goalCities": ["1707", "1708"],
+        "hqLeaders": {"red": [], "kmt": []},
+        "reinforcements": [
+            {"slot": "TF-R3", "side": "red", "stick": "red", "name": "陳賡幹部團", "hex": "1705", "leaders": ["陳賡", "朱德"], "cubes": 2, "vpCost": 2}
+        ],
+    },
+    5: {
+        "focusHex": "1508",
+        "rvHexes": ["1508", "1308"],
+        "militiaHexes": [],
+        "brokenFerries": [],
+        "breakoutHexes": ["1308", "1406"],
+        "goalCities": ["1508", "1308"],
+        "rvVp": 3,
+        "hqLeaders": {"red": ["曾希聖"], "kmt": []},
+        "reinforcements": [
+            {"slot": "TF-R3", "side": "red", "stick": "red", "name": "苟壩新三人團解鎖", "hex": "1607", "leaders": ["毛澤東", "周恩來"], "cubes": 2, "vpCost": 2}
+        ],
+    },
+    6: {
+        "focusHex": "1610",
+        "rvHexes": [],
+        "militiaHexes": ["1610"],
+        "brokenFerries": [],
+        "breakoutHexes": ["1312", "1910"],
+        "defendCity": "1610",
+        "hqLeaders": {"red": [], "kmt": ["薛岳", "蔣介石"]},
+        "reinforcements": [],
+    },
+    7: {
+        "focusHex": "1505",
+        "rvHexes": [],
+        "militiaHexes": ["1306"],
+        "brokenFerries": [],
+        "breakoutHexes": ["1206"],
+        "goalCities": ["1206"],
+        "requireZhaxiToEnd": True,
+        "hqLeaders": {"red": ["周恩來", "曾希聖"], "kmt": []},
+        "reinforcements": [],
+    },
+    8: {
+        "focusHex": "0808",
+        "rvHexes": [],
+        "militiaHexes": ["0609", "0611", "0808"],
+        "brokenFerries": [],
+        "breakoutHexes": ["0406", "0410"],
+        "goalCities": ["0406", "0410"],
+        "hqLeaders": {"red": ["周恩來", "曾希聖"], "kmt": []},
+        "reinforcements": [],
+    },
+    9: {
+        "focusHex": "1304",
+        "rvHexes": ["1103"],
+        "militiaHexes": ["1403", "1503"],
+        "brokenFerries": [],
+        "breakoutHexes": ["1201", "1501"],
+        "goalCities": ["1103", "1201", "1501"],
+        "rvVp": 4,
+        "hqLeaders": {"red": ["周恩來", "曾希聖"], "kmt": []},
+        "reinforcements": [],
+    },
+    10: {
+        "focusHex": "2107",
+        "rvHexes": [],
+        "militiaHexes": ["2107", "2207"],
+        "brokenFerries": [],
+        "breakoutHexes": ["2407", "2305", "2508"],
+        "goalCities": ["2407", "2305", "2508"],
+        "hqLeaders": {"red": ["周恩來", "曾希聖"], "kmt": []},
+        "reinforcements": [],
+    },
+    11: {
+        "focusHex": "0813",
+        "rvHexes": [],
+        "militiaHexes": ["0512", "0212", "0611", "0609"],
+        "brokenFerries": [],
+        "breakoutHexes": ["0410", "0406"],
+        "defendCity": "0515",
+        "hqLeaders": {"red": [], "kmt": ["蔣介石"]},
+        "reinforcements": [],
+    },
+    12: {
+        "focusHex": "1607",
+        "rvHexes": [],
+        "militiaHexes": ["1403", "0411", "0611", "2107"],
+        "brokenFerries": [],
+        "breakoutHexes": ["1201", "1501", "2407", "2305", "2508", "0410", "0406"],
+        "goalCities": ["1708", "1308", "1206", "1508"],
+        "hqLeaders": {"red": ["周恩來", "曾希聖"], "kmt": ["蔣介石"]},
+        "reinforcements": [
+            {"slot": "TF-G2", "side": "red", "stick": "black", "name": "黔北游擊支隊", "hex": "1907", "leaders": ["黔北支隊"], "cubes": 1, "vpCost": 1}
+        ],
+    },
+}
+
+
+TF_NAMES = {
+    "TF-R1": "紅一軍團",
+    "TF-R2": "紅三軍團",
+    "TF-R3": "軍委縱隊",
+    "TF-R4": "紅九軍團",
+    "TF-R5": "紅五軍團",
+    "TF-G1": "川南游擊隊",
+    "TF-G2": "黔北游擊隊",
+    "TF-B1": "中央第二縱隊",
+    "TF-B2": "中央第一縱隊",
+    "TF-B3": "中央增援縱隊",
+    "TF-W1": "川軍主力縱隊",
+    "TF-W2": "川康江防縱隊",
+    "TF-W3": "黔軍第25軍",
+    "TF-W4": "滇軍追剿縱隊",
+    "TF-W5": "湘軍防線縱隊",
+}
+
+
+def parse_stick_color(stick_str: str) -> str:
+    if "黑" in stick_str:
+        return "black"
+    if "藍" in stick_str:
+        return "blue"
+    if "白" in stick_str:
+        return "white"
+    return "red"
+
+
+def parse_leaders(leader_str: str) -> list[str]:
+    if "未辨識" in leader_str:
+        return []
+    # Match known leaders in LEADERS_DB (including borrowed counter notes like "借羅炳輝算子")
+    found = []
+    # First check explicit names before "借"
+    main_part = leader_str.split("（總部")[0]
+    for lname in LEADERS_DB:
+        if lname in main_part and lname not in found:
+            found.append(lname)
+    return found
+
+
+def parse_tf_entry(tf_raw: dict, side: str, sc_num: int) -> dict:
+    slot = tf_raw["slot"]
+    stick = parse_stick_color(tf_raw["stick"])
+    pos_str = tf_raw["pos"]
+    offmap = "場外" in pos_str
+    hexes = re.findall(r"`(\d{4})`", pos_str)
+    unidentified = "未辨識" in tf_raw["leaders"] or "未辨識" in tf_raw["cubes"]
+    leaders = parse_leaders(tf_raw["leaders"])
+    mc = re.search(r"`?(\d+)`?\s*顆?[紅黑藍白]?塊", tf_raw["cubes"])
+    cubes = int(mc.group(1)) if mc else (0 if unidentified else 3)
+    has_baggage = "輜重" in tf_raw["cubes"] or "大搬家" in tf_raw["form"]
+    has_decoy = "假主力" in tf_raw["form"]
+    is_hq = (slot == "TF-R3" and "毛澤東" in leaders)
+    display_name = TF_NAMES.get(slot, slot)
+    if unidentified:
+        display_name = "未辨識紅軍縱隊" if side == "red" else "未辨識國軍縱隊"
+    elif sc_num == 2 and slot == "TF-R3":
+        display_name = "陳賡幹部團"
+    elif sc_num == 3 and slot == "TF-R4":
+        display_name = "川南特遣支隊"
+    return {
+        "id": slot,
+        "name": display_name,
+        "side": side,
+        "stick": stick,
+        "hexes": [] if offmap else hexes,
+        "entryHex": hexes[0] if (offmap and hexes) else None,
+        "offmap": offmap,
+        "unidentified": unidentified,
+        "leaders": leaders,
+        "cubes": cubes,
+        "hasBaggage": has_baggage,
+        "hasDecoy": has_decoy,
+        "isHQ": is_hq,
+        "evasive": 0,
+        "contact": False,
+        "intelHexes": [],
+    }
+
+
+def export_images():
+    if not (ASSETS_DIR / "map_board.webp").exists():
+        print("1/3 Exporting high-res WebP map board (4966 x 3508)...")
+        im = Image.open(MAP_PNG).convert("RGB")
+        mw, mh = im.size
+        half_im = im.resize((mw // 2, mh // 2), Image.Resampling.LANCZOS)
+        half_im.save(ASSETS_DIR / "map_board.webp", "WEBP", quality=86, method=4)
+
+    print("2/3 Exporting 22 vintage leader portraits & 18 illustrated marker icons...")
+    for p in sorted(PORTRAITS_SRC.glob("*.png")):
+        pim = ca.make_cameo_portrait(p, 180, 228)
+        pim.save(PORTRAITS_OUT / f"{p.stem}.webp", "WEBP", quality=88)
+
+    marker_specs = [
+        ("baggage", "大搬家", "負重+2塊", (132, 62, 28), "rect"),
+        ("zhaxi", "扎西整編", "紅軍+1MP", (52, 98, 58), "rect"),
+        ("intel", "情報", "軌跡情報", (196, 134, 24), "rect"),
+        ("contact", "接觸", "鎖定目標", (178, 52, 28), "rect"),
+        ("evasive", "迴避機動", "防禦/奪權", (44, 114, 72), "round"),
+        ("boats", "已奪渡船", "★渡口過江", (178, 126, 32), "rect"),
+        ("decoy", "假主力", "空城疑兵", (164, 32, 26), "rect"),
+        ("militia", "民團封鎖", "渡口/關隘", (68, 86, 98), "rect"),
+        ("air_recon", "空中特務", "偵察掛情報", (54, 72, 108), "rect"),
+        ("fort", "築碉 -2", "碉堡/毀船", (62, 74, 92), "rect"),
+        ("cover", "掩護 -1", "野戰掩護", (88, 96, 84), "rect"),
+        ("rv", "會合點", "宿營/籌糧", (52, 98, 58), "round"),
+        ("initiative", "主動權", "紅/國翻面", (164, 32, 26), "rect"),
+        ("tally", "失敗計數", "奪權失敗+1", (24, 68, 128), "rect"),
+        ("vp_1", "VP", "勝利點數", (168, 122, 36), "rect"),
+        ("all_pass_red", "全軍收攏", "紅方總收尾", (164, 32, 26), "rect"),
+        ("all_pass_blue", "全軍收攏", "國方總收尾", (24, 68, 128), "rect"),
+    ]
+    for kind, title, sub, bg, sh in marker_specs:
+        tile = ca.render_illustrated_marker_tile(262, kind, title, sub, bg, shape=sh).resize((160, 160), Image.Resampling.LANCZOS)
+        tile.save(MARKERS_OUT / f"{kind}.png", optimize=True)
+
+
+def build_game_data():
+    print("3/3 Compiling game_data.js (375 hexes, rivers, ferries, highways, 22 leaders, 12 scenarios)...")
+    topo_raw = json.loads(TOPO_JSON.read_text(encoding="utf-8"))
+    solo_raw = json.loads(SOLO_JSON.read_text(encoding="utf-8"))
+
+    hexes = {}
+    for h in topo_raw["hexes"]:
+        hexes[h["id"]] = {
+            "id": h["id"],
+            "col": h["col"],
+            "row": h["row"],
+            "x": round(h["x_px"], 1),
+            "y": round(h["y_px"], 1),
+            "lv": h["elevation_level"],
+            "elev": h["elev_mean_m"],
+            "name": h["name"],
+            "prov": h["province"],
+            "city": h["city_box"],
+            "air": h["airbase"],
+            "pass": h["is_pass"],
+            "basin": h["basin_exposed"],
+            "fog": h["permanent_fog"],
+            "nb": h["neighbors"],
+        }
+
+    impassable = []
+    ferries = {}
+    for riv in topo_raw["rivers"]:
+        for a, b in riv["impassable_edges"]:
+            key = "-".join(sorted([a, b]))
+            impassable.append(key)
+        for f in riv["ferries"]:
+            a, b = f["pair"]
+            key = "-".join(sorted([a, b]))
+            ferries[key] = {
+                "key": key,
+                "name": f["name"],
+                "river": riv["name"],
+                "pair": [a, b],
+                "breakout": f["type"] == "breakout_crossing",
+                "mid": [round(f["mid_px"][0], 1), round(f["mid_px"][1], 1)],
+            }
+
+    highways = []
+    for hw in topo_raw["highways_1935"]:
+        for a, b in hw["edges"]:
+            key = "-".join(sorted([a, b]))
+            if key not in highways:
+                highways.append(key)
+
+    scenarios_out = []
+    for sc in solo_raw["scenarios"]:
+        num = sc["num"]
+        player_side = "kmt" if "國方" in sc["player_side"] else "red"
+        enemy_side = "red" if player_side == "kmt" else "kmt"
+        init_tally = 1 if "置於 `1`" in sc["setup"]["initiative"] else 0
+        extra = SCENARIO_META_EXTRA[num]
+
+        tfs = []
+        for ptf in sc["setup"]["player_tfs"]:
+            tfs.append(parse_tf_entry(ptf, player_side, num))
+        for etf in sc["setup"]["enemy_tfs"]:
+            tfs.append(parse_tf_entry(etf, enemy_side, num))
+
+        # Validate every TF hex chain against topology!
+        for tf in tfs:
+            for hid in tf["hexes"]:
+                assert hid in hexes, f"Sc#{num} TF {tf['id']} invalid hex {hid}"
+            for h1, h2 in zip(tf["hexes"], tf["hexes"][1:]):
+                assert h2 in hexes[h1]["nb"], f"Sc#{num} TF {tf['id']} non-adjacent {h1}->{h2}"
+
+        scenarios_out.append({
+            "num": num,
+            "code": sc["code"],
+            "series": sc["series"],
+            "title": sc["title"],
+            "date": sc["date"],
+            "kind": sc["kind"],
+            "scaleTag": sc["scale_tag"],
+            "playerSideLabel": sc["player_side"],
+            "theaterFocus": sc["theater_focus"],
+            "epigraph": sc["epigraph"],
+            "scene": sc["scene"],
+            "objective": sc["objective"],
+            "setupText": sc["setup"],
+            "theEnd": sc["the_end"],
+            "specialRules": sc["special_rules"],
+            "actionTable": sc["action_table"],
+            "identifyTableText": sc["identify_table"],
+            "scoring": sc["scoring"],
+            "debriefing": sc["debriefing"],
+            "structured": {
+                "playerSide": player_side,
+                "enemySide": enemy_side,
+                "initialInitiative": player_side,
+                "initialTally": init_tally,
+                "zhaxiDone": sc["zhaxi_done"],
+                "tfs": tfs,
+                "identifyPool": IDENTIFY_POOLS[num],
+                **extra,
+            },
+        })
+
+    payload = {
+        "meta": {
+            "canvasW": topo_raw["meta"]["projection"]["canvas_w_px"],
+            "canvasH": topo_raw["meta"]["projection"]["canvas_h_px"],
+            "rPx": topo_raw["meta"]["projection"]["r_px"],
+            "dyPx": topo_raw["meta"]["projection"]["dy_px"],
+            "elevationLevels": topo_raw["meta"]["elevation_levels"],
+        },
+        "hexes": hexes,
+        "impassable": sorted(set(impassable)),
+        "ferries": ferries,
+        "highways": sorted(set(highways)),
+        "leaders": LEADERS_DB,
+        "intro": solo_raw["intro"],
+        "scenarios": scenarios_out,
+    }
+
+    js_content = "// Auto-generated by build_web_assets.py — DO NOT EDIT MANUALLY\nwindow.GAME_DATA = " + json.dumps(payload, ensure_ascii=False) + ";\n"
+    out_js = WEB_DIR / "game_data.js"
+    out_js.write_text(js_content, encoding="utf-8")
+    print(f"DONE! game_data.js size = {out_js.stat().st_size / 1024:.1f} KB, map_board.webp = {(ASSETS_DIR / 'map_board.webp').stat().st_size / 1024 / 1024:.2f} MB")
+
+
+if __name__ == "__main__":
+    export_images()
+    build_game_data()

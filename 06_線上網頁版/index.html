@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>《四渡赤水》線上戰棋｜四色木條・收束點圓柱・跨河擲骰單人戰役</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- TOP WAR-ROOM COMMAND BAR -->
+  <header class="topbar">
+    <div class="brand-group">
+      <div class="game-seal">赤水</div>
+      <div>
+        <h1 class="game-title">四渡赤水 <span class="ver-badge">v2.5 線上版</span></h1>
+        <div id="topScenarioTitle" class="scenario-sub" title="點擊切換 12 個單人劇本">劇本 01（WJ-1）：孤軍唱空城</div>
+      </div>
+    </div>
+
+    <div class="status-tracks">
+      <div id="initPill" class="track-pill init-red" title="當前持有主動權並執行行動的一方">
+        <img src="assets/markers/initiative.png" alt="主動權" class="pill-icon" />
+        <div>
+          <div class="pill-lbl">當前主動權</div>
+          <div id="initValue" class="pill-val">紅方行動</div>
+        </div>
+      </div>
+
+      <div class="track-pill tally-pill" title="主動權失敗計數：每次奪取／爭奪主動權失敗時 +1（作為下次奪權加值）；主動權易手時立即歸 0">
+        <img src="assets/markers/tally.png" alt="失敗計數" class="pill-icon" />
+        <div>
+          <div class="pill-lbl">主動權失敗計數</div>
+          <div id="tallyValue" class="pill-val">0</div>
+        </div>
+      </div>
+
+      <div id="zhaxiPill" class="track-pill" title="扎西整編狀態：完成後卸除大搬家輜重，全紅木條正規軍基礎陸地移動力 +1 MP">
+        <img src="assets/markers/zhaxi.png" alt="扎西整編" class="pill-icon" />
+        <div>
+          <div class="pill-lbl">紅軍整編狀態</div>
+          <div id="zhaxiValue" class="pill-val">已整編 (+1MP)</div>
+        </div>
+      </div>
+
+      <div id="vpPill" class="track-pill vp-pill clickable" title="點擊查看即時 VP 計分明細與五階《戰後簡報表》">
+        <img src="assets/markers/vp_1.png" alt="VP" class="pill-icon" />
+        <div>
+          <div class="pill-lbl">當前預估 VP</div>
+          <div id="vpValue" class="pill-val">0 VP</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="top-actions">
+      <button id="btnOpenScenarios" class="btn-brass">選擇劇本 (12)</button>
+      <button id="btnOpenBriefing" class="btn-outline">劇本簡報＆行動表</button>
+      <button id="btnOpenRules" class="btn-outline">規則速查</button>
+      <button id="btnToggleMode" class="btn-outline" title="切換單人對抗虛擬對手 AI 或雙人同機操控">模式：單人 AI</button>
+      <button id="btnDebrief" class="btn-crimson">戰後簡報結算</button>
+    </div>
+  </header>
+
+  <!-- MAIN 3-COLUMN WAR-ROOM WORKSPACE -->
+  <main class="workspace">
+    <!-- LEFT SIDEBAR: TASK FORCE DISPLAY (縱隊展示板) -->
+    <aside class="sidebar left-sidebar">
+      <div class="panel-hdr">
+        <span>縱隊展示板（15木條＋圓柱＋10mm木塊）</span>
+      </div>
+      <div id="tfDisplayList" class="tf-list"></div>
+    </aside>
+
+    <!-- CENTER VIEWPORT: 375-HEX A1 BOARD & 1:1 WOODEN STICKS / CYLINDERS -->
+    <section class="board-area">
+      <div id="mapViewport" class="map-viewport">
+        <div id="mapStage" class="map-stage">
+          <img id="mapImage" src="assets/map_board.webp" alt="四渡赤水 A1 戰略地形版圖" draggable="false" />
+          <svg id="boardSvg" viewBox="0 0 9933 7016" xmlns="http://www.w3.org/2000/svg"></svg>
+        </div>
+      </div>
+
+      <!-- FLOATING CAMERA CONTROLS -->
+      <div class="map-controls">
+        <button id="btnZoomIn" title="放大版圖">＋</button>
+        <button id="btnZoomOut" title="縮小版圖">－</button>
+        <button id="btnZoomFocus" title="聚焦當前主戰場">聚焦戰場</button>
+        <button id="btnZoomFull" title="鳥瞰整張 375 格 A1 全圖">全圖</button>
+      </div>
+
+      <!-- TOP FLOATING HINT / AI BANNER -->
+      <div id="contextBanner" class="context-banner hidden"></div>
+
+      <!-- BOTTOM ACTION DOCK (九大行動選單 / 行軍佈勢控制列 / AI 回合控制列) -->
+      <div id="actionDock" class="action-dock"></div>
+    </section>
+
+    <!-- RIGHT SIDEBAR: HEX INSPECTOR & TELEGRAPH BATTLE LOG -->
+    <aside class="sidebar right-sidebar">
+      <div class="panel-hdr">
+        <span>六角格地形與戰術操作</span>
+      </div>
+      <div id="hexInspector" class="hex-inspector"></div>
+
+      <div class="panel-hdr log-hdr">
+        <span>戰地電報紀錄</span>
+        <button id="btnRestartScenario" class="btn-mini">重開本局</button>
+      </div>
+      <div id="battleLog" class="battle-log"></div>
+    </aside>
+  </main>
+
+  <!-- MODAL OVERLAY CONTAINER -->
+  <div id="modalBackdrop" class="modal-backdrop hidden">
+    <div id="modalCard" class="modal-card"></div>
+  </div>
+
+  <script src="game_data.js"></script>
+  <script src="engine.js"></script>
+  <script src="ui.js"></script>
+</body>
+</html>

@@ -1,0 +1,2092 @@
+{
+  "meta": {
+    "title": "四渡赤水作戰地圖拓撲（12×7 六角格，odd-q 偶欄下沉/奇欄平齊 → odd-q 奇欄下移）",
+    "version": "1.0",
+    "cols": 12,
+    "rows": 7,
+    "hex_count": 84,
+    "coordinate_system": "odd-q vertical layout (col 01..12, row 01..07; odd 0-indexed columns shifted +0.5 row down; col=1 is 0-indexed 0)",
+    "note": "所有相鄰邊皆為雙向對稱。rivers.impassable_edges 內的格對不可直接跨過；必須經由 rivers.ferries 所列之渡口邊跨河。",
+    "arctic_line_equivalent": "深山崇嶺區（permanent_fog_zone）比照《大西洋追逐戰》北極線，永久視為陰雨山霧天候，不可作為空襲起飛或目標格，但航線可飛越。"
+  },
+  "legend": {
+    "terrain": {
+      "plain": "平原／盆地（行軍順暢）",
+      "hill": "丘陵（標準山地）",
+      "mountain": "崇山（險峻山地，時間推移與野戰有利隱蔽）",
+      "pass": "關隘（如婁山關、青槓坡；野戰守方免費初始掩護）",
+      "city": "重鎮／縣城（可設城防格框或補給點）",
+      "river_port": "沿江渡口城鎮"
+    }
+  },
+  "rivers": [
+    {
+      "name": "長江",
+      "type": "strategic_goal_north",
+      "default_state": "sealed_need_boats",
+      "description": "川南戰略天險，紅軍原定北渡長江會合紅四方面軍之地；僅宜賓、瀘州、合江三渡可宣告突圍渡江（須先奪船）。",
+      "impassable_edges": [
+        [
+          "0101",
+          "0102"
+        ],
+        [
+          "0102",
+          "0201"
+        ],
+        [
+          "0201",
+          "0202"
+        ],
+        [
+          "0201",
+          "0302"
+        ],
+        [
+          "0301",
+          "0302"
+        ],
+        [
+          "0302",
+          "0401"
+        ],
+        [
+          "0401",
+          "0502"
+        ],
+        [
+          "0501",
+          "0502"
+        ],
+        [
+          "0502",
+          "0601"
+        ],
+        [
+          "0601",
+          "0702"
+        ],
+        [
+          "0701",
+          "0702"
+        ],
+        [
+          "0702",
+          "0801"
+        ],
+        [
+          "0801",
+          "0802"
+        ],
+        [
+          "0801",
+          "0902"
+        ],
+        [
+          "0901",
+          "0902"
+        ],
+        [
+          "0902",
+          "1001"
+        ],
+        [
+          "1001",
+          "1002"
+        ],
+        [
+          "1001",
+          "1102"
+        ]
+      ],
+      "ferries": [
+        {
+          "pair": [
+            "0201",
+            "0301"
+          ],
+          "name": "宜賓渡",
+          "type": "breakout_crossing"
+        },
+        {
+          "pair": [
+            "0401",
+            "0402"
+          ],
+          "name": "瀘州渡",
+          "type": "breakout_crossing"
+        },
+        {
+          "pair": [
+            "0601",
+            "0602"
+          ],
+          "name": "合江渡",
+          "type": "breakout_crossing"
+        }
+      ]
+    },
+    {
+      "name": "赤水河",
+      "type": "core_tactical_river",
+      "default_state": "open_ferry_intel_check",
+      "description": "川黔邊界核心河道，隔開川南（西岸）與黔北（東岸）。必須經由土城、猿猴場、太平渡、二郎灘、茅台五處歷史渡口往返。",
+      "impassable_edges": [
+        [
+          "0502",
+          "0602"
+        ],
+        [
+          "0503",
+          "0603"
+        ],
+        [
+          "0504",
+          "0603"
+        ],
+        [
+          "0504",
+          "0604"
+        ],
+        [
+          "0505",
+          "0604"
+        ]
+      ],
+      "ferries": [
+        {
+          "pair": [
+            "0502",
+            "0503"
+          ],
+          "name": "猿猴場（元厚）渡",
+          "type": "historical_crossing",
+          "crossing_id": "1st_alt"
+        },
+        {
+          "pair": [
+            "0503",
+            "0602"
+          ],
+          "name": "土城渡",
+          "type": "historical_crossing",
+          "crossing_id": "1st"
+        },
+        {
+          "pair": [
+            "0403",
+            "0503"
+          ],
+          "name": "太平渡",
+          "type": "historical_crossing",
+          "crossing_id": "2nd_4th"
+        },
+        {
+          "pair": [
+            "0404",
+            "0504"
+          ],
+          "name": "二郎灘渡",
+          "type": "historical_crossing",
+          "crossing_id": "2nd_4th_alt"
+        },
+        {
+          "pair": [
+            "0505",
+            "0605"
+          ],
+          "name": "茅台渡",
+          "type": "historical_crossing",
+          "crossing_id": "3rd"
+        }
+      ]
+    },
+    {
+      "name": "烏江",
+      "type": "strategic_barrier_south",
+      "default_state": "open_ferry_intel_check",
+      "description": "分隔黔北與黔中的險峻大河，紅軍四渡赤水後經江口、大塘、梯子岩南渡逼近貴陽，並留紅九軍團於北岸牽制。",
+      "impassable_edges": [
+        [
+          "0506",
+          "0605"
+        ],
+        [
+          "0605",
+          "0606"
+        ],
+        [
+          "0605",
+          "0706"
+        ],
+        [
+          "0805",
+          "0806"
+        ],
+        [
+          "0805",
+          "0906"
+        ],
+        [
+          "0906",
+          "1005"
+        ],
+        [
+          "1005",
+          "1006"
+        ],
+        [
+          "1005",
+          "1106"
+        ],
+        [
+          "1105",
+          "1106"
+        ],
+        [
+          "1106",
+          "1205"
+        ],
+        [
+          "1205",
+          "1206"
+        ]
+      ],
+      "ferries": [
+        {
+          "pair": [
+            "0705",
+            "0706"
+          ],
+          "name": "江口渡",
+          "type": "historical_crossing"
+        },
+        {
+          "pair": [
+            "0805",
+            "0706"
+          ],
+          "name": "大塘渡",
+          "type": "historical_crossing"
+        },
+        {
+          "pair": [
+            "0905",
+            "0906"
+          ],
+          "name": "梯子岩渡",
+          "type": "historical_crossing"
+        }
+      ]
+    },
+    {
+      "name": "金沙江",
+      "type": "strategic_goal_west",
+      "default_state": "sealed_need_boats",
+      "description": "滇川邊界終極天險，紅軍最終於皎平渡巧渡跳出四十萬國軍合圍圈；三渡口預設封江，須先奪船方可宣告突圍渡江。",
+      "impassable_edges": [
+        [
+          "0105",
+          "0106"
+        ],
+        [
+          "0105",
+          "0204"
+        ],
+        [
+          "0204",
+          "0305"
+        ],
+        [
+          "0205",
+          "0206"
+        ]
+      ],
+      "ferries": [
+        {
+          "pair": [
+            "0104",
+            "0105"
+          ],
+          "name": "龍街渡",
+          "type": "breakout_crossing"
+        },
+        {
+          "pair": [
+            "0204",
+            "0205"
+          ],
+          "name": "皎平渡",
+          "type": "breakout_crossing"
+        },
+        {
+          "pair": [
+            "0305",
+            "0306"
+          ],
+          "name": "洪門渡",
+          "type": "breakout_crossing"
+        }
+      ]
+    }
+  ],
+  "hexes": [
+    {
+      "id": "0101",
+      "col": 1,
+      "row": 1,
+      "name": "樂山外圍",
+      "province": "四川",
+      "terrain": "plain",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0102",
+        "0201"
+      ]
+    },
+    {
+      "id": "0201",
+      "col": 2,
+      "row": 1,
+      "name": "宜賓",
+      "province": "四川",
+      "terrain": "river_port",
+      "highway": true,
+      "city_box": true,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "yangtze_port",
+      "neighbors": [
+        "0101",
+        "0102",
+        "0202",
+        "0301",
+        "0302"
+      ]
+    },
+    {
+      "id": "0301",
+      "col": 3,
+      "row": 1,
+      "name": "南溪",
+      "province": "四川",
+      "terrain": "plain",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "yangtze_north",
+      "neighbors": [
+        "0201",
+        "0302",
+        "0401"
+      ]
+    },
+    {
+      "id": "0401",
+      "col": 4,
+      "row": 1,
+      "name": "瀘州",
+      "province": "四川",
+      "terrain": "river_port",
+      "highway": true,
+      "city_box": true,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "yangtze_port",
+      "neighbors": [
+        "0301",
+        "0302",
+        "0402",
+        "0501",
+        "0502"
+      ]
+    },
+    {
+      "id": "0501",
+      "col": 5,
+      "row": 1,
+      "name": "永川",
+      "province": "四川",
+      "terrain": "plain",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0401",
+        "0502",
+        "0601"
+      ]
+    },
+    {
+      "id": "0601",
+      "col": 6,
+      "row": 1,
+      "name": "合江",
+      "province": "四川",
+      "terrain": "river_port",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "yangtze_port",
+      "neighbors": [
+        "0501",
+        "0502",
+        "0602",
+        "0701",
+        "0702"
+      ]
+    },
+    {
+      "id": "0701",
+      "col": 7,
+      "row": 1,
+      "name": "江津",
+      "province": "四川",
+      "terrain": "plain",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0601",
+        "0702",
+        "0801"
+      ]
+    },
+    {
+      "id": "0801",
+      "col": 8,
+      "row": 1,
+      "name": "巴縣",
+      "province": "四川",
+      "terrain": "hill",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0701",
+        "0702",
+        "0802",
+        "0901",
+        "0902"
+      ]
+    },
+    {
+      "id": "0901",
+      "col": 9,
+      "row": 1,
+      "name": "重慶",
+      "province": "四川",
+      "terrain": "city",
+      "highway": true,
+      "city_box": true,
+      "airbase": true,
+      "permanent_fog": false,
+      "strategic_tag": "kmt_hq_early",
+      "neighbors": [
+        "0801",
+        "0902",
+        "1001"
+      ]
+    },
+    {
+      "id": "1001",
+      "col": 10,
+      "row": 1,
+      "name": "綦江北",
+      "province": "四川",
+      "terrain": "hill",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0901",
+        "0902",
+        "1002",
+        "1101",
+        "1102"
+      ]
+    },
+    {
+      "id": "1101",
+      "col": 11,
+      "row": 1,
+      "name": "南川",
+      "province": "四川",
+      "terrain": "mountain",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": true,
+      "strategic_tag": null,
+      "neighbors": [
+        "1001",
+        "1102",
+        "1201"
+      ]
+    },
+    {
+      "id": "1201",
+      "col": 12,
+      "row": 1,
+      "name": "彭水",
+      "province": "四川",
+      "terrain": "mountain",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": true,
+      "strategic_tag": null,
+      "neighbors": [
+        "1101",
+        "1102",
+        "1202"
+      ]
+    },
+    {
+      "id": "0102",
+      "col": 1,
+      "row": 2,
+      "name": "屏山",
+      "province": "四川",
+      "terrain": "mountain",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": true,
+      "strategic_tag": null,
+      "neighbors": [
+        "0101",
+        "0103",
+        "0201",
+        "0202"
+      ]
+    },
+    {
+      "id": "0202",
+      "col": 2,
+      "row": 2,
+      "name": "筠連",
+      "province": "四川",
+      "terrain": "hill",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0102",
+        "0103",
+        "0201",
+        "0203",
+        "0302",
+        "0303"
+      ]
+    },
+    {
+      "id": "0302",
+      "col": 3,
+      "row": 2,
+      "name": "興文",
+      "province": "四川",
+      "terrain": "hill",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0201",
+        "0202",
+        "0301",
+        "0303",
+        "0401",
+        "0402"
+      ]
+    },
+    {
+      "id": "0402",
+      "col": 4,
+      "row": 2,
+      "name": "敘永",
+      "province": "四川",
+      "terrain": "city",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "sichuan_key",
+      "neighbors": [
+        "0302",
+        "0303",
+        "0401",
+        "0403",
+        "0502",
+        "0503"
+      ]
+    },
+    {
+      "id": "0502",
+      "col": 5,
+      "row": 2,
+      "name": "猿猴場",
+      "province": "四川",
+      "terrain": "river_port",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "chishui_ferry",
+      "neighbors": [
+        "0401",
+        "0402",
+        "0501",
+        "0503",
+        "0601",
+        "0602"
+      ]
+    },
+    {
+      "id": "0602",
+      "col": 6,
+      "row": 2,
+      "name": "土城",
+      "province": "貴州",
+      "terrain": "river_port",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "chishui_ferry",
+      "neighbors": [
+        "0502",
+        "0503",
+        "0601",
+        "0603",
+        "0702",
+        "0703"
+      ]
+    },
+    {
+      "id": "0702",
+      "col": 7,
+      "row": 2,
+      "name": "赤水縣",
+      "province": "貴州",
+      "terrain": "city",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0601",
+        "0602",
+        "0701",
+        "0703",
+        "0801",
+        "0802"
+      ]
+    },
+    {
+      "id": "0802",
+      "col": 8,
+      "row": 2,
+      "name": "青槓坡",
+      "province": "貴州",
+      "terrain": "pass",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "battle_site",
+      "neighbors": [
+        "0702",
+        "0703",
+        "0801",
+        "0803",
+        "0902",
+        "0903"
+      ]
+    },
+    {
+      "id": "0902",
+      "col": 9,
+      "row": 2,
+      "name": "綦江",
+      "province": "四川",
+      "terrain": "city",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0801",
+        "0802",
+        "0901",
+        "0903",
+        "1001",
+        "1002"
+      ]
+    },
+    {
+      "id": "1002",
+      "col": 10,
+      "row": 2,
+      "name": "松坎",
+      "province": "貴州",
+      "terrain": "pass",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0902",
+        "0903",
+        "1001",
+        "1003",
+        "1102",
+        "1103"
+      ]
+    },
+    {
+      "id": "1102",
+      "col": 11,
+      "row": 2,
+      "name": "正安",
+      "province": "貴州",
+      "terrain": "mountain",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": true,
+      "strategic_tag": null,
+      "neighbors": [
+        "1001",
+        "1002",
+        "1101",
+        "1103",
+        "1201",
+        "1202"
+      ]
+    },
+    {
+      "id": "1202",
+      "col": 12,
+      "row": 2,
+      "name": "道真",
+      "province": "貴州",
+      "terrain": "mountain",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": true,
+      "strategic_tag": null,
+      "neighbors": [
+        "1102",
+        "1103",
+        "1201",
+        "1203"
+      ]
+    },
+    {
+      "id": "0103",
+      "col": 1,
+      "row": 3,
+      "name": "會理北",
+      "province": "西康",
+      "terrain": "mountain",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": true,
+      "strategic_tag": null,
+      "neighbors": [
+        "0102",
+        "0104",
+        "0202",
+        "0203"
+      ]
+    },
+    {
+      "id": "0203",
+      "col": 2,
+      "row": 3,
+      "name": "昭通北",
+      "province": "雲南",
+      "terrain": "hill",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0103",
+        "0104",
+        "0202",
+        "0204",
+        "0303",
+        "0304"
+      ]
+    },
+    {
+      "id": "0303",
+      "col": 3,
+      "row": 3,
+      "name": "扎西",
+      "province": "雲南",
+      "terrain": "city",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "zhaxi_reorg",
+      "neighbors": [
+        "0202",
+        "0203",
+        "0302",
+        "0304",
+        "0402",
+        "0403"
+      ]
+    },
+    {
+      "id": "0403",
+      "col": 4,
+      "row": 3,
+      "name": "古藺",
+      "province": "四川",
+      "terrain": "hill",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "sichuan_key",
+      "neighbors": [
+        "0303",
+        "0304",
+        "0402",
+        "0404",
+        "0503",
+        "0504"
+      ]
+    },
+    {
+      "id": "0503",
+      "col": 5,
+      "row": 3,
+      "name": "太平渡",
+      "province": "四川",
+      "terrain": "river_port",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "chishui_ferry",
+      "neighbors": [
+        "0402",
+        "0403",
+        "0502",
+        "0504",
+        "0602",
+        "0603"
+      ]
+    },
+    {
+      "id": "0603",
+      "col": 6,
+      "row": 3,
+      "name": "鰼水",
+      "province": "貴州",
+      "terrain": "hill",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0503",
+        "0504",
+        "0602",
+        "0604",
+        "0703",
+        "0704"
+      ]
+    },
+    {
+      "id": "0703",
+      "col": 7,
+      "row": 3,
+      "name": "溫水",
+      "province": "貴州",
+      "terrain": "hill",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0602",
+        "0603",
+        "0702",
+        "0704",
+        "0802",
+        "0803"
+      ]
+    },
+    {
+      "id": "0803",
+      "col": 8,
+      "row": 3,
+      "name": "桐梓",
+      "province": "貴州",
+      "terrain": "city",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "guizhou_key",
+      "neighbors": [
+        "0703",
+        "0704",
+        "0802",
+        "0804",
+        "0903",
+        "0904"
+      ]
+    },
+    {
+      "id": "0903",
+      "col": 9,
+      "row": 3,
+      "name": "婁山關",
+      "province": "貴州",
+      "terrain": "pass",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "battle_site",
+      "neighbors": [
+        "0802",
+        "0803",
+        "0902",
+        "0904",
+        "1002",
+        "1003"
+      ]
+    },
+    {
+      "id": "1003",
+      "col": 10,
+      "row": 3,
+      "name": "板橋",
+      "province": "貴州",
+      "terrain": "hill",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0903",
+        "0904",
+        "1002",
+        "1004",
+        "1103",
+        "1104"
+      ]
+    },
+    {
+      "id": "1103",
+      "col": 11,
+      "row": 3,
+      "name": "綏陽",
+      "province": "貴州",
+      "terrain": "hill",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "1002",
+        "1003",
+        "1102",
+        "1104",
+        "1202",
+        "1203"
+      ]
+    },
+    {
+      "id": "1203",
+      "col": 12,
+      "row": 3,
+      "name": "務川",
+      "province": "貴州",
+      "terrain": "mountain",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": true,
+      "strategic_tag": null,
+      "neighbors": [
+        "1103",
+        "1104",
+        "1202",
+        "1204"
+      ]
+    },
+    {
+      "id": "0104",
+      "col": 1,
+      "row": 4,
+      "name": "龍街渡北",
+      "province": "西康",
+      "terrain": "river_port",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "jinsha_ferry",
+      "neighbors": [
+        "0103",
+        "0105",
+        "0203",
+        "0204"
+      ]
+    },
+    {
+      "id": "0204",
+      "col": 2,
+      "row": 4,
+      "name": "皎平渡北",
+      "province": "四川",
+      "terrain": "river_port",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "jinsha_ferry",
+      "neighbors": [
+        "0104",
+        "0105",
+        "0203",
+        "0205",
+        "0304",
+        "0305"
+      ]
+    },
+    {
+      "id": "0304",
+      "col": 3,
+      "row": 4,
+      "name": "鎮雄",
+      "province": "雲南",
+      "terrain": "hill",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": true,
+      "strategic_tag": null,
+      "neighbors": [
+        "0203",
+        "0204",
+        "0303",
+        "0305",
+        "0403",
+        "0404"
+      ]
+    },
+    {
+      "id": "0404",
+      "col": 4,
+      "row": 4,
+      "name": "二郎灘西",
+      "province": "四川",
+      "terrain": "river_port",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "chishui_ferry",
+      "neighbors": [
+        "0304",
+        "0305",
+        "0403",
+        "0405",
+        "0504",
+        "0505"
+      ]
+    },
+    {
+      "id": "0504",
+      "col": 5,
+      "row": 4,
+      "name": "茅台西",
+      "province": "貴州",
+      "terrain": "river_port",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "chishui_ferry",
+      "neighbors": [
+        "0403",
+        "0404",
+        "0503",
+        "0505",
+        "0603",
+        "0604"
+      ]
+    },
+    {
+      "id": "0604",
+      "col": 6,
+      "row": 4,
+      "name": "二郎灘",
+      "province": "貴州",
+      "terrain": "river_port",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "chishui_ferry",
+      "neighbors": [
+        "0504",
+        "0505",
+        "0603",
+        "0605",
+        "0704",
+        "0705"
+      ]
+    },
+    {
+      "id": "0704",
+      "col": 7,
+      "row": 4,
+      "name": "仁懷",
+      "province": "貴州",
+      "terrain": "city",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "guizhou_key",
+      "neighbors": [
+        "0603",
+        "0604",
+        "0703",
+        "0705",
+        "0803",
+        "0804"
+      ]
+    },
+    {
+      "id": "0804",
+      "col": 8,
+      "row": 4,
+      "name": "魯班場",
+      "province": "貴州",
+      "terrain": "pass",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "battle_site",
+      "neighbors": [
+        "0704",
+        "0705",
+        "0803",
+        "0805",
+        "0904",
+        "0905"
+      ]
+    },
+    {
+      "id": "0904",
+      "col": 9,
+      "row": 4,
+      "name": "遵義",
+      "province": "貴州",
+      "terrain": "city",
+      "highway": true,
+      "city_box": true,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "zunyi_start",
+      "neighbors": [
+        "0803",
+        "0804",
+        "0903",
+        "0905",
+        "1003",
+        "1004"
+      ]
+    },
+    {
+      "id": "1004",
+      "col": 10,
+      "row": 4,
+      "name": "老鴉山",
+      "province": "貴州",
+      "terrain": "pass",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "battle_site",
+      "neighbors": [
+        "0904",
+        "0905",
+        "1003",
+        "1005",
+        "1104",
+        "1105"
+      ]
+    },
+    {
+      "id": "1104",
+      "col": 11,
+      "row": 4,
+      "name": "湄潭",
+      "province": "貴州",
+      "terrain": "hill",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "1003",
+        "1004",
+        "1103",
+        "1105",
+        "1203",
+        "1204"
+      ]
+    },
+    {
+      "id": "1204",
+      "col": 12,
+      "row": 4,
+      "name": "德江",
+      "province": "貴州",
+      "terrain": "mountain",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": true,
+      "strategic_tag": null,
+      "neighbors": [
+        "1104",
+        "1105",
+        "1203",
+        "1205"
+      ]
+    },
+    {
+      "id": "0105",
+      "col": 1,
+      "row": 5,
+      "name": "龍街渡",
+      "province": "雲南",
+      "terrain": "river_port",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "jinsha_ferry",
+      "neighbors": [
+        "0104",
+        "0106",
+        "0204",
+        "0205"
+      ]
+    },
+    {
+      "id": "0205",
+      "col": 2,
+      "row": 5,
+      "name": "皎平渡",
+      "province": "雲南",
+      "terrain": "river_port",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "jinsha_ferry",
+      "neighbors": [
+        "0105",
+        "0106",
+        "0204",
+        "0206",
+        "0305",
+        "0306"
+      ]
+    },
+    {
+      "id": "0305",
+      "col": 3,
+      "row": 5,
+      "name": "洪門渡北",
+      "province": "雲南",
+      "terrain": "river_port",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "jinsha_ferry",
+      "neighbors": [
+        "0204",
+        "0205",
+        "0304",
+        "0306",
+        "0404",
+        "0405"
+      ]
+    },
+    {
+      "id": "0405",
+      "col": 4,
+      "row": 5,
+      "name": "畢節",
+      "province": "貴州",
+      "terrain": "city",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0305",
+        "0306",
+        "0404",
+        "0406",
+        "0505",
+        "0506"
+      ]
+    },
+    {
+      "id": "0505",
+      "col": 5,
+      "row": 5,
+      "name": "大方",
+      "province": "貴州",
+      "terrain": "hill",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0404",
+        "0405",
+        "0504",
+        "0506",
+        "0604",
+        "0605"
+      ]
+    },
+    {
+      "id": "0605",
+      "col": 6,
+      "row": 5,
+      "name": "茅台",
+      "province": "貴州",
+      "terrain": "river_port",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "chishui_ferry",
+      "neighbors": [
+        "0505",
+        "0506",
+        "0604",
+        "0606",
+        "0705",
+        "0706"
+      ]
+    },
+    {
+      "id": "0705",
+      "col": 7,
+      "row": 5,
+      "name": "打鼓新場",
+      "province": "貴州",
+      "terrain": "city",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "gouba_site",
+      "neighbors": [
+        "0604",
+        "0605",
+        "0704",
+        "0706",
+        "0804",
+        "0805"
+      ]
+    },
+    {
+      "id": "0805",
+      "col": 8,
+      "row": 5,
+      "name": "苟壩",
+      "province": "貴州",
+      "terrain": "hill",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "gouba_site",
+      "neighbors": [
+        "0705",
+        "0706",
+        "0804",
+        "0806",
+        "0905",
+        "0906"
+      ]
+    },
+    {
+      "id": "0905",
+      "col": 9,
+      "row": 5,
+      "name": "烏江北岸",
+      "province": "貴州",
+      "terrain": "river_port",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "wujiang_ferry",
+      "neighbors": [
+        "0804",
+        "0805",
+        "0904",
+        "0906",
+        "1004",
+        "1005"
+      ]
+    },
+    {
+      "id": "1005",
+      "col": 10,
+      "row": 5,
+      "name": "馬鬃嶺",
+      "province": "貴州",
+      "terrain": "mountain",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": true,
+      "strategic_tag": "9th_corps_feint",
+      "neighbors": [
+        "0905",
+        "0906",
+        "1004",
+        "1006",
+        "1105",
+        "1106"
+      ]
+    },
+    {
+      "id": "1105",
+      "col": 11,
+      "row": 5,
+      "name": "余慶",
+      "province": "貴州",
+      "terrain": "hill",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "1004",
+        "1005",
+        "1104",
+        "1106",
+        "1204",
+        "1205"
+      ]
+    },
+    {
+      "id": "1205",
+      "col": 12,
+      "row": 5,
+      "name": "思南",
+      "province": "貴州",
+      "terrain": "hill",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "1105",
+        "1106",
+        "1204",
+        "1206"
+      ]
+    },
+    {
+      "id": "0106",
+      "col": 1,
+      "row": 6,
+      "name": "元謀",
+      "province": "雲南",
+      "terrain": "hill",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0105",
+        "0107",
+        "0205",
+        "0206"
+      ]
+    },
+    {
+      "id": "0206",
+      "col": 2,
+      "row": 6,
+      "name": "祿勸",
+      "province": "雲南",
+      "terrain": "hill",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0106",
+        "0107",
+        "0205",
+        "0207",
+        "0306",
+        "0307"
+      ]
+    },
+    {
+      "id": "0306",
+      "col": 3,
+      "row": 6,
+      "name": "尋甸",
+      "province": "雲南",
+      "terrain": "hill",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0205",
+        "0206",
+        "0305",
+        "0307",
+        "0405",
+        "0406"
+      ]
+    },
+    {
+      "id": "0406",
+      "col": 4,
+      "row": 6,
+      "name": "宣威",
+      "province": "雲南",
+      "terrain": "city",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0306",
+        "0307",
+        "0405",
+        "0407",
+        "0506",
+        "0507"
+      ]
+    },
+    {
+      "id": "0506",
+      "col": 5,
+      "row": 6,
+      "name": "威寧",
+      "province": "貴州",
+      "terrain": "mountain",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": true,
+      "strategic_tag": null,
+      "neighbors": [
+        "0405",
+        "0406",
+        "0505",
+        "0507",
+        "0605",
+        "0606"
+      ]
+    },
+    {
+      "id": "0606",
+      "col": 6,
+      "row": 6,
+      "name": "織金",
+      "province": "貴州",
+      "terrain": "hill",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0506",
+        "0507",
+        "0605",
+        "0607",
+        "0706",
+        "0707"
+      ]
+    },
+    {
+      "id": "0706",
+      "col": 7,
+      "row": 6,
+      "name": "息烽",
+      "province": "貴州",
+      "terrain": "river_port",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": "wujiang_ferry",
+      "neighbors": [
+        "0605",
+        "0606",
+        "0705",
+        "0707",
+        "0805",
+        "0806"
+      ]
+    },
+    {
+      "id": "0806",
+      "col": 8,
+      "row": 6,
+      "name": "修文",
+      "province": "貴州",
+      "terrain": "hill",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0706",
+        "0707",
+        "0805",
+        "0807",
+        "0906",
+        "0907"
+      ]
+    },
+    {
+      "id": "0906",
+      "col": 9,
+      "row": 6,
+      "name": "貴陽",
+      "province": "貴州",
+      "terrain": "city",
+      "highway": true,
+      "city_box": true,
+      "airbase": true,
+      "permanent_fog": false,
+      "strategic_tag": "guiyang_crisis",
+      "neighbors": [
+        "0805",
+        "0806",
+        "0905",
+        "0907",
+        "1005",
+        "1006"
+      ]
+    },
+    {
+      "id": "1006",
+      "col": 10,
+      "row": 6,
+      "name": "甕安",
+      "province": "貴州",
+      "terrain": "hill",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0906",
+        "0907",
+        "1005",
+        "1007",
+        "1106",
+        "1107"
+      ]
+    },
+    {
+      "id": "1106",
+      "col": 11,
+      "row": 6,
+      "name": "黃平",
+      "province": "貴州",
+      "terrain": "hill",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "1005",
+        "1006",
+        "1105",
+        "1107",
+        "1205",
+        "1206"
+      ]
+    },
+    {
+      "id": "1206",
+      "col": 12,
+      "row": 6,
+      "name": "鎮遠",
+      "province": "貴州",
+      "terrain": "city",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "1106",
+        "1107",
+        "1205",
+        "1207"
+      ]
+    },
+    {
+      "id": "0107",
+      "col": 1,
+      "row": 7,
+      "name": "昆明",
+      "province": "雲南",
+      "terrain": "city",
+      "highway": true,
+      "city_box": true,
+      "airbase": true,
+      "permanent_fog": false,
+      "strategic_tag": "kunming_feint",
+      "neighbors": [
+        "0106",
+        "0206",
+        "0207"
+      ]
+    },
+    {
+      "id": "0207",
+      "col": 2,
+      "row": 7,
+      "name": "嵩明",
+      "province": "雲南",
+      "terrain": "plain",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0107",
+        "0206",
+        "0307"
+      ]
+    },
+    {
+      "id": "0307",
+      "col": 3,
+      "row": 7,
+      "name": "曲靖",
+      "province": "雲南",
+      "terrain": "city",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0206",
+        "0207",
+        "0306",
+        "0406",
+        "0407"
+      ]
+    },
+    {
+      "id": "0407",
+      "col": 4,
+      "row": 7,
+      "name": "沾益",
+      "province": "雲南",
+      "terrain": "hill",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0307",
+        "0406",
+        "0507"
+      ]
+    },
+    {
+      "id": "0507",
+      "col": 5,
+      "row": 7,
+      "name": "盤縣",
+      "province": "貴州",
+      "terrain": "hill",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0406",
+        "0407",
+        "0506",
+        "0606",
+        "0607"
+      ]
+    },
+    {
+      "id": "0607",
+      "col": 6,
+      "row": 7,
+      "name": "安順",
+      "province": "貴州",
+      "terrain": "city",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0507",
+        "0606",
+        "0707"
+      ]
+    },
+    {
+      "id": "0707",
+      "col": 7,
+      "row": 7,
+      "name": "清鎮",
+      "province": "貴州",
+      "terrain": "hill",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0606",
+        "0607",
+        "0706",
+        "0806",
+        "0807"
+      ]
+    },
+    {
+      "id": "0807",
+      "col": 8,
+      "row": 7,
+      "name": "定番",
+      "province": "貴州",
+      "terrain": "hill",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0707",
+        "0806",
+        "0907"
+      ]
+    },
+    {
+      "id": "0907",
+      "col": 9,
+      "row": 7,
+      "name": "龍里",
+      "province": "貴州",
+      "terrain": "hill",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0806",
+        "0807",
+        "0906",
+        "1006",
+        "1007"
+      ]
+    },
+    {
+      "id": "1007",
+      "col": 10,
+      "row": 7,
+      "name": "都勻",
+      "province": "貴州",
+      "terrain": "city",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "0907",
+        "1006",
+        "1107"
+      ]
+    },
+    {
+      "id": "1107",
+      "col": 11,
+      "row": 7,
+      "name": "凱里",
+      "province": "貴州",
+      "terrain": "hill",
+      "highway": true,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": false,
+      "strategic_tag": null,
+      "neighbors": [
+        "1006",
+        "1007",
+        "1106",
+        "1206",
+        "1207"
+      ]
+    },
+    {
+      "id": "1207",
+      "col": 12,
+      "row": 7,
+      "name": "錦屏外圍",
+      "province": "貴州",
+      "terrain": "mountain",
+      "highway": false,
+      "city_box": false,
+      "airbase": false,
+      "permanent_fog": true,
+      "strategic_tag": null,
+      "neighbors": [
+        "1107",
+        "1206"
+      ]
+    }
+  ],
+  "historical_checkpoints": [
+    {
+      "step": "0_start",
+      "hex": "0904",
+      "label": "遵義出發"
+    },
+    {
+      "step": "1_tucheng",
+      "hex": "0602",
+      "label": "土城（青槓坡）"
+    },
+    {
+      "step": "2_first_crossing",
+      "hex": "0503",
+      "label": "一渡赤水（經土城→太平渡西岸）"
+    },
+    {
+      "step": "3_zhaxi",
+      "hex": "0303",
+      "label": "扎西整編"
+    },
+    {
+      "step": "4_second_crossing",
+      "hex": "0603",
+      "label": "二渡赤水（經太平渡→鰼水回黔）"
+    },
+    {
+      "step": "5_loushan",
+      "hex": "0903",
+      "label": "婁山關大捷"
+    },
+    {
+      "step": "6_zunyi_2nd",
+      "hex": "0904",
+      "label": "二占遵義"
+    },
+    {
+      "step": "7_lubanchang",
+      "hex": "0804",
+      "label": "魯班場戰役"
+    },
+    {
+      "step": "8_third_crossing",
+      "hex": "0504",
+      "label": "三渡赤水（經茅台→茅台西）"
+    },
+    {
+      "step": "9_fourth_crossing",
+      "hex": "0503",
+      "label": "四渡赤水（折返太平渡）"
+    },
+    {
+      "step": "10_wujiang_south",
+      "hex": "0906",
+      "label": "南渡烏江逼近貴陽"
+    },
+    {
+      "step": "11_kunming_feint",
+      "hex": "0207",
+      "label": "威逼昆明（嵩明）"
+    },
+    {
+      "step": "12_jinsha_breakout",
+      "hex": "0204",
+      "label": "巧渡金沙江（皎平渡北岸）"
+    }
+  ]
+}
