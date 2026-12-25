@@ -1,18 +1,18 @@
 // -*- coding: utf-8 -*-
 /**
- * 《四渡赤水》互動式十步新手教學教練引擎 (tutorial.js v3.0)
+ * 《四渡赤水》互動式十步新手教學教練引擎 (tutorial.js v3.1)
  * 對應劇本 00（TUT-0）：《赤水初啼：情報木條、移除軌跡 MP 與梯隊野戰十步演練》
  *  - 狀態驅動（State-Driven）即時偵測每一步操作並自動推進，支援電腦版與手機觸控版
- *  - 100% 演練 v3.0 核心規則：
+ *  - 100% 演練 v3.1 核心規則：
  *    1. 收束點（圓柱 = 0段）vs 無方向性行軍木條（1..15根）＋四色 10mm 木塊真實人數規模
  *    2. 【1. 行軍佈勢】：免消耗 MP、跨河鋪設不擲骰、原格圓柱換第 1 根木條並可從兩端自由延伸（保留主動權）
- *    3. 【3. 整編／會合】：收束點圓柱專屬啟動桐梓會合點（+2 VP）
+ *    3. 【3. 整編／會合】：收束點圓柱專屬啟動桐梓會合點（+2 VP，保留主動權）
  *    4. 將領特技與迷霧：曾希聖【二局破密】對敵軌跡掛上「情報」標記（而未接戰敵圓柱保持「?」未辨識）
- *    5. 【2. 休整收攏（時間推移）】：這才是移動力 MP 的作用！跨河軌跡擲純 1d6 為可用 MP、雙端花 MP 拔木條（無公路上山 2 MP）、拔光後自選任意剛拔除格放置收束點圓柱！
- *    6. 單人虛擬對手 AI《行動表》回合
- *    7. 【4. 情報鎖定】強轉敵軌跡為圓柱 ＆ 見證【主動權失敗計數 +1】
+ *    5. 【2. 休整收攏（時間推移）】：這才是移動力 MP 的作用！跨河軌跡擲純 1d6 為可用 MP、雙端花 MP 拔木條（無公路上山 2 MP）、拔光後自選任意剛拔除格放置收束點圓柱，並【移交主動權（IC）】！
+ *    6. 純正《大西洋追逐戰》非輪流制主動權：觀看國方 AI 連續行動（第 1 動鋪軌保留主動權 ➔ 第 2 動搜索包抄），並由玩家親手擲 2d6【奪取主動權（SI）】！
+ *    7. 【4. 情報鎖定】強轉敵軌跡為圓柱 ＆ 親手結算對手奪權反應、見證【主動權失敗計數 +1】
  *    8. 合圍踏入 1707 婁山關（觸發敵圓柱警戒情報與同格友軍協同）
- *    9. 【6. 圍殲交戰】＆ 方案 A【1–3 塊分堆梯隊制】三區山地野戰板（開火射擊、近戰穿插、慢速先動／快速後動機動、繼續交戰或 2d6≥9 脫離）
+ *    9. 【6. 圍殲交戰】＆ 方案 A【1–3 塊分堆梯隊制】三區山地野戰板 ＋ 野戰後親手擲 1d6【爭奪主動權（VforI）】！
  *   10. 乘勝進占 1708 遵義 ＆ 查閱五階《戰後簡報表》畢業！
  */
 (function () {
@@ -78,6 +78,7 @@
     const tfR3 = ENG.getTF("TF-R3"); // 陳賡 @ 1706 桐梓 (3紅塊=3,000人, 移除 6MP, 附會合點)
     const tfR4 = ENG.getTF("TF-R4"); // 羅炳輝 @ 1405—1506—1606 跨赤水河3根木條 (4紅塊=4,000人, 固定6MP/跨河1d6)
     const tfW3 = ENG.getTF("TF-W3"); // 王家烈 @ 1708—1707 婁山關 2根白木條 (5白塊=12,500人, 移除 3MP)
+    const tfB2 = ENG.getTF("TF-B2"); // 未辨識國軍北援隊 @ 1709 息烽
 
     const battleHappened = Boolean(
       st.stats.kmtCubesLost > 0 || (tfW3 && (tfW3.eliminated || tfW3.contactHex === "1707"))
@@ -95,8 +96,10 @@
       !st.activeTimeLapse && (!tfR4 || ENG.isStation(tfR4) || tfR4.hexes.length < 3 || st.handoverCount >= 1)
     );
     const aiTurnSeen = st.logs.some((l) => l.tag === "AI 行動表" || l.tag === "AI 教學示範");
-    const step7Done = Boolean(!tfW3 || tfW3.eliminated || ENG.isStation(tfW3));
-    const step6Done = Boolean(step5Done && aiTurnSeen && (st.initiative === "red" || step7Done));
+    const aiSearched = st.logs.some((l) => l.tag === "搜索包抄" && l.side === "kmt");
+    const w3Collapsed = Boolean(!tfW3 || tfW3.eliminated || ENG.isStation(tfW3));
+    const step6Done = Boolean(step5Done && aiTurnSeen && ((st.initiative === "red" && !st.pendingInitiative) || w3Collapsed));
+    const step7Done = Boolean(w3Collapsed && (!st.pendingInitiative || battleHappened));
     const r1CanReach1707 = Boolean(
       tfR1 && !tfR1.eliminated && (tfR1.hexes.includes("1707") || tfR1.hexes.some((h) => window.GAME_DATA.hexes["1707"].nb.includes(h)))
     );
@@ -104,22 +107,9 @@
       ? Boolean(tfR1 && tfR1.hexes.includes("1707"))
       : st.tfs.some((t) => !t.offmap && !t.eliminated && t.side === "red" && t.hexes.includes("1707"));
     const step8Done = Boolean((!st.marchDraft && redIn1707) || st.battle || battleHappened);
-    const step9Done = Boolean(!st.battle && !st.activeTimeLapse && battleHappened);
+    const step9Done = Boolean(!st.battle && !st.activeTimeLapse && !st.pendingInitiative && battleHappened);
     const redIn1708 = st.tfs.some((t) => !t.offmap && !t.eliminated && t.side === "red" && t.hexes.includes("1708"));
     const step10Done = Boolean(st.ended || (!st.marchDraft && redIn1708 && battleHappened));
-
-    // Global safety helper if pendingInitiative modal is open (e.g. if user switched to hotseat)
-    if (st.pendingInitiative) {
-      return {
-        step: step9Done ? 10 : step7Done ? 9 : 7,
-        focusHex: "1707",
-        hexes: [],
-        selectors: ["#iBtnRollSI", "#iBtnRollVie"],
-        title: "先完成主動權擲骰檢定",
-        concept: "每次行動結尾的主動權檢定若失敗，【主動權失敗計數】會 +1；一旦易手則歸 0。",
-        actionHtml: "請點擊彈窗中的紅色擲骰按鈕完成主動權檢定！",
-      };
-    }
 
     const needAiResume = (stepNum) =>
       stepNum !== 6 &&
@@ -377,25 +367,75 @@
     }
 
     // -----------------------------------------------------------------
-    // STEP 6: 單人虛擬對手 AI《行動表》回合
+    // STEP 6: 純正非輪流制主動權 — 觀看國方 AI 連續行動 ＆ 玩家親手【奪取主動權（SI）】！
     // -----------------------------------------------------------------
     if (!step6Done) {
+      if (st.pendingInitiative) {
+        const hasEvBtn = Boolean(document.getElementById("iBtnRollSIEv"));
+        return {
+          step: 6,
+          focusHex: "1606",
+          hexes: ["1606"],
+          selectors: hasEvBtn ? ["#iBtnRollSIEv", "#iBtnRollSI"] : ["#iBtnRollSI"],
+          title: "親手【奪取主動權（SI）】：擲 2d6 ≥ 9 搶回主動權（或放棄奪權拿迴避）！",
+          concept:
+            "國方第 2 動對仁懷發動【搜索包抄】後，觸發非主動方（我方）的<b>【奪取主動權（SI）】</b>機會！在《大西洋追逐戰》系統中，您可二選一：① <b>擲 2d6 + 失敗計數 + 可選迴避 ≥ 9</b> 搶過主動權（失敗則計數 +1）；或 ② <b>放棄奪權</b>（計數不加）直接讓一支我方縱隊拿取<b>迴避機動</b>！",
+          actionHtml: hasEvBtn
+            ? "剛才尾隨緊咬讓我方獲得了迴避標記！請點擊金色 <b>【🎲 消耗紅一軍團迴避 (+1) 奪權】</b>（或紅色擲 2d6 按鈕）搶回主動權！"
+            : "請點擊彈窗中的紅色按鈕 <b>【🎲 擲 2d6 + 0 奪取主動權】</b> 搶回主動權！",
+        };
+      }
+      if (aiSearched && st.initiative === "kmt") {
+        return {
+          step: 6,
+          focusHex: "1606",
+          hexes: ["1606"],
+          selectors: ["#btnAiStep"],
+          title: "您選擇了放棄奪權拿迴避：讓國方完成收攏交還主動權",
+          concept: "放棄奪權拿取迴避標記時，原主動方（國方）會繼續保有主動權執行下一動！",
+          actionHtml: "請點擊下方 <b>【▶ AI 下一步】</b> 看國方執行【休整收攏】並將主動權移交我方！",
+        };
+      }
+      if (tfB2 && !ENG.isStation(tfB2)) {
+        return {
+          step: 6,
+          focusHex: "1606",
+          hexes: ["1709", "1606"],
+          selectors: ["#btnAiStep"],
+          title: "虛擬對手連續行動（第 2 動）：行軍佈勢保權，國方繼續查《行動表》！",
+          concept:
+            "看！國方第 1 動執行<b>【行軍佈勢】</b>鋪出 5 根藍木條追至仁懷（1606）後，<b>因為本作不是「一人走一步」的輪流制，行軍佈勢不會移交主動權，國方仍持有主動權並將立即再擲骰查《行動表》執行第 2 動！</b>",
+          actionHtml: "請<b>再點一次</b>下方金色按鈕 <b>【▶ AI 下一步】</b>，看國方緊接著發動【搜索包抄】！",
+        };
+      }
       return {
         step: 6,
         focusHex: "1708",
         hexes: ["1709", "1708"],
         selectors: ["#btnAiStep"],
-        title: "單人虛擬對手 AI：查閱劇本《行動表》擲 1d6 決策",
+        title: "非輪流制主動權：觀看國方 AI 查《行動表》連續行動（第 1 動）",
         concept:
-          "觀察頂部狀態列：<b>主動權已移交【國方】</b>！在全 12 個單人劇本中，虛擬對手依戰局進度欄位擲 1d6 查<b>劇本專屬《行動表》</b>自動鋪設軌跡、焚船或空襲（且未接戰部隊全程保持「?」迷霧）。",
-        actionHtml: "請點擊下方金色按鈕 <b>【▶ AI 下一步】</b> 觀看國方 AI 執行回合並交還主動權！",
+          "觀察頂部狀態列：剛才休整收攏將<b>主動權移交（IC）給了【國方】</b>！請記住：<b>誰持有主動權，誰就能連續執行一個又一個行動</b>（AI 鋪設軌跡後同樣保留主動權繼續擲骰），直到休整移交或被對手奪走主動權！",
+        actionHtml: "請點擊下方金色按鈕 <b>【▶ AI 下一步】</b> 觀看國方 AI 執行第 1 動！",
       };
     }
 
     // -----------------------------------------------------------------
-    // STEP 7: 【4. 情報鎖定】強轉敵木條為圓柱 ＆ 見證【主動權失敗計數 +1】
+    // STEP 7: 【4. 情報鎖定】強轉敵木條為圓柱 ＆ 親手結算對手奪權、見證【失敗計數 +1】
     // -----------------------------------------------------------------
     if (!step7Done) {
+      if (st.pendingInitiative) {
+        return {
+          step: 7,
+          focusHex: "1707",
+          hexes: ["1707"],
+          selectors: ["#iBtnAiRollSI"],
+          title: "結算對手【奪取主動權（SI）】反應，見證【失敗計數 +1】！",
+          concept:
+            "王家烈已被釘死為 <b>1707 婁山關圓柱</b>！【4. 情報鎖定】結尾同樣觸發<b>奪取主動權（SI）</b>，現在輪到非主動方（國方 AI）擲 <b>2d6 + 失敗計數 ≥ 9</b> 嘗試奪權；當國方擲骰 <b>&lt; 9 失敗</b>時，我方繼續保有主動權，且頂部<b>【失敗計數】會自動升為 +1</b>！",
+          actionHtml: "請點擊彈窗中的紅色按鈕 <b>【🎲 擲骰結算國方奪權反應】</b>，並留意頂部【失敗計數】變為 <b>+1</b>！",
+        };
+      }
       if (needAiResume(7)) {
         return {
           step: 7,
@@ -407,16 +447,27 @@
           actionHtml: "點擊下方 <b>【▶ AI 下一步】</b>。",
         };
       }
+      if (uiSt.actionMode === "signals") {
+        return {
+          step: 7,
+          focusHex: "1707",
+          hexes: ["1707"],
+          selectors: [],
+          title: "點選地圖紅框【1707 婁山關】鎖定王家烈黔軍！",
+          concept:
+            "看地圖：因為剛才國方北援隊踏入我方仁懷圓柱格也掛上了情報，場上共有 1606 與 1707 兩處敵方情報木條！我們的目標是攻克雄關奪取遵義，請鎖定 <b>1707 婁山關</b>！",
+          actionHtml: "請直接點擊地圖上紅框高亮的 <b>【1707 婁山關】</b> 將王家烈強制收束為圓柱！",
+        };
+      }
       return {
         step: 7,
         focusHex: "1707",
         hexes: ["1707", "1708"],
         selectors: ['[data-act-id="signals"]'],
-        title: "發動【4. 情報鎖定】釘死敵軍圓柱，並觀察【失敗計數 +1】",
+        title: "發動【4. 情報鎖定】將王家烈軌跡釘死為 1707 婁山關圓柱！",
         concept:
-          "想對敵軍發動決戰【6. 圍殲交戰】進入野戰板，<b>目標必須是收束點（圓柱）</b>！剛才曾希聖已在 <b>1707 婁山關</b> 的白木條掛上「情報」，現在按<b>【4. 情報鎖定】</b>即可把王家烈整條軌跡強制收束為 1707 圓柱！結尾國方擲 <b>奪取主動權（2d6+計數≥9）</b> 失敗後，頂部<b>【失敗計數】會自動 +1</b>！",
-        actionHtml:
-          "請點擊下方行動列的 <b>【4. 情報鎖定（強轉敵圓柱）】</b>，並留意頂部【失敗計數】升為 <b>+1</b>！",
+          "想對敵軍發動決戰【6. 圍殲交戰】進入野戰板，<b>目標必須是收束點（圓柱）</b>！剛才我方已成功奪回主動權，且曾希聖已在 <b>1707 婁山關</b> 白木條掛上「情報」，現在按<b>【4. 情報鎖定】</b>即可把王家烈整條軌跡強制收束為 1707 圓柱！",
+        actionHtml: "請點擊下方行動列的 <b>【4. 情報鎖定（強轉敵圓柱）】</b>，再點選 <b>1707 婁山關</b>！",
       };
     }
 
@@ -485,9 +536,21 @@
     }
 
     // -----------------------------------------------------------------
-    // STEP 9: 【6. 圍殲交戰】＆ 方案 A【1–3 塊分堆梯隊制】三區山地野戰板！
+    // STEP 9: 【6. 圍殲交戰】＆ 方案 A【1–3 塊分堆梯隊制】三區山地野戰板 ＋ 親手【爭奪主動權（VforI）】！
     // -----------------------------------------------------------------
     if (!step9Done) {
+      if (st.pendingInitiative) {
+        return {
+          step: 9,
+          focusHex: "1707",
+          hexes: ["1707"],
+          selectors: ["#iBtnRollVie", "#iBtnAiRollSI", "#iBtnRollSI"],
+          title: "山地野戰結束：親手擲 1d6【爭奪主動權（VforI）】！",
+          concept:
+            "婁山關野戰結束後，存活參戰縱隊皆收束為圓柱，並觸發<b>【爭奪主動權（VforI）】</b>：主動方（我方）擲純 <b>1d6</b>（<b>平手由我方保住主動權！</b>），非主動方（國方 AI）則擲 <b>1d6 + 剛才第 7 步累積的失敗計數(+1)</b>！",
+          actionHtml: "請點擊彈窗中的紅色按鈕 <b>【🎲 擲我方 1d6 結算爭奪主動權】</b>！",
+        };
+      }
       if (st.activeTimeLapse) {
         return {
           step: 9,
@@ -583,6 +646,19 @@
       };
     }
 
+    // Safety fallback if an Initiative modal opens during Step 2..5, 8, or 10
+    if (st.pendingInitiative) {
+      return {
+        step: step9Done ? 10 : step7Done ? 8 : 5,
+        focusHex: "1707",
+        hexes: [],
+        selectors: ["#iBtnRollSI", "#iBtnAiRollSI", "#iBtnRollVie"],
+        title: "先完成主動權擲骰檢定",
+        concept: "每次行動結尾的主動權檢定若失敗，【主動權失敗計數】會 +1；一旦易手則歸 0。",
+        actionHtml: "請點擊彈窗中的紅色擲骰按鈕完成主動權檢定！",
+      };
+    }
+
     // -----------------------------------------------------------------
     // STEP 10: 乘勝進占遵義 1708 ＆ 查閱五階《戰後簡報表》畢業！
     // -----------------------------------------------------------------
@@ -654,9 +730,9 @@
       focusHex: "1708",
       hexes: ["1708"],
       selectors: ["#btnShowEndDebrief", "#vpPill"],
-      title: "🎉 恭喜畢業！您已完全掌握《四渡赤水》v3.0 核心精髓！",
+      title: "🎉 恭喜畢業！您已完全掌握《四渡赤水》v3.1 核心精髓！",
       concept:
-        "您已親手演練：<b>收束點圓柱（0段）與無方向 15 根情報木條</b>、<b>免花 MP 雙端鋪軌</b>、<b>四色 10mm 真實兵力木塊與時間推移拔木條（跨河擲純 1d6 MP、拔光自選落腳格）</b>、<b>情報鎖定與失敗計數</b>、以及<b>方案 A「1–3 塊分堆梯隊制」三區山地野戰板</b>！",
+        "您已親手演練：<b>非輪流制連續行動與三大主動權機制（IC 移交／SI 奪權與拿迴避／VforI 爭權與失敗計數）</b>、<b>收束點圓柱（0段）與無方向 15 根情報木條</b>、<b>免花 MP 雙端鋪軌</b>、<b>四色 10mm 真實兵力木塊與時間推移拔木條（跨河擲純 1d6 MP、拔光自選落腳格）</b>、以及<b>方案 A「1–3 塊分堆梯隊制」三區山地野戰板</b>！",
       actionHtml:
         "現在可點選 <b>【查閱《戰後簡報表》】</b> 檢視五階歷史敘事評級，或直接出征正式劇本 <b>#01《孤軍唱空城》</b>！",
       ctaLabel: "📜 查閱《戰後簡報表》",

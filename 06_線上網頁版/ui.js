@@ -1,7 +1,9 @@
 // -*- coding: utf-8 -*-
 /**
- * 《四渡赤水》桌面與手機雙端響應式戰棋互動介面 (ui.js v3.0)
- *  - 100% 對齊 v3.0 核心規則：
+ * 《四渡赤水》桌面與手機雙端響應式戰棋互動介面 (ui.js v3.1)
+ *  - 100% 對齊 v3.1 核心規則：
+ *    0. 純正《大西洋追逐戰》主動權系統：非輪流制連續行動（單人 AI 行軍佈勢保留主動權並連續查《行動表》），
+ *       全互動式雙向【奪取主動權（SI：2d6+計數≥9 或放棄奪權拿迴避）】與【爭奪主動權（VforI：雙方 1d6 比大小，平手原方保權）】彈窗！
  *    1. 明確區分「收束點圓柱（isStation = 0段）」與「1..15 根無方向性情報木條軌跡（可從兩端自由延伸、免花 MP、跨河鋪設不擲骰）」
  *    2. 互動式【時間推移（移除軌跡）】：可從軌跡任意一端（或兩端交替）花費 MP 拔除木條（跨河軌跡自動擲 1d6 MP），
  *       當木條全數拔光時，支援點選剛拔除木條的任意一格放置收束點（圓柱）！
@@ -401,7 +403,7 @@
     openModal(
       `
       <div class="modal-hdr">
-        <h2>☰ 戰役指揮選單 (v3.0)</h2>
+        <h2>☰ 戰役指揮選單 (v3.1)</h2>
         <button class="btn-outline" id="mClose">關閉</button>
       </div>
       <div class="modal-body" style="display:flex;flex-direction:column;gap:10px;">
@@ -409,7 +411,7 @@
         <button class="btn-brass" id="mmScenarios" style="padding:12px;font-size:15px;">🗺 選擇劇本（全 12 個單人劇本）</button>
         <button class="btn-crimson" id="mmDebrief" style="padding:12px;font-size:15px;">📜 查看即時 VP 計分與《戰後簡報表》</button>
         <button class="btn-outline" id="mmBriefing" style="color:#221a13;background:#fff;padding:11px;font-size:14.5px;">📋 劇本簡報、特殊規則與 AI 行動表</button>
-        <button class="btn-outline" id="mmRules" style="color:#221a13;background:#fff;padding:11px;font-size:14.5px;">📖 核心規則速查（雙端木條・時間推移・梯隊野戰）</button>
+        <button class="btn-outline" id="mmRules" style="color:#221a13;background:#fff;padding:11px;font-size:14.5px;">📖 核心規則速查（主動權・雙端木條・時間推移・梯隊野戰）</button>
         <button class="btn-outline" id="mmMode" style="color:#221a13;background:#fff;padding:11px;font-size:14.5px;">🔄 切換模式（目前：${
           st.mode === "solitaire" ? "單人對抗虛擬對手 AI" : "雙人同機操控"
         }）</button>
@@ -1258,12 +1260,17 @@
       return;
     }
 
-    // 2. SOLITAIRE AI TURN
+    // 2. SOLITAIRE AI TURN (Continuous actions while AI retains Initiative!)
     if (st.mode === "solitaire" && st.initiative === st.enemySide && !st.pendingInitiative && !st.battle) {
       dock.classList.add("dock-wrap-mode");
       const oppLbl = st.enemySide === "red" ? "紅方 AI" : "國方 AI";
+      const keepCnt = st.aiConsecutiveKeeps || 0;
+      const keepNote =
+        keepCnt > 0
+          ? `已連執行 ${keepCnt} 動保權行動，仍持有主動權並將繼續查《行動表》`
+          : `持有主動權（非輪流制：保權行動後將連續查《行動表》直至易手）`;
       dock.innerHTML = `
-        <span style="color:#ebd096;font-weight:700;font-size:13px;">⚙ 【${oppLbl}】回合：</span>
+        <span style="color:#ebd096;font-weight:700;font-size:13px;">⚙ 【${oppLbl}】${keepNote}：</span>
         <button class="btn-brass" id="btnAiStep">▶ AI 下一步</button>
         <button class="btn-crimson" id="btnAiAuto">${UI.aiTimer ? "⏸ 暫停" : "⏩ 自動執行"}</button>
       `;
@@ -1879,48 +1886,167 @@
 
     if (st.pendingInitiative) {
       const p = st.pendingInitiative;
+      const actSide = st.initiative;
+      const actLbl = actSide === "red" ? "紅方" : "國方";
       const cSide = p.challenger;
-      const hasEv = st.tfs.some((t) => !t.offmap && !t.eliminated && t.side === cSide && t.evasive > 0);
-      const canLin = cSide === "red" && p.type === "SI" && ENG.canUseSkill("red", "林彪");
-      const eligibleForEv = st.tfs.filter((t) => !t.offmap && !t.eliminated && !t.completed && t.side === cSide && t.evasive === 0);
+      const cLbl = cSide === "red" ? "紅方" : "國方";
+      const humanIsChallenger = st.mode === "hotseat" || cSide === st.playerSide;
+      const evTF = st.tfs.find((t) => !t.offmap && !t.eliminated && t.side === cSide && t.evasive > 0) || null;
+      const evBonus = evTF ? (evTF.hexes.some((hid) => HEXES[hid] && HEXES[hid].fog) ? 2 : 1) : 0;
+      const isInterception = Boolean(p.isCompletionAttempt || p.isSichuanEastAttempt);
+
+      let hdrTitle = "";
+      let descHtml = "";
+      let btnsHtml = "";
+
+      if (p.type === "SI" && humanIsChallenger) {
+        const canLin = cSide === "red" && ENG.canUseSkill("red", "林彪");
+        const canZhu = cSide === "red" && ENG.canUseSkill("red", "朱德");
+        const eligibleForEv = st.tfs.filter((t) => !t.offmap && !t.eliminated && !t.completed && t.side === cSide && t.evasive === 0);
+
+        hdrTitle = isInterception
+          ? `⚡ 攔截敵軍突圍／東調：奪取主動權 (2d6 + 計數 ≥ 9)`
+          : `⚡ 奪取主動權機會 (SI：2d6 + 失敗計數 ≥ 9)`;
+        descHtml = `
+          <p style="font-size:13.8px;line-height:1.55;margin-bottom:8px;">
+            觸發事件：<b>${p.reason}</b>｜當前主動方：<b>${actLbl}</b>｜<b>主動權失敗計數：+${st.tally}</b>
+          </p>
+          <div style="background:#efe6d2;padding:9px 11px;border-radius:7px;font-size:12.6px;line-height:1.52;margin-bottom:12px;color:#33261a;">
+            非主動方（<b>${cLbl}</b>）請二選一：<br/>
+            ▪ <b>嘗試奪取主動權</b>：擲 <b>2d6 + 失敗計數(+${st.tally}) ≥ 9</b> 即搶過主動權並將計數歸 <b>0</b>${
+          isInterception ? "（同時<b>成功攔截取消</b>敵方突圍／東調！）" : ""
+        }；若 <b>&lt; 9</b> 失敗，${actLbl}繼續保有主動權，且<b>失敗計數升為 +${st.tally + 1}</b>。<br/>
+            ▪ <b>放棄奪權、拿取迴避</b>：不擲骰（失敗計數不增加），直接令 1 支未持迴避的我方縱隊獲得<b>「迴避機動」</b>標記${
+          isInterception ? "（注意：放棄奪權將放任敵方突圍／東調成功！）" : ""
+        }。
+          </div>
+        `;
+        btnsHtml = `
+          <button class="btn-crimson" id="iBtnRollSI" style="padding:11px 16px;font-size:14px;flex:1;min-width:200px;">🎲 擲 2d6 + ${st.tally} 奪取主動權</button>
+          ${
+            evTF
+              ? `<button class="btn-brass" id="iBtnRollSIEv" style="padding:11px 16px;font-size:14px;flex:1;min-width:200px;">🎲 消耗【${evTF.name}】迴避 (+${evBonus}) 奪權</button>`
+              : ""
+          }
+          ${
+            canLin
+              ? `<button class="btn-brass" id="iBtnLinSI" style="padding:11px 16px;font-size:14px;flex:1;min-width:205px;">★ 林彪【神速先鋒】：奪權必勝＋拿迴避！</button>`
+              : ""
+          }
+          ${
+            canZhu
+              ? `<button class="btn-brass" id="iBtnZhuSI" style="padding:11px 16px;font-size:14px;flex:1;min-width:205px;">★ 朱德【總座督戰】：改 1 骰為 6 奪權！</button>`
+              : ""
+          }
+          ${eligibleForEv
+            .map(
+              (t) =>
+                `<button class="btn-outline" style="color:#221a13;background:#fff;padding:10px 12px;flex:1;min-width:180px;" data-ev-tf="${t.id}">🛡 放棄奪權：【${t.name}】拿迴避</button>`
+            )
+            .join("")}
+        `;
+      } else if (p.type === "SI" && !humanIsChallenger) {
+        hdrTitle = isInterception
+          ? `⚡ 戰略突圍攔截檢定：對手奪取主動權 (2d6 + 計數 ≥ 9)`
+          : `⚡ 對手奪取主動權檢定 (SI：2d6 + 失敗計數 ≥ 9)`;
+        descHtml = `
+          <p style="font-size:13.8px;line-height:1.55;margin-bottom:8px;">
+            我方（<b>${actLbl}</b>）剛執行：<b>${p.reason}</b>｜當前<b>主動權失敗計數：+${st.tally}</b>
+          </p>
+          <div style="background:#efe6d2;padding:9px 11px;border-radius:7px;font-size:12.6px;line-height:1.52;margin-bottom:12px;color:#33261a;">
+            ${
+              isInterception
+                ? `我方宣告突圍！非主動方（<b>${cLbl} AI</b>）現在擲 <b>2d6 + 計數(+${st.tally})${
+                    evTF ? ` + 迴避(+${evBonus})` : ""
+                  } ≥ 9</b> 嘗試攔截奪權：若 AI <b>&lt; 9</b> 失敗，<b>我方突圍成功並繼續保有主動權（失敗計數 +1）</b>！`
+                : `依單人虛擬對手規則，非主動方（<b>${cLbl} AI</b>）現在結算奪權反應：擲決策骰 <b>1–4</b> 時擲 <b>2d6 + 計數(+${st.tally})${
+                    evTF ? ` + 迴避(+${evBonus})` : ""
+                  } ≥ 9</b> 嘗試奪權（失敗則<b>我方繼續保權且失敗計數升為 +${st.tally + 1}</b>）；擲 <b>5–6</b> 則放棄奪權改拿迴避標記（我方保權、計數不加）。`
+            }
+          </div>
+        `;
+        btnsHtml = `
+          <button class="btn-crimson" id="iBtnAiRollSI" style="padding:12px 18px;font-size:14.5px;flex:1;min-width:230px;">🎲 擲骰結算${cLbl}奪權反應</button>
+        `;
+      } else if (p.type === "VforI" && humanIsChallenger) {
+        const canZhu = cSide === "red" && ENG.canUseSkill("red", "朱德");
+        hdrTitle = `⚔ 爭奪主動權 (VforI：雙方各擲 1d6 比大小)`;
+        descHtml = `
+          <p style="font-size:13.8px;line-height:1.55;margin-bottom:8px;">
+            觸發事件：<b>${p.reason}</b>｜主動方：<b>${actLbl}</b> vs 非主動方：<b>${cLbl}（計數 +${st.tally}）</b>
+          </p>
+          <div style="background:#efe6d2;padding:9px 11px;border-radius:7px;font-size:12.6px;line-height:1.52;margin-bottom:12px;color:#33261a;">
+            ▪ 主動方（<b>${actLbl}</b>）擲純 <b>1d6</b>（<b>平手由原主動方保住主動權！</b>）<br/>
+            ▪ 非主動方（<b>${cLbl}</b>）擲 <b>1d6 + 失敗計數(+${st.tally}) + 可選迴避</b>：若總和 <b>&gt;</b> 主動方即搶過主動權（計數歸 0）；若 <b>≤</b> 主動方則原方繼續行動且<b>失敗計數升為 +${
+          st.tally + 1
+        }</b>！
+          </div>
+        `;
+        btnsHtml = `
+          <button class="btn-crimson" id="iBtnRollVie" style="padding:11px 16px;font-size:14px;flex:1;min-width:215px;">🎲 擲 1d6 + ${st.tally} 與對手爭奪主動權</button>
+          ${
+            evTF
+              ? `<button class="btn-brass" id="iBtnRollVieEv" style="padding:11px 16px;font-size:14px;flex:1;min-width:205px;">🎲 消耗【${evTF.name}】迴避 (+${evBonus}) 爭權</button>`
+              : ""
+          }
+          ${
+            canZhu
+              ? `<button class="btn-brass" id="iBtnZhuVie" style="padding:11px 16px;font-size:14px;flex:1;min-width:210px;">★ 朱德特技：我方骰直取 6 (+${st.tally}) 爭權！</button>`
+              : ""
+          }
+        `;
+      } else {
+        // p.type === "VforI" && !humanIsChallenger (Human is Active Side defending Initiative vs Solitaire AI!)
+        const canZhuKeep = actSide === "red" && ENG.canUseSkill("red", "朱德");
+        hdrTitle = `⚔ 爭奪主動權 (VforI：雙方各擲 1d6 比大小)`;
+        descHtml = `
+          <p style="font-size:13.8px;line-height:1.55;margin-bottom:8px;">
+            觸發事件：<b>${p.reason}</b>｜我方（主動方 <b>${actLbl}</b>）保衛主動權 vs <b>${cLbl} AI（計數 +${st.tally}${
+          evTF ? `、必用迴避 +${evBonus}` : ""
+        }）</b>
+          </p>
+          <div style="background:#efe6d2;padding:9px 11px;border-radius:7px;font-size:12.6px;line-height:1.52;margin-bottom:12px;color:#33261a;">
+            ▪ 我方（主動方 <b>${actLbl}</b>）擲純 <b>1d6</b>（<b>平手由我方保住主動權！</b>）<br/>
+            ▪ 對手（非主動方 <b>${cLbl} AI</b>）擲 <b>1d6 + 失敗計數(+${st.tally})${
+          evTF ? ` + 迴避(+${evBonus})` : ""
+        }</b>：若我方骰數 <b>≥</b> 對手總和，<b>我方繼續保有主動權（失敗計數升為 +${st.tally + 1}）</b>；若對手總和 <b>&gt;</b> 我方，主動權易手且計數歸 0。
+          </div>
+        `;
+        btnsHtml = `
+          <button class="btn-crimson" id="iBtnRollVie" style="padding:11px 18px;font-size:14.5px;flex:1;min-width:230px;">🎲 擲我方 1d6 結算爭奪主動權（平手保權）</button>
+          ${
+            canZhuKeep
+              ? `<button class="btn-brass" id="iBtnZhuVie" style="padding:11px 16px;font-size:14px;flex:1;min-width:210px;">★ 朱德特技：我方骰直取 6 保衛主動權！</button>`
+              : ""
+          }
+        `;
+      }
 
       openModal(
         `
         <div class="modal-hdr">
-          <h2>⚡ ${p.type === "SI" ? "奪取主動權 (2d6+失敗計數≥9)" : "爭奪主動權 (雙方1d6比大小)"}</h2>
+          <h2>${hdrTitle}</h2>
         </div>
         <div class="modal-body">
-          <p style="font-size:14px;margin-bottom:12px;">
-            觸發：<b>${p.reason}</b>｜當前<b>主動權失敗計數：+${st.tally}</b>（失敗則計數 +1；成功易手歸 0）
-          </p>
+          ${descHtml}
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
-            ${
-              p.type === "SI"
-                ? `<button class="btn-crimson" id="iBtnRollSI" style="padding:11px 16px;font-size:14px;flex:1;min-width:190px;">🎲 擲 2d6 + ${st.tally} 奪取主動權</button>
-                   ${hasEv ? `<button class="btn-brass" id="iBtnRollSIEv" style="padding:11px 16px;font-size:14px;flex:1;min-width:190px;">🎲 消耗迴避 (+1/+2) 奪權</button>` : ""}
-                   ${canLin ? `<button class="btn-brass" id="iBtnLinSI" style="padding:11px 16px;font-size:14px;flex:1;min-width:190px;">★ 林彪特技：奪權必勝！</button>` : ""}
-                   ${eligibleForEv
-                     .map(
-                       (t) =>
-                         `<button class="btn-outline" style="color:#221a13;background:#fff;padding:10px 12px;flex:1;min-width:170px;" data-ev-tf="${t.id}">放棄奪權：【${t.name}】拿迴避</button>`
-                     )
-                     .join("")}`
-                : `<button class="btn-crimson" id="iBtnRollVie" style="padding:11px 16px;font-size:14px;flex:1;min-width:210px;">🎲 雙方各擲 1d6 爭奪主動權 (+${st.tally})</button>
-                   ${hasEv ? `<button class="btn-brass" id="iBtnRollVieEv" style="padding:11px 16px;font-size:14px;flex:1;min-width:200px;">🎲 消耗迴避標記爭奪主動權</button>` : ""}`
-            }
+            ${btnsHtml}
           </div>
         </div>
       `,
         "initiative"
       );
 
-      if ($("iBtnRollSI")) $("iBtnRollSI").onclick = () => { closeModal(); ENG.resolveSeizeInitiative(false, false); };
-      if ($("iBtnRollSIEv")) $("iBtnRollSIEv").onclick = () => { closeModal(); ENG.resolveSeizeInitiative(true, false); };
-      if ($("iBtnLinSI")) $("iBtnLinSI").onclick = () => { closeModal(); ENG.resolveSeizeInitiative(false, true); };
-      if ($("iBtnRollVie")) $("iBtnRollVie").onclick = () => { closeModal(); ENG.resolveVieForInitiative(false); };
-      if ($("iBtnRollVieEv")) $("iBtnRollVieEv").onclick = () => { closeModal(); ENG.resolveVieForInitiative(true); };
+      if ($("iBtnRollSI")) $("iBtnRollSI").onclick = () => ENG.resolveSeizeInitiative(false, false, false);
+      if ($("iBtnRollSIEv")) $("iBtnRollSIEv").onclick = () => ENG.resolveSeizeInitiative(true, false, false);
+      if ($("iBtnLinSI")) $("iBtnLinSI").onclick = () => ENG.resolveSeizeInitiative(false, true, false);
+      if ($("iBtnZhuSI")) $("iBtnZhuSI").onclick = () => ENG.resolveSeizeInitiative(false, false, true);
+      if ($("iBtnAiRollSI")) $("iBtnAiRollSI").onclick = () => ENG.resolveAISeizeInitiativeReaction();
+      if ($("iBtnRollVie")) $("iBtnRollVie").onclick = () => ENG.resolveVieForInitiative(false, false);
+      if ($("iBtnRollVieEv")) $("iBtnRollVieEv").onclick = () => ENG.resolveVieForInitiative(true, false);
+      if ($("iBtnZhuVie")) $("iBtnZhuVie").onclick = () => ENG.resolveVieForInitiative(Boolean(humanIsChallenger && evTF), true);
       $("modalCard").querySelectorAll("[data-ev-tf]").forEach((b) => {
-        b.onclick = () => { closeModal(); ENG.takeEvasiveInsteadOfSI(b.getAttribute("data-ev-tf")); };
+        b.onclick = () => ENG.takeEvasiveInsteadOfSI(b.getAttribute("data-ev-tf"));
       });
     }
   }
@@ -2046,10 +2172,14 @@
     openModal(
       `
       <div class="modal-hdr">
-        <h2>《四渡赤水》v3.0 核心規則與觸控速查</h2>
+        <h2>《四渡赤水》v3.1 核心規則與觸控速查</h2>
         <button class="btn-outline" id="mClose">關閉</button>
       </div>
       <div class="modal-body" style="line-height:1.62;font-size:13.5px;">
+        <h3 style="color:#8c1d15;margin-bottom:5px;">零、主動權（非輪流制連續行動・奪權 SI・爭權 VforI・失敗計數）</h3>
+        <p style="margin-bottom:10px;">▪ <b>非輪流制連續行動</b>：本作<b>不是</b>「你走一步、我走一步」的回合制！誰持有<b>【主動權】</b>，誰就能連續執行一個又一個行動（在單人模式中，虛擬對手 AI 執行行軍佈勢或進場後同樣<b>保留主動權並再次擲骰查《行動表》</b>），直到某個行動導致主動權易手。<br/>
+        ▪ <b>三種結尾機制</b>：① <b>移交（IC）</b>：僅【2. 休整收攏】或整編失敗直接把主動權交給對手（失敗計數歸 0）；② <b>奪取主動權（SI）</b>：情報鎖定、搜索包抄、游擊或宣告突圍時，非主動方可選擇<b>擲 2d6 + 失敗計數 + 可選迴避 ≥ 9 奪權</b>（失敗則計數 +1），或<b>放棄奪權改拿 1 枚迴避機動</b>（計數不加）；③ <b>爭奪主動權（VforI）</b>：圍殲／山地野戰、空襲或行動中斷時，雙方各擲 <b>1d6</b>（非主動方加失敗計數與可選迴避，<b>平手由原主動方保權</b>；非主動方未贏則計數 +1）。</p>
+
         <h3 style="color:#a6221a;margin-bottom:5px;">一、鋪設軌跡（1. 行軍佈勢）＝ 畫出情報迷霧線，完全不花 MP！</h3>
         <p style="margin-bottom:10px;">▪ <b>收束點（圓柱，算 0 段）</b>代表位置完全確定的部隊；<b>行軍軌跡（1～15 根無方向木條，不分頭尾）</b>代表敵我情報不確定的可能行蹤線。<br/>
         ▪ 執行<b>【1. 行軍佈勢】</b>時：若從圓柱出發，先把原格圓柱換成第 1 根木條，接著可從軌跡<b>任一端或兩端</b>自由延伸（上限 15 根），<b>完全不消耗 MP、跨河鋪設也不擲骰</b>，結束後保留主動權！</p>
