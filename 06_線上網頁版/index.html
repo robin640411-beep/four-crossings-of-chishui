@@ -2,17 +2,25 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>《四渡赤水》線上戰棋｜四色木條・收束點圓柱・跨河擲骰單人戰役</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="四渡赤水" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#271e17" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png" />
+  <title>《四渡赤水》線上戰棋｜手機與電腦雙端響應式版</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- TOP WAR-ROOM COMMAND BAR -->
+  <!-- TOP WAR-ROOM COMMAND BAR (Compact HUD on Mobile, Full Bar on Desktop) -->
   <header class="topbar">
     <div class="brand-group">
-      <div class="game-seal">赤水</div>
-      <div>
-        <h1 class="game-title">四渡赤水 <span class="ver-badge">v2.5 線上版</span></h1>
+      <div class="game-seal" id="brandSealBtn" title="點擊切換劇本">赤水</div>
+      <div class="brand-titles">
+        <h1 class="game-title">四渡赤水 <span class="ver-badge">v2.6 雙端版</span></h1>
         <div id="topScenarioTitle" class="scenario-sub" title="點擊切換 12 個單人劇本">劇本 01（WJ-1）：孤軍唱空城</div>
       </div>
     </div>
@@ -21,23 +29,23 @@
       <div id="initPill" class="track-pill init-red" title="當前持有主動權並執行行動的一方">
         <img src="assets/markers/initiative.png" alt="主動權" class="pill-icon" />
         <div>
-          <div class="pill-lbl">當前主動權</div>
-          <div id="initValue" class="pill-val">紅方行動</div>
+          <div class="pill-lbl">主動權</div>
+          <div id="initValue" class="pill-val">紅方</div>
         </div>
       </div>
 
-      <div class="track-pill tally-pill" title="主動權失敗計數：每次奪取／爭奪主動權失敗時 +1（作為下次奪權加值）；主動權易手時立即歸 0">
+      <div id="tallyPill" class="track-pill tally-pill" title="主動權失敗計數：每次奪取／爭奪主動權失敗時 +1；易手歸 0">
         <img src="assets/markers/tally.png" alt="失敗計數" class="pill-icon" />
         <div>
-          <div class="pill-lbl">主動權失敗計數</div>
+          <div class="pill-lbl">失敗計數</div>
           <div id="tallyValue" class="pill-val">0</div>
         </div>
       </div>
 
-      <div id="zhaxiPill" class="track-pill" title="扎西整編狀態：完成後卸除大搬家輜重，全紅木條正規軍基礎陸地移動力 +1 MP">
+      <div id="zhaxiPill" class="track-pill desktop-only-pill" title="扎西整編狀態：完成後卸除大搬家輜重，全紅木條正規軍基礎陸地移動力 +1 MP">
         <img src="assets/markers/zhaxi.png" alt="扎西整編" class="pill-icon" />
         <div>
-          <div class="pill-lbl">紅軍整編狀態</div>
+          <div class="pill-lbl">紅軍整編</div>
           <div id="zhaxiValue" class="pill-val">已整編 (+1MP)</div>
         </div>
       </div>
@@ -45,13 +53,13 @@
       <div id="vpPill" class="track-pill vp-pill clickable" title="點擊查看即時 VP 計分明細與五階《戰後簡報表》">
         <img src="assets/markers/vp_1.png" alt="VP" class="pill-icon" />
         <div>
-          <div class="pill-lbl">當前預估 VP</div>
+          <div class="pill-lbl">預估得分</div>
           <div id="vpValue" class="pill-val">0 VP</div>
         </div>
       </div>
     </div>
 
-    <div class="top-actions">
+    <div class="top-actions desktop-actions">
       <button id="btnOpenScenarios" class="btn-brass">選擇劇本 (12)</button>
       <button id="btnOpenBriefing" class="btn-outline">劇本簡報＆行動表</button>
       <button id="btnOpenRules" class="btn-outline">規則速查</button>
@@ -60,12 +68,16 @@
     </div>
   </header>
 
-  <!-- MAIN 3-COLUMN WAR-ROOM WORKSPACE -->
+  <!-- MAIN WORKSPACE -->
   <main class="workspace">
-    <!-- LEFT SIDEBAR: TASK FORCE DISPLAY (縱隊展示板) -->
-    <aside class="sidebar left-sidebar">
+    <!-- MOBILE DRAWER BACKDROP -->
+    <div id="drawerBackdrop" class="drawer-backdrop hidden"></div>
+
+    <!-- LEFT SIDEBAR / MOBILE DRAWER 1: TASK FORCE DISPLAY (縱隊展示板) -->
+    <aside id="leftDrawer" class="sidebar left-sidebar">
       <div class="panel-hdr">
-        <span>縱隊展示板（15木條＋圓柱＋10mm木塊）</span>
+        <span>🚩 縱隊展示板（15木條＋圓柱＋10mm木塊）</span>
+        <button class="btn-drawer-close mobile-only" data-close-drawer="1">✕ 收合看地圖</button>
       </div>
       <div id="tfDisplayList" class="tf-list"></div>
     </aside>
@@ -79,12 +91,15 @@
         </div>
       </div>
 
+      <!-- MOBILE FLOATING ACTIVE TF QUICK-SWITCH CHIP -->
+      <div id="mobileTfChip" class="mobile-tf-chip mobile-only"></div>
+
       <!-- FLOATING CAMERA CONTROLS -->
       <div class="map-controls">
         <button id="btnZoomIn" title="放大版圖">＋</button>
         <button id="btnZoomOut" title="縮小版圖">－</button>
-        <button id="btnZoomFocus" title="聚焦當前主戰場">聚焦戰場</button>
-        <button id="btnZoomFull" title="鳥瞰整張 375 格 A1 全圖">全圖</button>
+        <button id="btnZoomFocus" title="聚焦當前選中縱隊">聚焦</button>
+        <button id="btnZoomFull" title="鳥瞰 375 格全圖">全圖</button>
       </div>
 
       <!-- TOP FLOATING HINT / AI BANNER -->
@@ -94,20 +109,53 @@
       <div id="actionDock" class="action-dock"></div>
     </section>
 
-    <!-- RIGHT SIDEBAR: HEX INSPECTOR & TELEGRAPH BATTLE LOG -->
-    <aside class="sidebar right-sidebar">
-      <div class="panel-hdr">
-        <span>六角格地形與戰術操作</span>
+    <!-- RIGHT SIDEBAR / MOBILE DRAWERS 2 & 3: HEX INSPECTOR & TELEGRAPH BATTLE LOG -->
+    <aside id="rightDrawer" class="sidebar right-sidebar">
+      <div id="hexPaneWrap" class="right-pane-section">
+        <div class="panel-hdr">
+          <span>📍 六角格地形與渡口詳情</span>
+          <button class="btn-drawer-close mobile-only" data-close-drawer="1">✕ 收合</button>
+        </div>
+        <div id="hexInspector" class="hex-inspector"></div>
       </div>
-      <div id="hexInspector" class="hex-inspector"></div>
 
-      <div class="panel-hdr log-hdr">
-        <span>戰地電報紀錄</span>
-        <button id="btnRestartScenario" class="btn-mini">重開本局</button>
+      <div id="logPaneWrap" class="right-pane-section log-pane-section">
+        <div class="panel-hdr log-hdr">
+          <span>📜 戰地電報紀錄</span>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button id="btnRestartScenario" class="btn-mini">重開本局</button>
+            <button class="btn-drawer-close mobile-only" data-close-drawer="1">✕ 收合</button>
+          </div>
+        </div>
+        <div id="battleLog" class="battle-log"></div>
       </div>
-      <div id="battleLog" class="battle-log"></div>
     </aside>
   </main>
+
+  <!-- MOBILE BOTTOM NAVIGATION TAB BAR -->
+  <nav id="mobileTabBar" class="mobile-tabbar mobile-only">
+    <button class="m-tab active" data-tab="map">
+      <span class="m-tab-ico">🗺</span>
+      <span class="m-tab-lbl">戰場地圖</span>
+    </button>
+    <button class="m-tab" data-tab="tfs">
+      <span class="m-tab-ico">🚩</span>
+      <span class="m-tab-lbl">縱隊特技</span>
+    </button>
+    <button class="m-tab" data-tab="hex">
+      <span class="m-tab-ico">📍</span>
+      <span class="m-tab-lbl">格位地形</span>
+    </button>
+    <button class="m-tab" data-tab="log">
+      <span class="m-tab-ico">📜</span>
+      <span class="m-tab-lbl">戰地電報</span>
+      <span id="mobileLogBadge" class="m-badge hidden">0</span>
+    </button>
+    <button class="m-tab" data-tab="menu">
+      <span class="m-tab-ico">☰</span>
+      <span class="m-tab-lbl">劇本選單</span>
+    </button>
+  </nav>
 
   <!-- MODAL OVERLAY CONTAINER -->
   <div id="modalBackdrop" class="modal-backdrop hidden">
