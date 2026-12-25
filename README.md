@@ -1,6 +1,7 @@
 # 《四渡赤水》（Four Crossings of the Chishui River, 1935）
 
-> **線上立即遊玩（GitHub Pages）**：**https://robin640411-beep.github.io/four-crossings-of-chishui/**
+> **線上立即遊玩（GitHub Pages）**：**https://robin640411-beep.github.io/four-crossings-of-chishui/**  
+> **🎓 互動式十步新手實戰教學直達**：**https://robin640411-beep.github.io/four-crossings-of-chishui/?tutorial=1**
 
 受 GMT Games《大西洋追擊戰》（*Atlantic Chase*）軌跡系統啟發、結合 1935 年川黔滇湘真實八級立體高程地形與陸地渡河運動戰重新設計的單人／雙人戰役戰棋。
 
@@ -20,8 +21,8 @@
 ## 專案目錄結構
 
 - `01_歷史與資料/`：375 格川黔滇湘真實地形與七大水系 25 處渡口拓撲資料（`map_topology_v2.json`）
-- `02_規則書與檢表/`：核心規則書（`core_rules_v2.md`）與玩家幫助卡檢表總覽（`tables_and_player_aid_v2.md`）
+- `02_規則書與檢表/`：核心規則書（`core_rules_v2.md`）、玩家幫助卡檢表總覽（`tables_and_player_aid_v2.md`）與十步新手實戰教學手冊（`tutorial_walkthrough.md`）
 - `03_劇本設計/`：全 12 個單人劇本生成器與全文（`solitaire_scenarios_12_v2.md`）
 - `04_模擬與驗證/`：拓撲連通性與蒙地卡羅平衡模擬驗證腳本與報告
 - `05_原型與輸出/`：300 DPI A1 版圖、6 頁玩家幫助卡、26 頁單人劇本書與 22 位歷史將領復古雕版肖像算子生成腳本
-- `06_線上網頁版/`：零後端依賴純前端線上戰棋遊戲（自動部署至 GitHub Pages）
+- `06_線上網頁版/`：支援電腦與手機觸控雙端響應式 PWA、內建互動式十步新手教學教練（`tutorial.js`）之純前端線上戰棋遊戲（自動部署至 GitHub Pages）

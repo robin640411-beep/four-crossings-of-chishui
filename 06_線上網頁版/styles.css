@@ -205,6 +205,28 @@ button:disabled {
   filter: brightness(1.09);
 }
 
+.btn-tutorial {
+  background: linear-gradient(180deg, #ffe49c 0%, #d99b26 100%);
+  color: #1f1306;
+  border: 1.5px solid #fff3cf;
+  font-weight: 900;
+  font-size: 12.5px;
+  padding: 7px 12px;
+  border-radius: 6px;
+  box-shadow: 0 0 12px rgba(255, 212, 102, 0.45);
+}
+.btn-tutorial:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.btn-map-tut {
+  background: linear-gradient(180deg, #ffe294 0%, #c8891e 100%) !important;
+  color: #1f1306 !important;
+  border-color: #fff3cc !important;
+  align-items: center;
+  justify-content: center;
+}
+
 .btn-crimson {
   background: linear-gradient(180deg, #bd2b22 0%, #8c1912 100%);
   color: #fff6e8;
@@ -1141,5 +1163,276 @@ button:disabled {
   }
   .pill-lbl {
     display: none;
+  }
+}
+
+/* =====================================================================
+   INTERACTIVE 10-STEP TUTORIAL COACH & PULSE HIGHLIGHTS (v2.7)
+   ===================================================================== */
+@keyframes tutBtnPulseAnim {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(255, 210, 76, 0.92), 0 0 16px rgba(255, 196, 46, 0.85);
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(255, 210, 76, 0), 0 0 24px rgba(255, 216, 102, 1);
+    transform: translateY(-1px) scale(1.03);
+  }
+}
+
+@keyframes tutSvgPulse {
+  0%, 100% {
+    stroke-opacity: 0.98;
+    stroke-width: 24px;
+  }
+  50% {
+    stroke-opacity: 0.45;
+    stroke-width: 38px;
+  }
+}
+
+.tut-btn-pulse {
+  outline: 3px solid #ffd24c !important;
+  outline-offset: 2px;
+  animation: tutBtnPulseAnim 1.35s infinite ease-in-out !important;
+  position: relative;
+  z-index: 6;
+}
+
+.tut-hex-ring {
+  fill: rgba(255, 215, 72, 0.14);
+  stroke: #ffd24c;
+  stroke-width: 24px;
+  stroke-dasharray: 42, 20;
+  pointer-events: none;
+  animation: tutSvgPulse 1.4s infinite ease-in-out;
+}
+
+.tutorial-coach {
+  position: fixed;
+  top: calc(var(--topbar-h) + var(--safe-top) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 710px));
+  min-width: 350px;
+  background: linear-gradient(180deg, #2b2017 0%, #1d150f 100%);
+  color: #fdf4e3;
+  border: 2.5px solid #ffd25a;
+  border-radius: 12px;
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.78), 0 0 18px rgba(255, 208, 86, 0.28);
+  z-index: 115;
+  overflow: hidden;
+}
+
+.tutorial-coach.over-modal {
+  top: calc(var(--safe-top) + 10px);
+  width: min(650px, 94vw);
+}
+
+body.tut-modal-open .modal-backdrop {
+  align-items: flex-end;
+  padding-top: 168px;
+}
+
+body.tut-modal-open .modal-card {
+  max-height: calc(100dvh - 184px);
+}
+
+.tut-collapsed-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+.tut-col-title {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffe7a3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tut-hdr {
+  background: rgba(255, 212, 96, 0.14);
+  border-bottom: 1px solid rgba(255, 212, 96, 0.35);
+  padding: 6px 11px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tut-hdr-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tut-step-pill {
+  background: linear-gradient(180deg, #ffe291 0%, #cf9222 100%);
+  color: #1f1306;
+  font-size: 11.5px;
+  font-weight: 900;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.tut-dots {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tut-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 240, 205, 0.25);
+}
+.tut-dot.done {
+  background: #67d982;
+}
+.tut-dot.current {
+  width: 10px;
+  height: 10px;
+  background: #ffd24c;
+  box-shadow: 0 0 6px #ffd24c;
+}
+
+.tut-hdr-btns {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.tut-mini-btn {
+  background: rgba(255, 246, 224, 0.12);
+  color: #f6e4bd;
+  border: 1px solid rgba(235, 208, 150, 0.45);
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+}
+.tut-mini-btn:hover {
+  background: rgba(255, 246, 224, 0.24);
+}
+.tut-exit-btn {
+  border-color: rgba(230, 120, 104, 0.65);
+  color: #ffb8ab;
+}
+
+.tut-body {
+  padding: 9px 13px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tut-title {
+  font-family: "Songti TC", "Noto Serif TC", serif;
+  font-size: 15.5px;
+  font-weight: 900;
+  color: #ffe394;
+  line-height: 1.3;
+}
+
+.tut-concept {
+  font-size: 12.2px;
+  line-height: 1.48;
+  color: #e8dcc6;
+}
+.tut-concept b {
+  color: #fff5d6;
+}
+
+.tut-action {
+  background: rgba(200, 151, 62, 0.18);
+  border-left: 3.5px solid #ffd24c;
+  border-radius: 5px;
+  padding: 6px 9px;
+  font-size: 12.6px;
+  line-height: 1.45;
+  color: #fff9ec;
+}
+.tut-action b {
+  color: #ffd970;
+}
+
+.tut-cta-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.tut-cta-btn {
+  flex: 1;
+  min-width: 170px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.tut-featured-banner {
+  background: linear-gradient(135deg, #2d2016 0%, #432b18 100%);
+  color: #fff6e3;
+  border: 2.5px solid #e4ae46;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+}
+.tut-featured-banner:hover {
+  filter: brightness(1.06);
+}
+
+@media (max-width: 1024px) {
+  .tutorial-coach {
+    top: calc(var(--topbar-h) + var(--safe-top) + 64px);
+    left: 8px;
+    right: 8px;
+    width: auto;
+    min-width: 0;
+    transform: none;
+  }
+  .tutorial-coach.over-modal {
+    top: calc(var(--safe-top) + 6px);
+    left: 6px;
+    right: 6px;
+    width: auto;
+  }
+  body.tut-modal-open .modal-backdrop {
+    padding-top: 176px;
+  }
+  body.tut-modal-open .modal-card {
+    max-height: calc(100dvh - 190px);
+  }
+  .tut-dots {
+    display: none;
+  }
+  .tut-title {
+    font-size: 14px;
+  }
+  .tut-concept {
+    font-size: 11.6px;
+    line-height: 1.42;
+  }
+  .tut-action {
+    font-size: 12px;
+    padding: 5px 8px;
   }
 }

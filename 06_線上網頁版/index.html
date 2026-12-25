@@ -60,6 +60,7 @@
     </div>
 
     <div class="top-actions desktop-actions">
+      <button id="btnStartTutorial" class="btn-tutorial" title="10 步互動實戰演練，快速學會木條、圓柱、跨河擲骰與山地野戰">🎓 新手教學</button>
       <button id="btnOpenScenarios" class="btn-brass">選擇劇本 (12)</button>
       <button id="btnOpenBriefing" class="btn-outline">劇本簡報＆行動表</button>
       <button id="btnOpenRules" class="btn-outline">規則速查</button>
@@ -96,6 +97,7 @@
 
       <!-- FLOATING CAMERA CONTROLS -->
       <div class="map-controls">
+        <button id="btnMobileTutorial" class="mobile-only btn-map-tut" title="開啟十步互動新手教學">🎓教學</button>
         <button id="btnZoomIn" title="放大版圖">＋</button>
         <button id="btnZoomOut" title="縮小版圖">－</button>
         <button id="btnZoomFocus" title="聚焦當前選中縱隊">聚焦</button>
@@ -162,8 +164,12 @@
     <div id="modalCard" class="modal-card"></div>
   </div>
 
+  <!-- INTERACTIVE 10-STEP TUTORIAL COACH OVERLAY -->
+  <div id="tutorialCoach" class="tutorial-coach hidden"></div>
+
   <script src="game_data.js"></script>
   <script src="engine.js"></script>
+  <script src="tutorial.js"></script>
   <script src="ui.js"></script>
 </body>
 </html>

@@ -310,6 +310,7 @@
       });
     }
     updateLogUnreadBadge();
+    if (window.ChishuiTutorial) window.ChishuiTutorial.sync();
   }
 
   function updateLogUnreadBadge() {
@@ -378,6 +379,7 @@
         <button class="btn-outline" id="mClose">關閉</button>
       </div>
       <div class="modal-body" style="display:flex;flex-direction:column;gap:10px;">
+        <button class="btn-tutorial" id="mmTutorial" style="padding:13px;font-size:15.5px;">🎓 一步一步新手實戰教學（10 步學會全部玩法）</button>
         <button class="btn-brass" id="mmScenarios" style="padding:12px;font-size:15px;">🗺 選擇劇本（全 12 個單人劇本）</button>
         <button class="btn-crimson" id="mmDebrief" style="padding:12px;font-size:15px;">📜 查看即時 VP 計分與《戰後簡報表》</button>
         <button class="btn-outline" id="mmBriefing" style="color:#221a13;background:#fff;padding:11px;font-size:14.5px;">📋 劇本簡報、特殊規則與 AI 行動表</button>
@@ -389,6 +391,11 @@
       </div>
     `);
     $("mClose").onclick = closeModal;
+    $("mmTutorial").onclick = () => {
+      closeModal();
+      setMobileDrawer("map");
+      if (window.ChishuiTutorial) window.ChishuiTutorial.start();
+    };
     $("mmScenarios").onclick = () => openScenarioModal();
     $("mmDebrief").onclick = () => openDebriefModal();
     $("mmBriefing").onclick = () => openBriefingModal();
@@ -401,7 +408,8 @@
     };
     $("mmRestart").onclick = () => {
       closeModal();
-      loadScenarioUI(st.scenarioNum);
+      if (st.scenarioNum === 0 && window.ChishuiTutorial) window.ChishuiTutorial.start();
+      else loadScenarioUI(st.scenarioNum);
     };
   }
 
@@ -649,6 +657,37 @@
       gHighlights.appendChild(poly);
     }
 
+    const tutHexes = window.ChishuiTutorial ? window.ChishuiTutorial.getTargetHexes() : [];
+    for (const thid of tutHexes) {
+      const th = HEXES[thid];
+      if (!th) continue;
+      gHighlights.appendChild(svgEl("polygon", { points: hexVerticesStr(th.x, th.y, R + 8), class: "tut-hex-ring" }));
+      gHighlights.appendChild(
+        svgEl("rect", {
+          x: th.x - 104,
+          y: th.y - R - 46,
+          width: 208,
+          height: 54,
+          rx: 14,
+          fill: "#ffd24c",
+          stroke: "#2b1d0d",
+          "stroke-width": 6,
+          "pointer-events": "none",
+        })
+      );
+      const tLbl = svgEl("text", {
+        x: th.x,
+        y: th.y - R - 9,
+        "text-anchor": "middle",
+        fill: "#1f1306",
+        "font-size": 29,
+        "font-weight": "900",
+        "pointer-events": "none",
+      });
+      tLbl.textContent = `🎓 ${thid}`;
+      gHighlights.appendChild(tLbl);
+    }
+
     for (const h of Object.values(HEXES)) {
       const hit = svgEl("polygon", { points: hexVerticesStr(h.x, h.y, R - 2), class: "hex-hit" });
       hit.addEventListener("click", () => {
@@ -803,6 +842,7 @@
       for (const tf of list) {
         const card = document.createElement("div");
         card.className = `tf-card stick-${tf.stick} ${UI.selectedTfId === tf.id ? "selected" : ""}`;
+        card.setAttribute("data-tf-card", tf.id);
         const sticks = ENG.getStickCount(tf);
         const isCylOnMap = !tf.offmap && !tf.eliminated && !tf.completed && tf.hexes.length === 1;
         const isCylParked = !tf.offmap && !tf.eliminated && !tf.completed && tf.hexes.length > 1;
@@ -1188,6 +1228,7 @@
     for (const a of actions) {
       const b = document.createElement("button");
       b.className = `act-btn ${UI.actionMode === a.id ? "active-mode" : ""}`;
+      b.setAttribute("data-act-id", a.id);
       b.disabled = !a.enabled;
       b.title = a.tip;
       b.innerHTML = `<span class="act-name">${a.name}</span><span class="act-sub">${a.sub}</span>`;
@@ -1309,6 +1350,7 @@
       )
       .join("");
     updateLogUnreadBadge();
+    if (window.ChishuiTutorial) window.ChishuiTutorial.sync();
   }
 
   // =====================================================================
@@ -1317,10 +1359,12 @@
   function openModal(html) {
     $("modalCard").innerHTML = html;
     $("modalBackdrop").classList.remove("hidden");
+    if (window.ChishuiTutorial) window.ChishuiTutorial.sync();
   }
 
   function closeModal() {
     $("modalBackdrop").classList.add("hidden");
+    if (window.ChishuiTutorial) window.ChishuiTutorial.sync();
   }
 
   function openReorgModal(tf) {
@@ -1513,7 +1557,20 @@
   }
 
   function openScenarioModal() {
+    const tutSc = DATA.scenarios.find((sc) => sc.num === 0);
+    const tutBannerHtml = tutSc
+      ? `<div class="tut-featured-banner" data-pick-sc="0">
+          <div style="flex:1;min-width:220px;">
+            <div style="font-size:12px;font-weight:900;color:#ffd875;margin-bottom:3px;">🎓 初次遊玩強烈推薦｜劇本 00（${tutSc.code}）</div>
+            <div style="font-family:'Songti TC',serif;font-size:17px;font-weight:900;color:#fff7e6;margin-bottom:4px;">${tutSc.title}</div>
+            <div style="font-size:12.5px;color:#eadbc1;line-height:1.45;">一步一步互動高亮指引：10 分鐘親手學會 15 根木條、收束點圓柱、10mm 木塊移動力、跨河擲骰、情報鎖定、主動權失敗計數與三區山地野戰板！</div>
+          </div>
+          <button class="btn-tutorial" style="padding:10px 16px;font-size:14px;flex-shrink:0;">▶ 立即開始教學</button>
+        </div>`
+      : "";
+
     const cardsHtml = DATA.scenarios
+      .filter((sc) => sc.num >= 1)
       .map((sc) => {
         const isKmt = sc.structured.playerSide === "kmt";
         return `
@@ -1531,10 +1588,11 @@
 
     openModal(`
       <div class="modal-hdr">
-        <h2>全 12 個單人劇本（非時序規模進階・全圖 375 格開放）</h2>
+        <h2>新手實戰教學 ＆ 全 12 個單人劇本（全圖 375 格開放）</h2>
         <button class="btn-outline" id="mClose">關閉</button>
       </div>
       <div class="modal-body">
+        ${tutBannerHtml}
         <p style="margin-bottom:12px;font-size:13px;line-height:1.5;">${DATA.intro.why_non_chronological.replace(/\*\*/g, "")}</p>
         <div class="scenario-grid">${cardsHtml}</div>
       </div>
@@ -1545,7 +1603,8 @@
         const num = Number(el.getAttribute("data-pick-sc"));
         closeModal();
         setMobileDrawer("map");
-        loadScenarioUI(num);
+        if (num === 0 && window.ChishuiTutorial) window.ChishuiTutorial.start();
+        else loadScenarioUI(num);
       };
     });
   }
@@ -1729,7 +1788,31 @@
     if (st.battle || st.pendingInitiative) {
       renderBattleOrInitiativeModal(st);
     }
+    if (window.ChishuiTutorial) {
+      window.ChishuiTutorial.sync();
+    }
   }
+
+  function selectTFUI(tfId, focus = true) {
+    const tf = ENG.getTF(tfId);
+    if (!tf) return;
+    UI.selectedTfId = tf.id;
+    if (tf.hexes.length > 0) {
+      UI.selectedHexId = tf.hexes[tf.hexes.length - 1];
+      if (focus) focusHex(UI.selectedHexId);
+    }
+    renderAll();
+  }
+
+  window.ChishuiUI = {
+    getState: () => UI,
+    selectTF: selectTFUI,
+    setMobileDrawer,
+    loadScenario: (num) => loadScenarioUI(num),
+    openDebrief: () => openDebriefModal(),
+    focusHex,
+    renderAll,
+  };
 
   function loadScenarioUI(num) {
     stopAiAuto();
@@ -1754,6 +1837,17 @@
 
     $("brandSealBtn").onclick = openScenarioModal;
     $("topScenarioTitle").onclick = openScenarioModal;
+    if ($("btnStartTutorial")) {
+      $("btnStartTutorial").onclick = () => {
+        if (window.ChishuiTutorial) window.ChishuiTutorial.start();
+      };
+    }
+    if ($("btnMobileTutorial")) {
+      $("btnMobileTutorial").onclick = () => {
+        setMobileDrawer("map");
+        if (window.ChishuiTutorial) window.ChishuiTutorial.start();
+      };
+    }
     if ($("btnOpenScenarios")) $("btnOpenScenarios").onclick = openScenarioModal;
     if ($("btnOpenBriefing")) $("btnOpenBriefing").onclick = openBriefingModal;
     if ($("btnOpenRules")) $("btnOpenRules").onclick = openRulesModal;
@@ -1770,7 +1864,10 @@
       };
     }
     $("btnRestartScenario").onclick = () => {
-      if (ENG.state) loadScenarioUI(ENG.state.scenarioNum);
+      if (ENG.state) {
+        if (ENG.state.scenarioNum === 0 && window.ChishuiTutorial) window.ChishuiTutorial.start();
+        else loadScenarioUI(ENG.state.scenarioNum);
+      }
     };
 
     // Wire Mobile Bottom Navigation Tabs & Drawer Close Buttons
@@ -1798,6 +1895,14 @@
       renderAll();
     });
 
-    loadScenarioUI(1);
+    const params = new URLSearchParams(window.location.search || "");
+    if (params.get("tutorial") === "1" || params.get("sc") === "0") {
+      if (window.ChishuiTutorial) window.ChishuiTutorial.start();
+      else loadScenarioUI(0);
+    } else if (params.has("sc") && !Number.isNaN(Number(params.get("sc")))) {
+      loadScenarioUI(Number(params.get("sc")));
+    } else {
+      loadScenarioUI(1);
+    }
   });
 })();

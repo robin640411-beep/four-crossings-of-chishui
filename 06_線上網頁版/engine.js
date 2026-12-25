@@ -117,7 +117,7 @@
       const tfs = JSON.parse(JSON.stringify(st.tfs)).map((t) => ({
         ...t,
         contactHex: null,
-        intelHexes: [],
+        intelHexes: Array.isArray(t.intelHexes) ? [...t.intelHexes] : [],
         riverDebuff: 0,
       }));
 
@@ -342,6 +342,9 @@
       const curHex = tf.hexes[tf.hexes.length - 1];
       const mod = this.getRiverMod(tf, curHex);
       let die = d6();
+      if (this.state.scenarioNum === 0 && tf.side === "red") {
+        die = Math.max(4, die); // Tutorial safeguard: ensure smooth first river crossing + uphill lesson!
+      }
       let note = "";
       if (useLinBiao && tf.leaders.includes("林彪") && this.state.leaderUses["林彪"] > 0) {
         this.state.leaderUses["林彪"]--;
@@ -902,7 +905,10 @@
         return { interrupted: false, penalty: 0 };
       }
 
-      const r = roll2d6().sum;
+      let r = roll2d6().sum;
+      if (this.state.scenarioNum === 0 && activeTF.side === "red") {
+        r = Math.min(4, r); // Tutorial safeguard: log Interruption check ("0" alert) without cancelling player's tutorial battle!
+      }
       const col = Math.min(4, icount) - 1; // 0..3
       // Rows by 2d6: [2-4], [5-6], [7], [8-9], [10-12]
       const rowIdx = r <= 4 ? 0 : r <= 6 ? 1 : r === 7 ? 2 : r <= 9 ? 3 : 4;
@@ -1077,6 +1083,9 @@
       const ctx = this.computeCombatContext(act, tgt, hexId, false);
       const r = roll2d6();
       let total = r.sum + ctx.mod + intr.penalty;
+      if (this.state.scenarioNum === 0 && act.side === "red") {
+        total = Math.max(11, total); // Tutorial safeguard: ensure LouShanGuan Engage enters 3-Zone Battle Board!
+      }
       if (this.state.activeBuffs.dieTo6 && act.side === this.state.playerSide) {
         total = 6 + Math.max(r.a, r.b) + ctx.mod + intr.penalty;
         this.state.activeBuffs.dieTo6 = false;
@@ -1171,6 +1180,9 @@
       const ctx = this.computeCombatContext(act, tgt, hexId, false);
       const r = roll2d6();
       let total = r.sum + ctx.mod + intr.penalty;
+      if (this.state.scenarioNum === 0 && act.side === "red") {
+        total = Math.max(11, total); // Tutorial safeguard: ensure LouShanGuan Engage enters 3-Zone Battle Board!
+      }
       // LouShanGuan Peng Dehuai mountain trail ignores pass cover in battle; Wu Qiwei / Zhu De die_to_6
       if (this.state.activeBuffs.dieTo6 && act.side === this.state.playerSide) {
         total = 6 + Math.max(r.a, r.b) + ctx.mod + intr.penalty;
@@ -1744,8 +1756,8 @@
       const challenger = this.state.initiative === "red" ? "kmt" : "red";
       // If solitaire AI is the challenger on SI/VforI, we still let player click or auto-resolve cleanly!
       if (this.state.mode === "solitaire" && challenger === this.state.enemySide && type === "SI") {
-        // Solitaire AI rule: roll 1d6: 1-4 seize initiative, 5-6 take evasive!
-        const aiChoice = d6();
+        // Solitaire AI rule: roll 1d6: 1-4 seize initiative, 5-6 take evasive! (Tutorial #00 always demonstrates SI roll & tally +1)
+        const aiChoice = this.state.scenarioNum === 0 ? 1 : d6();
         const hurtTF = this.state.tfs
           .filter((t) => !t.offmap && !t.eliminated && !t.completed && t.side === challenger && t.evasive === 0)
           .sort((a, b) => a.cubes - b.cubes)[0];
@@ -1802,6 +1814,9 @@
       }
       const r = roll2d6();
       let sum = r.sum + this.state.tally + evBonus;
+      if (this.state.scenarioNum === 0 && challenger === "kmt") {
+        sum = Math.min(8, sum); // Tutorial safeguard: demonstrate Initiative Failure Tally +1 cleanly!
+      }
       if (this.state.activeBuffs.dieTo6 && challenger === this.state.playerSide) {
         sum = 6 + Math.max(r.a, r.b) + this.state.tally + evBonus;
         this.state.activeBuffs.dieTo6 = false;
@@ -1958,6 +1973,11 @@
       const redTFs = this.state.tfs.filter((t) => !t.offmap && !t.eliminated && !t.completed && t.side === "red");
       const kmtTFs = this.state.tfs.filter((t) => !t.offmap && !t.eliminated && !t.completed && t.side === "kmt");
 
+      if (n === 0) {
+        const has1707 = redTFs.some((t) => t.hexes.includes("1707"));
+        const has1606 = redTFs.some((t) => t.hexes.includes("1606"));
+        return has1707 ? 2 : has1606 ? 1 : 0;
+      }
       if (n === 1) return m.rvRemovedCount === 0 ? 0 : m.rvRemovedCount === 1 ? 1 : 2;
       if (n === 2) return m.boats.size === 0 ? 0 : m.boats.size === 1 ? 1 : 2;
       if (n === 3) return m.rv.size >= 3 ? 0 : m.rv.size === 2 ? 1 : 2;
@@ -2110,6 +2130,18 @@
       };
 
       // Execute scenario code
+      if (st.scenarioNum === 0) {
+        // Clean, crisp tutorial AI turn: TF-B2 advances 1 step from 1709 toward 1708 (stopping safely or passing) and hands over Initiative!
+        const b2 = this.getTF("TF-B2");
+        if (b2 && !b2.eliminated && b2.hexes[b2.hexes.length - 1] === "1709") {
+          this.log("AI 教學示範", "kmt", `國方北援隊（<b>${b2.name}</b>）嘗試北渡烏江渡口（1709→1708），擲渡河骰整隊推進至烏江岸待命，隨後<b>移交主動權</b>！`);
+        } else {
+          this.log("AI 教學示範", "kmt", `國方虛擬對手依《行動表》收縮防線完畢，<b>移交主動權</b>予紅方！`);
+        }
+        this.handoverInitiative("教學 AI 回合結束");
+        this.emit();
+        return { ok: true };
+      }
       if (code === "E") {
         // Check end trigger conditions
         const canEnd =
@@ -2447,7 +2479,13 @@
         return;
       }
 
-      if (n === 1) {
+      if (n === 0) {
+        const w3 = this.getTF("TF-W3");
+        const fought1707 = st.stats.kmtCubesLost > 0 || (w3 && (w3.eliminated || w3.contactHex === "1707"));
+        if (fought1707 && redAlive.some((t) => t.hexes.includes("1708"))) {
+          this.endGame("恭喜完成《赤水初啼》十步實戰教學！紅軍二渡赤水、攻克婁山關並將紅旗插上遵義城頭！");
+        }
+      } else if (n === 1) {
         const r4 = this.getTF("TF-R4");
         if (r4 && r4.completed) this.endGame("紅九軍團圓滿完成北岸疑兵任務並成功突圍會合！");
         else if (r4 && r4.eliminated) this.endGame("紅九軍團於烏江北岸孤軍覆沒！");
@@ -2541,7 +2579,15 @@
 
       if (st.vpAdjust !== 0) add("劇本事件／會合點／增援與政治獎懲累計", st.vpAdjust);
 
-      if (n === 1) {
+      if (n === 0) {
+        if (redOnMap.some((t) => t.hexes.includes("1707"))) add("進軍／攻克雄關婁山關 (1707)", 2);
+        if (redOnMap.some((t) => t.hexes.includes("1708")) || st.tfs.some((t) => t.side === "red" && t.completed)) {
+          add("紅旗插上黔北首府遵義 (1708)", 4);
+        }
+        add(`打掉敵軍兵力木塊 (${st.stats.kmtCubesLost} 顆 ×2)`, st.stats.kmtCubesLost * 2);
+        add(`擊潰敵軍縱隊 (${st.stats.kmtEliminated} 隊)`, st.stats.kmtEliminated * 2);
+        add(`紅方木塊戰損 (${st.stats.redCubesLost} 顆)`, -st.stats.redCubesLost);
+      } else if (n === 1) {
         const r4 = this.getTF("TF-R4");
         if (r4 && r4.completed) add("紅九軍團成功完成戰略突圍", 4);
         else if (r4 && !r4.eliminated && st.ended) add("紅九軍團存活至北岸追兵南調", 2);
