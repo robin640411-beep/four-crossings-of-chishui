@@ -647,7 +647,7 @@
       if (spanning) {
         let die = d6();
         if (this.state.scenarioNum === 0 && tf.side === "red") {
-          die = Math.max(4, die); // Tutorial safeguard: allow player to remove multi-stick river tail smoothly
+          die = Math.max(5, die); // Tutorial Step 5 safeguard: roll 5-6 MP to pull 4-5 sticks off R4's 8-stick river tail across Chishui!
         }
         if (this.state.activeBuffs.dieTo6 && tf.side === this.state.playerSide) {
           die = 6;
@@ -1782,6 +1782,9 @@
       );
 
       // True Atlantic Chase Closing In (p. 51): strictly faster -> BATTLE, same or slower -> CONTACT!
+      if (this.state.scenarioNum === 0 && act.side === "red" && hexId === "1707" && (res === "CT" || res === "MISS")) {
+        res = "CLOS"; // Safety net if player plotted 10-15 sticks on TF-R1 in Step 2
+      }
       if (res === "CLOS") {
         res = this.getTimeLapseMP(act) > this.getTimeLapseMP(tgt) ? "BAT" : "CT";
       }
@@ -3094,7 +3097,7 @@
       return 0;
     }
 
-    aiPlotTrajectoryToward(aiTF, goalHex, avoidIntel = false, maxStepsToPlot = 6) {
+    aiPlotTrajectoryToward(aiTF, goalHex, avoidIntel = false, maxStepsToPlot = 10) {
       if (!aiTF || (!this.isStation(aiTF) && aiTF.hexes.length >= 15)) {
         return false;
       }
@@ -3174,10 +3177,9 @@
         const r1 = this.getTF("TF-R1");
         const fought1707 = st.stats.kmtCubesLost > 0 || (this.getTF("TF-W3") && this.getTF("TF-W3").eliminated);
         if (!fought1707 && b2 && !b2.eliminated && this.isStation(b2)) {
-          // 1st AI Action: Roll T (Trajectory) -> plot sticks 1709 -> 1708 -> 1608 -> 1607 -> 1606 & KEEP INITIATIVE!
+          // 1st AI Action: Roll T (Trajectory) -> surge 9 blue sticks from Guiyang (1610) across Wujiang Ferry through Renhuai/Xishui to 1604 & KEEP INITIATIVE!
           this.log("AI 行動表", "kmt", `虛擬對手查<b>《行動表》</b>擲 1d6 = <b>1</b> ➔ 執行代碼 <b>【T（北援鋪軌）】</b>`);
-          const goalHex = r1 && r1.hexes.includes("1606") ? "1606" : r1 ? r1.hexes[r1.hexes.length - 1] : "1708";
-          this.aiPlotTrajectoryToward(b2, goalHex, false, 6);
+          this.aiPlotTrajectoryToward(b2, "1703", true, 10);
           st.aiConsecutiveKeeps = (st.aiConsecutiveKeeps || 0) + 1;
           this.emit();
           return { ok: true };
@@ -3438,7 +3440,7 @@
         const mover = plotCandidates[0] || [...aiTFs].filter((t) => this.isStation(t) || t.hexes.length < 13)[0] || null;
         const altGoal = mover && mover.hexes.includes(goal) && plTFs.length > 1 ? plTFs[plTFs.length - 1].hexes[0] : goal;
 
-        if (mover && this.aiPlotTrajectoryToward(mover, altGoal, false, 6) && (st.aiConsecutiveKeeps || 0) < 3) {
+        if (mover && this.aiPlotTrajectoryToward(mover, altGoal, false, 10) && (st.aiConsecutiveKeeps || 0) < 3) {
           st.aiConsecutiveKeeps = (st.aiConsecutiveKeeps || 0) + 1;
         } else if (pair && pair.a.hexes.some((h) => pair.p.hexes.includes(h))) {
           this.aiExecuteEngageOrMarch(pair, aiTFs, plTFs);

@@ -76,15 +76,16 @@
 
     const tfR1 = ENG.getTF("TF-R1"); // 林彪、彭德懷 @ 1406 古藺 (8紅塊=8,000人, 移除 4MP, 3+3+2三梯隊)
     const tfR3 = ENG.getTF("TF-R3"); // 陳賡 @ 1706 桐梓 (3紅塊=3,000人, 移除 6MP, 附會合點)
-    const tfR4 = ENG.getTF("TF-R4"); // 羅炳輝 @ 1405—1506—1606 跨赤水河3根木條 (4紅塊=4,000人, 固定6MP/跨河1d6)
-    const tfW3 = ENG.getTF("TF-W3"); // 王家烈 @ 1708—1707 婁山關 2根白木條 (5白塊=12,500人, 移除 3MP)
-    const tfB2 = ENG.getTF("TF-B2"); // 未辨識國軍北援隊 @ 1709 息烽
+    const tfR4 = ENG.getTF("TF-R4"); // 羅炳輝 @ 1205..1507 跨赤水河 8 根長木條 (4紅塊=4,000人, 固定6MP/跨河1d6)
+    const tfW3 = ENG.getTF("TF-W3"); // 王家烈 @ 1508..1908 橫貫黔北 7 根白木條 (5白塊=12,500人, 移除 3MP)
+    const tfB2 = ENG.getTF("TF-B2"); // 未辨識國軍北援隊 @ 1610 貴陽
 
     const battleHappened = Boolean(
       st.stats.kmtCubesLost > 0 || (tfW3 && (tfW3.eliminated || tfW3.contactHex === "1707"))
     );
-    const r1Moved = Boolean((tfR1 && !st.marchDraft && tfR1.hexes.some((h) => h !== "1406")) || battleHappened);
-    if (r1Moved || st.marchDraft) TUT.introAcked = true;
+    // Require a genuinely long sweeping trajectory (>= 8 sticks!) in Step 2!
+    const r1Moved = Boolean((tfR1 && !st.marchDraft && tfR1.hexes.length >= 8) || battleHappened);
+    if (r1Moved || st.marchDraft || (tfR1 && tfR1.hexes.length > 1)) TUT.introAcked = true;
 
     const step1Done = TUT.introAcked;
     const step2Done = r1Moved;
@@ -93,15 +94,19 @@
       (st.leaderUses["曾希聖"] || 0) === 0 || (tfW3 && (tfW3.eliminated || ENG.isStation(tfW3) || tfW3.intelHexes.length > 0))
     );
     const step5Done = Boolean(
-      !st.activeTimeLapse && (!tfR4 || ENG.isStation(tfR4) || tfR4.hexes.length < 3 || st.handoverCount >= 1)
+      !st.activeTimeLapse && (!tfR4 || ENG.isStation(tfR4) || tfR4.hexes.length < 8 || st.handoverCount >= 1)
     );
     const aiTurnSeen = st.logs.some((l) => l.tag === "AI 行動表" || l.tag === "AI 教學示範");
     const aiSearched = st.logs.some((l) => l.tag === "搜索包抄" && l.side === "kmt");
     const w3Collapsed = Boolean(!tfW3 || tfW3.eliminated || ENG.isStation(tfW3));
     const step6Done = Boolean(step5Done && aiTurnSeen && ((st.initiative === "red" && !st.pendingInitiative) || w3Collapsed));
     const step7Done = Boolean(w3Collapsed && (!st.pendingInitiative || battleHappened));
+    const r1Ends = tfR1 && tfR1.hexes.length > 0 ? [tfR1.hexes[0], tfR1.hexes[tfR1.hexes.length - 1]] : [];
     const r1CanReach1707 = Boolean(
-      tfR1 && !tfR1.eliminated && (tfR1.hexes.includes("1707") || tfR1.hexes.some((h) => window.GAME_DATA.hexes["1707"].nb.includes(h)))
+      tfR1 &&
+        !tfR1.eliminated &&
+        (tfR1.hexes.includes("1707") ||
+          (tfR1.hexes.length < 15 && r1Ends.some((h) => window.GAME_DATA.hexes["1707"].nb.includes(h))))
     );
     const redIn1707 = r1CanReach1707
       ? Boolean(tfR1 && tfR1.hexes.includes("1707"))
@@ -129,11 +134,11 @@
         focusHex: "1406",
         hexes: ["1406"],
         selectors: ["#tutBtnAck1"],
-        title: "認識【收束點圓柱】、【無方向 15 木條】與【四色兵力木塊】",
+        title: "認識【收束點圓柱】、【無方向 15 根長木條】與【四色兵力木塊】",
         concept:
-          "在《四渡赤水》v3.0 中，<b>收束點（圓柱，算 0 段）</b>代表位置確定的部隊；<b>行軍木條（1～15 根，無方向不分頭尾）</b>代表讓敵軍摸不清虛實的情報不確定線！四色 <b>10mm 木塊</b>同時代表真實兵力、<b>移除軌跡的移動力（MP）</b>與野戰梯隊戰力（紅塊 1,000人/顆、黑塊 300人、白塊 2,500人、藍塊 3,000人）。",
+          "在《四渡赤水》v3.1 中，<b>收束點（圓柱，算 0 段）</b>代表位置暴露的部隊；<b>行軍木條（每隊最多 15 根，無方向不分頭尾）</b>則是橫跨數百里、讓敵軍摸不清虛實的巨型情報迷陣（看看場上紅九軍團橫跨赤水河的 <b>8 根紅木條</b>與黔軍橫貫黔北的 <b>7 根白木條</b>）！四色 <b>10mm 木塊</b>同時代表真實兵力、<b>移除軌跡的移動力（MP）</b>與野戰梯隊戰力。",
         actionHtml:
-          "請觀察古藺（<b>1406</b>）的 <b>R1 紅一軍團圓柱</b>（林彪、彭德懷，<b>8 顆紅木塊 ≈ 8,000 人</b> → 分 3 個梯隊、移除軌跡 <b>4 MP</b>），點擊下方按鈕開始演練！",
+          "請觀察古藺（<b>1406</b>）的 <b>R1 紅一軍團圓柱</b>（林彪、彭德懷，<b>8 顆紅木塊 ≈ 8,000 人</b> → 分 3 個梯隊、移除軌跡 <b>4 MP</b>），點擊下方按鈕開始鋪設橫跨川黔的大迂迴長軌！",
         ctaLabel: "▶ 開始第 1 動：選取古藺林彪圓柱",
         onCta: () => {
           TUT.introAcked = true;
@@ -171,51 +176,112 @@
         };
       }
       if (!st.marchDraft) {
+        const shortCount = tfR1 ? ENG.getStickCount(tfR1) : 0;
         return {
           step: 2,
-          focusHex: "1406",
-          hexes: ["1406", "1506"],
+          focusHex: tfR1 && tfR1.hexes.length > 0 ? tfR1.hexes[tfR1.hexes.length - 1] : "1406",
+          hexes: shortCount > 0 ? [tfR1.hexes[0], tfR1.hexes[tfR1.hexes.length - 1]] : ["1406", "1506"],
           selectors: ['[data-act-id="march"]'],
-          title: "發動【1. 行軍佈勢】：鋪設情報軌跡完全不花 MP！",
+          title:
+            shortCount > 0
+              ? `目前僅鋪 ${shortCount} 根木條太短啦！再次點【1. 行軍佈勢】拉出 9 根大迂迴長軌`
+              : "發動【1. 行軍佈勢】：免花 MP 從兩端拉出橫跨川黔 9 根木條大迷陣！",
           concept:
-            "核心鐵律：<b>鋪設行軍木條（畫出可能動向）完全不消耗 MP，跨河鋪設也完全不擲骰！</b>只要場上未滿 15 根木條，即可自由延伸並<b>保留主動權</b>。",
+            "核心鐵律：<b>鋪設行軍木條完全不消耗 MP，跨河鋪設也完全不擲骰！</b>只鋪兩三根木條等於告訴敵軍你在哪裡——真正的《大西洋追逐戰》與四渡赤水打法，是<b>一口氣從兩端鋪出 8～12 根長軌跡</b>：既拉高「航跡總數」讓敵軍搜索與空襲落空，又讓敵軍分不清你要西入四川還是東襲婁山關！",
           actionHtml: "請點擊下方行動列的 <b>【1. 行軍佈勢（免MP鋪軌）】</b>！",
         };
       }
-      const has1506 = tfR1.hexes.includes("1506");
-      const has1606 = tfR1.hexes.includes("1606");
-      if (!has1506) {
-        return {
-          step: 2,
-          focusHex: "1506",
-          hexes: ["1506"],
-          selectors: [],
-          title: "點擊渡口格【1506 太平渡】跨河鋪設木條（免擲骰！）",
+
+      const routePlan = [
+        {
+          hex: "1506",
+          title: "東端跨河（第 2/9 根）：點擊【1506 太平渡】免擲骰渡過赤水河！",
           concept:
-            "看！原格 <b>1406 古藺</b> 的圓柱已換成<b>第 1 根紅木條</b>。現在跨越赤水河鋪設木條<b>完全不需擲骰、不扣 MP</b>（擲骰是在之後「移除跨河軌跡」收束位置時才發生）！",
-          actionHtml: "請直接點擊地圖上橘框高亮的 <b>【1506 太平渡（🌉 跨太平渡）】</b>！",
-        };
-      }
-      if (!has1606) {
-        return {
-          step: 2,
-          focusHex: "1606",
-          hexes: ["1606"],
-          selectors: [],
-          title: "繼續延伸至東岸【1606 仁懷】（注意兩端皆有綠框可延伸！）",
+            "原格 <b>1406 古藺</b> 的圓柱已換成<b>第 1 根紅木條</b>。跨河鋪設木條<b>完全不需擲骰、不扣 MP</b>（擲骰是在之後「移除跨河軌跡」收束位置時才發生）！",
+          action: "請點擊橘框高亮的渡口格 <b>【1506 太平渡（🌉 跨太平渡）】</b>！",
+        },
+        {
+          hex: "1606",
+          title: "東端推進（第 3/9 根）：點擊【1606 仁懷】登上赤水東岸！",
+          concept: "不要停在岸邊！既然鋪設軌跡 0 MP，我們要一路向東北部深遠迂迴，包抄婁山關側背！",
+          action: "請點擊綠框 <b>【1606 仁懷（＋鋪設木條）】</b>！",
+        },
+        {
+          hex: "1605",
+          title: "東端北折（第 4/9 根）：延伸至【1605 習水】拉開戰略縱深！",
+          concept: "木條越長，之後敵軍搜索或空襲我們時的<b>「航跡總數」</b>就越大、越容易落空（MISS）！",
+          action: "請點擊北側綠框 <b>【1605 習水】</b>！",
+        },
+        {
+          hex: "1705",
+          title: "遮斷川黔路（第 5/9 根）：延伸至【1705 松坎】切斷北段公路！",
+          concept: "紅一軍團木條已繞過桐梓北翼，直插川黔公路咽喉松坎！",
+          action: "請點擊東側綠框 <b>【1705 松坎】</b>！",
+        },
+        {
+          hex: "1805",
+          title: "翻越婁山東麓（第 6/9 根）：延伸至【1805】大迂迴包抄！",
+          concept: "繼續向東翼展開，讓黔軍完全摸不清紅軍主攻方向！",
+          action: "請點擊東側綠框 <b>【1805】</b>！",
+        },
+        {
+          hex: "1806",
+          title: "進抵婁山關東翼（第 7/9 根）：延伸至【1806 綏陽】完成東路包抄！",
+          concept: "東端已悄然抵近婁山關（1707）東側鄰格綏陽！接下來我們要體驗無方向木條最精妙的<b>「從西端反向延伸」</b>！",
+          action: "請點擊南側綠框 <b>【1806 綏陽】</b>！",
+        },
+        {
+          hex: "1306",
+          title: "★ 雙端延伸驚喜（第 8/9 根）：從西端【1406 古藺】反向鋪往川南【1306 敘永】！",
           concept:
-            "仔細看地圖：軌跡是<b>無方向性</b>的，<b>1406 西端與 1506 東端同時亮起可延伸格</b>，代表您可以從軌跡任意一端（甚至兩端同時）拉長迷霧線！",
-          actionHtml: "請點擊東岸綠框 <b>【1606 仁懷（＋鋪設木條）】</b> 推進上岸！",
-        };
+            "看鏡頭已移回西端古藺！<b>因為軌跡無方向不分頭尾，您可以同時從西端往四川延伸製造「紅軍西進川南」的假象！</b>敵軍面對這條橫跨兩省的長蛇陣將徹底迷失！",
+          action: "請點擊西側綠框 <b>【1306 敘永（＋鋪設木條）】</b> 從另一端反向延伸！",
+        },
+        {
+          hex: "1206",
+          title: "聲東擊西成形（第 9/9 根）：再從西端延伸至滇北【1206 扎西】！",
+          concept:
+            "一口氣鋪出西起滇北扎西（1206）、中跨赤水太平渡（1506）、東抵黔北綏陽（1806）的 <b>9 根紅木條巨型情報迷霧線</b>——而且消耗了 <b>0 MP</b>！",
+          action: "請點擊西側綠框 <b>【1206 扎西】</b> 完成 9 根木條跨省大迷陣！",
+        },
+      ];
+
+      const legalExts = ENG.getLegalTrajectoryExtensions(tfR1);
+      if (tfR1.hexes.length < 9) {
+        const nextStep = routePlan.find((s) => !tfR1.hexes.includes(s.hex) && legalExts.some((e) => e.hexId === s.hex));
+        if (nextStep) {
+          return {
+            step: 2,
+            focusHex: nextStep.hex,
+            hexes: [nextStep.hex],
+            selectors: [],
+            title: nextStep.title,
+            concept: nextStep.concept,
+            actionHtml: nextStep.action,
+          };
+        }
+        if (tfR1.hexes.length < 8 && legalExts.length > 0) {
+          const fallbackHexes = legalExts.slice(0, 2).map((e) => e.hexId);
+          return {
+            step: 2,
+            focusHex: fallbackHexes[0],
+            hexes: fallbackHexes,
+            selectors: [],
+            title: `繼續延伸長軌跡（目前 ${tfR1.hexes.length}/9 根木條，免花 MP！）`,
+            concept: "請從軌跡兩端任一綠框繼續拉長迷霧線至至少 8～9 根木條！",
+            actionHtml: `請點選高亮綠框格（如 <b>${fallbackHexes.join(" 或 ")}</b>）繼續鋪設木條！`,
+          };
+        }
       }
+
       return {
         step: 2,
         focusHex: "1606",
         hexes: [],
         selectors: ["#btnCommitMarch"],
-        title: "完成鋪設無方向情報軌跡並保留主動權",
+        title: `壯觀！已完成 ${tfR1.hexes.length} 根木條跨省雙端大迂迴並保留主動權`,
         concept:
-          "太棒了！R1 已鋪出 <b>1406 ↔ 1606</b> 的紅木條軌跡（您也可以多點幾格體驗兩端延伸，上限 15 根；建議先停在 1606 仁懷保留奇兵彈性）。",
+          `看地圖上橫跨川滇黔的 <b>${tfR1.hexes.length} 根紅木條（${tfR1.hexes[0]} ↔ ${tfR1.hexes[tfR1.hexes.length - 1]}）</b>！不僅東翼已暗抵婁山關側背，龐大的航跡總數更將在稍後保護紅一軍團免遭國軍搜索命中！`,
         actionHtml: "請點擊下方金色按鈕 <b>【✓ 確認鋪設（保權）】</b> 完成佈勢（紅方繼續保有主動權）！",
       };
     }
@@ -294,11 +360,11 @@
       return {
         step: 4,
         focusHex: "1707",
-        hexes: ["1707", "1709"],
+        hexes: ["1707", "1610"],
         selectors: needOpenMobileDrawer ? ['[data-tab="tfs"]', "#mobileTfChip"] : ['[data-hq-skill="曾希聖"]'],
-        title: "將領特技與無線電破譯：發動曾希聖【二局破密】掛上情報！",
+        title: "將領特技與無線電破譯：發動曾希聖【二局破密】鎖定敵 7 根白木條防線！",
         concept:
-          "看 <b>1708↔1707</b> 的王家烈白木條軌跡（W3）：敵方處於軌跡狀態時無法直接圍殲野戰，必須先在其木條掛上<b>「情報」</b>標記！（注意南邊 1709 的 <b>? 未辨識藍圓柱</b>在真正進野戰或受命中前，永遠保持戰場迷霧不提前翻開！）",
+          "看橫貫黔北 <b>1508 打鼓新場 ↔ 1707 婁山關 ↔ 1908</b> 的王家烈 <b>7 根白木條長防線（W3）</b>：敵方處於長軌跡迷霧時無法直接圍殲野戰，必須先在其木條掛上<b>「情報」</b>標記！（注意南邊 1610 貴陽的 <b>? 未辨識藍圓柱</b>在真正進野戰或受命中前，永遠保持戰場迷霧不提前翻開！）",
         actionHtml: needOpenMobileDrawer
           ? "手機版請點底部 <b>【🚩 縱隊特技】</b>（或點下方按鈕打開面板），發動總部<b>「★ 曾希聖：二局破密」</b>截獲敵電台掛上情報！"
           : "請點擊左側【縱隊展示板】頂部總部督戰區的 <b>【★ 曾希聖：二局破密 (1)】</b>，直接對婁山關黔軍木條掛上金色<b>「情報」</b>標記！",
@@ -326,42 +392,44 @@
             actionHtml: `請點擊地圖綠框或下方按鈕 <b>【📍 放於 ${pickHex}】</b> 放置羅炳輝圓柱並移交主動權！`,
           };
         }
-        const hasWest1405 = tfR4 && tfR4.hexes.includes("1405");
-        const recHex = hasWest1405 ? "1405" : "1506";
+        const westOrder = ["1205", "1305", "1404", "1505", "1507"];
+        const remEnds = ENG.getRemovableEnds(tl);
+        const recEnd = westOrder.map((h) => remEnds.find((e) => e.hexId === h)).find(Boolean) || remEnds[0];
+        const recHex = recEnd ? recEnd.hexId : "1205";
         return {
           step: 5,
           focusHex: recHex,
-          hexes: ENG.getRemovableEnds(tl).map((e) => e.hexId),
+          hexes: remEnds.map((e) => e.hexId),
           selectors: [`[data-tl-rem="${recHex}"]`, "#btnAutoTimeLapse"],
-          title: `時間推移拔除木條（跨河擲出 ${tl.initialMp} MP，剩餘 ${tl.mpLeft} MP）`,
+          title: `時間推移拔除長軌舊尾（跨河擲出 ${tl.initialMp} MP，剩 ${tl.mpLeft} MP・場上 ${tfR4.hexes.length} 根）`,
           concept:
-            "<b>這才是移動力（MP）的真正用途！</b>未跨河軌跡用木塊公式 MP，而 R4 橫跨赤水河所以剛擲了<b>純 1d6 作為可用 MP</b>！您可從兩端任意拔除（平地/下山 1 MP；<b>1506 太平渡 L1 拔往 1606 仁懷 L2 無公路上山需 2 MP</b>）。想過河東進，就要拔掉<b>西岸舊端（1405→1506）</b>！",
-          actionHtml: `請點擊地圖橘紅框或下方 <b>【✂ 拔 ${recHex}】</b> 逐步拔除西岸舊木條（或點【⚡ 自動拔除】）！`,
+            "<b>這才是移動力（MP）的真正用途！</b>R4 原本 <b>8 根紅木條（1205 興文 ↔ 1507 茅台）</b>橫跨赤水河，所以剛擲了<b>純 1d6 作為可用 MP</b>！想把部隊收過赤水河東岸並繼續保持軌跡隱蔽，就一路拔掉<b>川南西岸舊尾（1205→1305→1404 上山跨赤水渡 2MP→1505）</b>！（若把木條全拔光剩 0 根，則可在剛拔除的任意格放圓柱。）",
+          actionHtml: `請點擊地圖橘紅框或下方 <b>【✂ 拔 ${recHex}】</b> 逐步拔除西岸舊木條過河（或點【⚡ 自動拔除】）！`,
         };
       }
 
       if (uiSt.selectedTfId !== "TF-R4") {
         return {
           step: 5,
-          focusHex: "1506",
-          hexes: ["1405", "1506", "1606"],
+          focusHex: "1404",
+          hexes: ["1205", "1404", "1505", "1607"],
           selectors: ['[data-tf-card="TF-R4"]', "#mChipCycleBtn"],
-          title: "選取橫跨赤水河的【R4 羅炳輝 3 根木條軌跡】",
+          title: "選取橫跨赤水河的【R4 羅炳輝 8 根紅木條長軌跡】",
           concept:
-            "每支縱隊木條上限只有 <b>15 根</b>。想收回木條並把部隊收束過河，就要執行<b>時間推移（如【2. 休整收攏】）</b>。注意 R4（4 顆紅木塊＝4,000人，平時 6 MP）目前 3 根木條 <b>1405—1506—1606</b> 正橫跨赤水河！",
-          actionHtml: "請點擊地圖上的 <b>R4 紅木條（1405 / 1506）</b>，或點下方快捷鈕選取羅炳輝紅九軍團。",
-          ctaLabel: "🎯 選取跨河中的 R4 羅炳輝軌跡",
+            "每支縱隊木條上限只有 <b>15 根</b>。當木條拉得很長、想收回木條並把部隊真正收過河岸時，就要執行<b>時間推移（如【2. 休整收攏】）</b>。看 R4（4 顆紅木塊＝4,000人，平時 6 MP）目前 <b>8 根紅木條（1205 興文 ↔ 1507 茅台）</b>正橫跨赤水河！",
+          actionHtml: "請點擊地圖上的 <b>R4 紅木條（如 1404 赤水縣／1205 興文）</b>，或點下方快捷鈕選取羅炳輝紅九軍團。",
+          ctaLabel: "🎯 選取 8 根跨河長軌 R4 羅炳輝隊",
           onCta: () => UI && UI.selectTF("TF-R4", true),
         };
       }
       return {
         step: 5,
-        focusHex: "1506",
-        hexes: ["1405", "1506", "1606"],
+        focusHex: "1404",
+        hexes: ["1205", "1404", "1505"],
         selectors: ['[data-act-id="pass"]'],
-        title: "發動【2. 休整收攏】：擲 1d6 跨河移除木條並移交主動權",
+        title: "發動【2. 休整收攏】：擲 1d6 拔除 8 根長軌的川南西岸舊尾並移交主動權",
         concept:
-          "當軌跡<b>未跨河</b>時直接用木塊公式 MP 拔木條；但<b>只要當前軌跡橫跨河流渡口，時間推移一律改擲純 1d6（1～6 MP）</b>決定能拔掉幾根木條！完成後會將<b>主動權移交對手</b>。",
+          "當軌跡<b>未跨河</b>時直接用木塊公式 MP 拔木條；但<b>只要當前軌跡橫跨河流渡口，時間推移一律改擲純 1d6（1～6 MP）</b>決定能拔掉幾根木條！完成後會將<b>主動權移交對手（IC）</b>。",
         actionHtml: "請點擊下方行動列的 <b>【2. 休整收攏（跨河擲1d6拔木條）】</b>！",
       };
     }
@@ -400,23 +468,23 @@
         return {
           step: 6,
           focusHex: "1606",
-          hexes: ["1709", "1606"],
+          hexes: ["1610", "1705"],
           selectors: ["#btnAiStep"],
-          title: "虛擬對手連續行動（第 2 動）：行軍佈勢保權，國方繼續查《行動表》！",
+          title: `虛擬對手連續行動（第 2 動）：貴陽北援軍一口氣鋪出 ${tfB2.hexes.length} 根藍木條並保權！`,
           concept:
-            "看！國方第 1 動執行<b>【行軍佈勢】</b>鋪出 5 根藍木條追至仁懷（1606）後，<b>因為本作不是「一人走一步」的輪流制，行軍佈勢不會移交主動權，國方仍持有主動權並將立即再擲骰查《行動表》執行第 2 動！</b>",
+            `震撼吧！國方北援軍從貴陽（1610）跨烏江一口氣北上鋪出 <b>${tfB2.hexes.length} 根藍木條長軌</b>追抵松坎（1705）！因為本作不是「一人走一步」的輪流制，<b>行軍佈勢保留主動權，國方將立即再擲骰發動【搜索包抄】</b>——而我們剛才鋪出的 9 根紅木條長軌將把「航跡總數」拉高到 16+ 欄，讓國軍在大山迷霧中撲空！`,
           actionHtml: "請<b>再點一次</b>下方金色按鈕 <b>【▶ AI 下一步】</b>，看國方緊接著發動【搜索包抄】！",
         };
       }
       return {
         step: 6,
-        focusHex: "1708",
-        hexes: ["1709", "1708"],
+        focusHex: "1709",
+        hexes: ["1610", "1708"],
         selectors: ["#btnAiStep"],
-        title: "非輪流制主動權：觀看國方 AI 查《行動表》連續行動（第 1 動）",
+        title: "非輪流制主動權：觀看貴陽國方 AI 查《行動表》連續長程鋪軌（第 1 動）",
         concept:
-          "觀察頂部狀態列：剛才休整收攏將<b>主動權移交（IC）給了【國方】</b>！請記住：<b>誰持有主動權，誰就能連續執行一個又一個行動</b>（AI 鋪設軌跡後同樣保留主動權繼續擲骰），直到休整移交或被對手奪走主動權！",
-        actionHtml: "請點擊下方金色按鈕 <b>【▶ AI 下一步】</b> 觀看國方 AI 執行第 1 動！",
+          "觀察頂部狀態列：剛才休整收攏將<b>主動權移交（IC）給了【國方】</b>！請記住：<b>誰持有主動權，誰就能連續執行一個又一個行動</b>（AI 鋪設長軌跡後同樣保留主動權繼續擲骰），直到休整移交或被對手奪走主動權！",
+        actionHtml: "請點擊下方金色按鈕 <b>【▶ AI 下一步】</b> 觀看貴陽國軍跨烏江長程北援！",
       };
     }
 
@@ -462,12 +530,12 @@
       return {
         step: 7,
         focusHex: "1707",
-        hexes: ["1707", "1708"],
+        hexes: ["1508", "1707", "1908"],
         selectors: ['[data-act-id="signals"]'],
-        title: "發動【4. 情報鎖定】將王家烈軌跡釘死為 1707 婁山關圓柱！",
+        title: "發動【4. 情報鎖定】：一鍵收束王家烈 7 根白木條防線，釘死於 1707 婁山關圓柱！",
         concept:
-          "想對敵軍發動決戰【6. 圍殲交戰】進入野戰板，<b>目標必須是收束點（圓柱）</b>！剛才我方已成功奪回主動權，且曾希聖已在 <b>1707 婁山關</b> 白木條掛上「情報」，現在按<b>【4. 情報鎖定】</b>即可把王家烈整條軌跡強制收束為 1707 圓柱！",
-        actionHtml: "請點擊下方行動列的 <b>【4. 情報鎖定（強轉敵圓柱）】</b>，再點選 <b>1707 婁山關</b>！",
+          "想對敵軍發動決戰【6. 圍殲交戰】進入野戰板，<b>目標必須是收束點（圓柱）</b>！現在曾希聖已在王家烈橫貫黔北的 <b>7 根白木條防線（1508 ↔ 1707 ↔ 1908）</b>掛上「情報」，按下<b>【4. 情報鎖定】</b>即可瞬間拔光他全部 7 根白木條、強制收束為 <b>1707 婁山關圓柱</b>！",
+        actionHtml: "請點擊下方行動列的 <b>【4. 情報鎖定（強轉敵圓柱）】</b>！",
       };
     }
 
@@ -503,23 +571,24 @@
         };
       }
       const selTF = ENG.getTF(uiSt.selectedTfId);
-      const wantR1 = Boolean(
-        tfR1 && !tfR1.eliminated && tfR1.hexes.some((h) => window.GAME_DATA.hexes["1707"].nb.includes(h))
-      );
+      const wantR1 = r1CanReach1707;
       const readyToMarch1707 = wantR1
         ? selTF && selTF.id === "TF-R1"
-        : selTF && selTF.side === "red" && selTF.hexes.some((h) => window.GAME_DATA.hexes["1707"].nb.includes(h));
+        : selTF &&
+          selTF.side === "red" &&
+          selTF.hexes.length < 15 &&
+          [selTF.hexes[0], selTF.hexes[selTF.hexes.length - 1]].some((h) => window.GAME_DATA.hexes["1707"].nb.includes(h));
       if (!readyToMarch1707) {
         const pickId = wantR1 ? "TF-R1" : "TF-R3";
         return {
           step: 8,
           focusHex: "1707",
-          hexes: ["1606", "1706", "1707"],
+          hexes: ["1806", "1706", "1707"],
           selectors: [`[data-tf-card="${pickId}"]`, "#mChipCycleBtn"],
-          title: "選取鄰近婁山關的林彪主力（R1）準備進關決戰",
+          title: "選取東翼已迂迴至綏陽（1806）的林彪主力（R1）準備奇襲婁山關！",
           concept:
-            "王家烈已被釘死為 <b>1707 婁山關圓柱</b>！推薦選取擁有 <b>8 顆紅木塊（3+3+2 三個戰鬥梯隊）</b> 的 R1 紅一軍團踏入 1707 攻關！",
-          actionHtml: "請點選 <b>R1（仁懷端點）</b> 或點下方快捷鈕一鍵選取林彪主力。",
+            "王家烈 7 根白木條已被釘死為 <b>1707 婁山關圓柱</b>！看我們第 2 步鋪出的 R1 大迂迴長軌東端正好位於鄰格 <b>1806 綏陽</b>——擁有 <b>8 顆紅木塊（3+3+2 三個戰鬥梯隊）</b> 的林彪主力隨時可從東翼殺入婁山關！",
+          actionHtml: "請點選 <b>R1（1806 綏陽端點）</b> 或點下方快捷鈕一鍵選取林彪主力。",
           ctaLabel: `🎯 選取 ${pickId === "TF-R1" ? "R1 紅一軍團（8塊・三梯隊）" : "R3 陳賡幹部團"}`,
           onCta: () => UI && UI.selectTF(pickId, true),
         };
@@ -770,7 +839,7 @@
     el.classList.toggle("over-modal", modalOpen);
     document.body.classList.toggle("tut-modal-open", modalOpen && !TUT.collapsed);
 
-    const stepKey = `${info.step}-${info.graduated ? "grad" : "run"}`;
+    const stepKey = `${info.step}-${info.focusHex || ""}-${info.graduated ? "grad" : "run"}`;
     if (TUT.lastFocusedStepKey !== stepKey) {
       TUT.lastFocusedStepKey = stepKey;
       if (!modalOpen && info.focusHex && UI) {
