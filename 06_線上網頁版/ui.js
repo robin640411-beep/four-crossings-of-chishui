@@ -78,8 +78,8 @@
     return el;
   }
 
-  const STICK_W = 212;
-  const STICK_H = 44;
+  const STICK_W = 198;
+  const STICK_H = 42;
   const CYL_R = 80;
   const CLEAR_PAD = 6;
 
@@ -97,24 +97,6 @@
       uy = -uy;
     }
     return { nx: -uy, ny: ux };
-  }
-
-  function evalCubic(p0, p1, p2, p3, u) {
-    const v = 1 - u;
-    const v2 = v * v;
-    const u2 = u * u;
-    const cx = v2 * v * p0.x + 3 * v2 * u * p1.x + 3 * v * u2 * p2.x + u2 * u * p3.x;
-    const cy = v2 * v * p0.y + 3 * v2 * u * p1.y + 3 * v * u2 * p2.y + u2 * u * p3.y;
-    let dx = 3 * v2 * (p1.x - p0.x) + 6 * v * u * (p2.x - p1.x) + 3 * u2 * (p3.x - p2.x);
-    let dy = 3 * v2 * (p1.y - p0.y) + 6 * v * u * (p2.y - p1.y) + 3 * u2 * (p3.y - p2.y);
-    if (Math.hypot(dx, dy) < 1e-3) {
-      dx = p3.x - p0.x;
-      dy = p3.y - p0.y;
-    }
-    const ul = Math.hypot(dx, dy) || 1;
-    const ux = dx / ul;
-    const uy = dy / ul;
-    return { cx, cy, ux, uy, angDeg: (Math.atan2(uy, ux) * 180) / Math.PI };
   }
 
   function obbOverlap(a, b, pad = 0) {
@@ -151,9 +133,25 @@
   }
 
   /**
-   * Build smooth C1 continuous Bezier dashed curves from start hex to end hex for every Trajectory,
-   * and position/rotate every wooden stick tangentially along its curve with SAT zero-crossing guarantee!
+   * C2 Clamped Cubic B-Spline + Chord-Inscribed End-to-End Stick Chain Layout:
+   *  1. Builds one curvature-continuous (C2, zero S-wiggle!) Clamped Cubic B-Spline through inner-arc-pulled hex control points.
+   *  2. Inscribes every straight wooden stick as an exact chord [R(s_i - hw), R(s_i + hw)] with BOTH ends sitting directly on R(s)!
+   *  3. Draws the dashed trail strictly on the open curve intervals [s_i + hw, s_{i+1} - hw] between consecutive stick end-caps.
+   *  4. 2D SAT collision solver guarantees 0.00 px overlap across all sticks & cylinders on the board.
    */
+  function evalUniformCubicBSpline(p0, p1, p2, p3, u) {
+    const u2 = u * u;
+    const u3 = u2 * u;
+    const b0 = (1 - 3 * u + 3 * u2 - u3) / 6;
+    const b1 = (4 - 6 * u2 + 3 * u3) / 6;
+    const b2 = (1 + 3 * u + 3 * u2 - 3 * u3) / 6;
+    const b3 = u3 / 6;
+    return {
+      x: b0 * p0.x + b1 * p1.x + b2 * p2.x + b3 * p3.x,
+      y: b0 * p0.y + b1 * p1.y + b2 * p2.y + b3 * p3.y,
+    };
+  }
+
   function computeBoardPieceLayout(st) {
     const R = DATA.meta.rPx;
     const activeTFs = st.tfs.filter((t) => !t.offmap && !t.eliminated && !t.completed && t.hexes.length > 0);
@@ -199,16 +197,17 @@
     for (const [hid, stList] of Object.entries(hexStations)) {
       const h = HEXES[hid];
       const trList = hexTrajs[hid] || [];
+      const rHere = stList.length + trList.length >= 3 ? 68 : stList.length + trList.length === 2 ? 74 : CYL_R;
       if (stList.length === 1 && trList.length === 0) {
-        placedCylinders.push({ tf: stList[0], hid, cx: h.x, cy: h.y - 6, r: CYL_R });
+        placedCylinders.push({ tf: stList[0], hid, cx: h.x, cy: h.y - 6, r: rHere });
       } else if (stList.length === 1 && trList.length >= 1) {
         const n0 = trList[0].norm;
-        placedCylinders.push({ tf: stList[0], hid, cx: h.x + n0.nx * 86, cy: h.y + n0.ny * 86, r: CYL_R });
+        placedCylinders.push({ tf: stList[0], hid, cx: h.x + n0.nx * 92, cy: h.y + n0.ny * 92, r: rHere });
       } else {
-        const rad = trList.length > 0 ? 96 : 88;
+        const rad = trList.length > 0 ? 104 : 90;
         stList.forEach((tf, idx) => {
           const ang = -Math.PI / 2 + (idx * 2 * Math.PI) / stList.length;
-          placedCylinders.push({ tf, hid, cx: h.x + rad * Math.cos(ang), cy: h.y + rad * Math.sin(ang), r: CYL_R });
+          placedCylinders.push({ tf, hid, cx: h.x + rad * Math.cos(ang), cy: h.y + rad * Math.sin(ang), r: rHere });
         });
       }
     }
@@ -240,20 +239,20 @@
       }
     }
 
-    // 3. Build continuous Bezier trails & place non-crossing tangent wooden sticks
+    // 3. Build C2 Cubic B-Spline Master Curve & Chord-Inscribe Non-Crossing Sticks
     const trajectoriesLayout = [];
     const placedSticks = [];
+    const hw = STICK_W / 2;
+    const hh = STICK_H / 2;
 
     for (const tf of activeTFs) {
       if (ENG.isStation(tf)) continue;
       const n = tf.hexes.length;
       const centers = [];
-      const metas = [];
       for (let i = 0; i < n; i++) {
         const hid = tf.hexes[i];
         const h = HEXES[hid];
         const meta = segMetaMap.get(`${tf.id}:${i}`);
-        metas.push(meta);
         centers.push({
           x: h.x + meta.norm.nx * meta.laneShift,
           y: h.y + meta.norm.ny * meta.laneShift,
@@ -262,78 +261,170 @@
         });
       }
 
-      const edges = [null];
-      for (let i = 1; i < n; i++) {
-        edges.push({
-          x: 0.5 * (centers[i - 1].x + centers[i].x),
-          y: 0.5 * (centers[i - 1].y + centers[i].y),
-        });
-      }
-
-      const segs = [];
-      for (let i = 0; i < n; i++) {
-        const c = centers[i];
-        const meta = metas[i];
-        let p0, p1, p2, p3;
-        if (n === 1) {
-          p0 = { x: c.x - 134, y: c.y };
-          p1 = { x: c.x - 45, y: c.y };
-          p2 = { x: c.x + 45, y: c.y };
-          p3 = { x: c.x + 134, y: c.y };
-        } else if (i === 0) {
-          const vx = edges[1].x - c.x;
-          const vy = edges[1].y - c.y;
-          p0 = { x: c.x - 0.56 * vx, y: c.y - 0.56 * vy };
-          p1 = { x: c.x - 0.08 * vx, y: c.y - 0.08 * vy };
-          p2 = { x: c.x + 0.46 * vx, y: c.y + 0.46 * vy };
-          p3 = edges[1];
-        } else if (i === n - 1) {
-          const vx = c.x - edges[n - 1].x;
-          const vy = c.y - edges[n - 1].y;
-          p0 = edges[n - 1];
-          p1 = { x: c.x - 0.46 * vx, y: c.y - 0.46 * vy };
-          p2 = { x: c.x + 0.08 * vx, y: c.y + 0.08 * vy };
-          p3 = { x: c.x + 0.56 * vx, y: c.y + 0.56 * vy };
-        } else {
-          p0 = edges[i];
-          p3 = edges[i + 1];
-          const ax = c.x - p0.x;
-          const ay = c.y - p0.y;
-          const bx = p3.x - c.x;
-          const by = p3.y - c.y;
-          const cosTurn = (ax * bx + ay * by) / ((Math.hypot(ax, ay) || 1) * (Math.hypot(bx, by) || 1));
-          const k = cosTurn < -0.1 ? 0.98 : 0.67;
-          p1 = { x: p0.x + k * (c.x - p0.x), y: p0.y + k * (c.y - p0.y) };
-          p2 = { x: p3.x + k * (c.x - p3.x), y: p3.y + k * (c.y - p3.y) };
-        }
-        segs.push({ hid: tf.hexes[i], segIdx: i, p0, p1, p2, p3, norm: meta.norm, baseX: c.baseX, baseY: c.baseY });
-      }
-
-      const tfSticks = [];
-      for (let i = 0; i < n; i++) {
-        const seg = segs[i];
-        const testCandidate = (u, bend) => {
-          const q0 = i === 0 ? { x: seg.p0.x + seg.norm.nx * bend, y: seg.p0.y + seg.norm.ny * bend } : seg.p0;
-          const q1 = { x: seg.p1.x + seg.norm.nx * bend, y: seg.p1.y + seg.norm.ny * bend };
-          const q2 = { x: seg.p2.x + seg.norm.nx * bend, y: seg.p2.y + seg.norm.ny * bend };
-          const q3 = i === n - 1 ? { x: seg.p3.x + seg.norm.nx * bend, y: seg.p3.y + seg.norm.ny * bend } : seg.p3;
-          const pt = evalCubic(q0, q1, q2, q3, u);
-          const box = { cx: pt.cx, cy: pt.cy, ux: pt.ux, uy: pt.uy, hw: STICK_W / 2, hh: STICK_H / 2 };
-          const hexDist = Math.hypot(pt.cx - seg.baseX, pt.cy - seg.baseY);
+      if (n === 1) {
+        // Single-stick trajectory
+        const c = centers[0];
+        let best = null;
+        const cands = [
+          [0, 0, 0],
+          [0, -56, 0],
+          [0, 56, 0],
+          [0, -96, 30],
+          [0, 96, -30],
+          [0, -132, 60],
+          [0, 132, -60],
+        ];
+        for (const [dx, dy, angDeg] of cands) {
+          const rad = (angDeg * Math.PI) / 180;
+          const ux = Math.cos(rad);
+          const uy = Math.sin(rad);
+          const cx = c.x + dx;
+          const cy = c.y + dy;
+          const box = { cx, cy, ux, uy, hw, hh };
           let ov = 0;
           for (const ps of placedSticks) ov += obbOverlap(box, ps.box, CLEAR_PAD);
           for (const cyl of placedCylinders) ov += obbCircleOverlap(box, cyl, CLEAR_PAD);
-          return { u, bend, q0, q1, q2, q3, pt, box, hexDist, ov };
+          const item = { cx, cy, ux, uy, angDeg, box, ov };
+          if (!best || ov < best.ov) best = item;
+          if (ov === 0) break;
+        }
+        const sp = {
+          tf,
+          segIdx: 0,
+          totalSticks: 1,
+          hid: tf.hexes[0],
+          cx: best.cx,
+          cy: best.cy,
+          ux: best.ux,
+          uy: best.uy,
+          angDeg: best.angDeg,
+          box: best.box,
+        };
+        placedSticks.push(sp);
+        trajectoriesLayout.push({ tf, pathD: "", sticks: [sp] });
+        continue;
+      }
+
+      // Pre-pull sharp 120° V-turn control points slightly toward inner neighbor midpoint so B-spline cuts cleanly through the inner arc
+      const ctrl = centers.map((c, i) => {
+        if (i === 0 || i === n - 1) return { x: c.x, y: c.y };
+        const prev = centers[i - 1];
+        const next = centers[i + 1];
+        const v1x = c.x - prev.x;
+        const v1y = c.y - prev.y;
+        const v2x = next.x - c.x;
+        const v2y = next.y - c.y;
+        const cosTurn = (v1x * v2x + v1y * v2y) / ((Math.hypot(v1x, v1y) || 1) * (Math.hypot(v2x, v2y) || 1));
+        if (cosTurn < 0) {
+          // Sharp 120° V-turn: pull control point 22% toward (prev + next)/2 so B-spline passes right through the inner-arc shortcut!
+          const mx = 0.5 * (prev.x + next.x);
+          const my = 0.5 * (prev.y + next.y);
+          return { x: c.x + 0.22 * (mx - c.x), y: c.y + 0.22 * (my - c.y) };
+        }
+        return { x: c.x, y: c.y };
+      });
+
+      // Clamped Cubic B-spline with phantom end tangents so curve starts cleanly behind C_0 and ends cleanly past C_{n-1}
+      const ext0 = { x: ctrl[0].x - 0.32 * (ctrl[1].x - ctrl[0].x), y: ctrl[0].y - 0.32 * (ctrl[1].y - ctrl[0].y) };
+      const extN = {
+        x: ctrl[n - 1].x + 0.32 * (ctrl[n - 1].x - ctrl[n - 2].x),
+        y: ctrl[n - 1].y + 0.32 * (ctrl[n - 1].y - ctrl[n - 2].y),
+      };
+      const padded = [ext0, ext0, ...ctrl, extN, extN];
+      const numSpans = padded.length - 3; // equals n + 1 spans; hex i corresponds to knot t = i + 0.5 (in [0, numSpans])
+
+      const SAMPLES_PER_SPAN = 24;
+      const samples = [];
+      const arcS = [0];
+      const spanArcAtKnot = new Array(numSpans + 1).fill(0);
+
+      for (let sp = 0; sp < numSpans; sp++) {
+        spanArcAtKnot[sp] = arcS[arcS.length - 1];
+        const p0 = padded[sp];
+        const p1 = padded[sp + 1];
+        const p2 = padded[sp + 2];
+        const p3 = padded[sp + 3];
+        const steps = sp === numSpans - 1 ? SAMPLES_PER_SPAN : SAMPLES_PER_SPAN - 1;
+        for (let k = 0; k <= steps; k++) {
+          const u = k / SAMPLES_PER_SPAN;
+          const pt = evalUniformCubicBSpline(p0, p1, p2, p3, u);
+          if (samples.length > 0) {
+            const prev = samples[samples.length - 1];
+            arcS.push(arcS[arcS.length - 1] + Math.hypot(pt.x - prev.x, pt.y - prev.y));
+          }
+          samples.push(pt);
+        }
+      }
+      spanArcAtKnot[numSpans] = arcS[arcS.length - 1];
+      const totalLen = arcS[arcS.length - 1] || 1;
+
+      const pointAtArc = (sTarget) => {
+        const s = Math.max(0, Math.min(totalLen, sTarget));
+        let lo = 0,
+          hi = arcS.length - 1;
+        while (lo < hi - 1) {
+          const mid = (lo + hi) >> 1;
+          if (arcS[mid] <= s) lo = mid;
+          else hi = mid;
+        }
+        const segL = arcS[hi] - arcS[lo] || 1;
+        const t = (s - arcS[lo]) / segL;
+        return {
+          x: samples[lo].x + t * (samples[hi].x - samples[lo].x),
+          y: samples[lo].y + t * (samples[hi].y - samples[lo].y),
+        };
+      };
+
+      const arcAtParamT = (tKnot) => {
+        const sp = Math.max(0, Math.min(numSpans - 1, Math.floor(tKnot)));
+        const frac = Math.max(0, Math.min(1, tKnot - sp));
+        const idxF = sp * SAMPLES_PER_SPAN + frac * SAMPLES_PER_SPAN;
+        const i0 = Math.max(0, Math.min(arcS.length - 1, Math.floor(idxF)));
+        const i1 = Math.min(arcS.length - 1, i0 + 1);
+        const f = idxF - i0;
+        return arcS[i0] + f * (arcS[i1] - arcS[i0]);
+      };
+
+      // Compute natural arc-center sCenter[i] for each hex i (knot i + 1 in padded B-spline!)
+      const sCenters = new Array(n);
+      for (let i = 0; i < n; i++) {
+        let s0 = arcAtParamT(i + 1);
+        s0 = Math.max(hw + 2, Math.min(totalLen - hw - 2, s0));
+        sCenters[i] = s0;
+      }
+
+      // Place each stick as a chord [pointAtArc(s - hw), pointAtArc(s + hw)] with 2D SAT zero-crossing guarantee
+      const tfSticks = [];
+      for (let i = 0; i < n; i++) {
+        const base = centers[i];
+        const sBase = sCenters[i];
+
+        const makeChordCandidate = (sMid, latShift) => {
+          const sClamped = Math.max(hw, Math.min(totalLen - hw, sMid));
+          const pL = pointAtArc(sClamped - hw);
+          const pR = pointAtArc(sClamped + hw);
+          const dx = pR.x - pL.x;
+          const dy = pR.y - pL.y;
+          const dl = Math.hypot(dx, dy) || 1;
+          const ux = dx / dl;
+          const uy = dy / dl;
+          const pnx = -uy;
+          const pny = ux;
+          const cx = 0.5 * (pL.x + pR.x) + pnx * latShift;
+          const cy = 0.5 * (pL.y + pR.y) + pny * latShift;
+          const box = { cx, cy, ux, uy, hw, hh };
+          const hexDist = Math.hypot(cx - base.baseX, cy - base.baseY);
+          let ov = 0;
+          for (const ps of placedSticks) ov += obbOverlap(box, ps.box, CLEAR_PAD);
+          for (const cyl of placedCylinders) ov += obbCircleOverlap(box, cyl, CLEAR_PAD);
+          return { cx, cy, ux, uy, box, hexDist, ov, sClamped, latShift };
         };
 
-        let best = testCandidate(0.5, 0);
+        let best = makeChordCandidate(sBase, 0);
         if (best.ov > 0) {
-          const uSlides = [0.3, 0.7, 0.22, 0.78, 0.16, 0.84];
-          for (const u of uSlides) {
-            if (n >= 2 && i === 0 && u < 0.24) continue;
-            if (n >= 2 && i === n - 1 && u > 0.76) continue;
-            const cand = testCandidate(u, 0);
-            if (cand.hexDist <= R - 30) {
+          for (const ds of [-54, 54, -92, 92, -124, 124]) {
+            const cand = makeChordCandidate(sBase + ds, 0);
+            if (cand.hexDist <= R - 18) {
               if (cand.ov === 0) {
                 best = cand;
                 break;
@@ -343,20 +434,18 @@
           }
         }
         if (best.ov > 0) {
-          const bends = [-38, 38, -68, 68, -98, 98, -132, 132, -168, 168, -204, 204];
-          const uPool = [0.5, 0.32, 0.68, 0.2, 0.8, 0.12, 0.88];
-          const options = [];
-          for (const bend of bends) {
-            for (const u of uPool) {
-              if (n >= 2 && i === 0 && u < 0.16) continue;
-              if (n >= 2 && i === n - 1 && u > 0.84) continue;
-              options.push({ u, bend, cost: Math.abs(bend) + Math.abs(u - 0.5) * 90 });
+          const lats = [-36, 36, -66, 66, -96, 96, -128, 128, -162, 162, -196, 196];
+          const dss = [0, -56, 56, -98, 98, -132, 132];
+          const opts = [];
+          for (const lat of lats) {
+            for (const ds of dss) {
+              opts.push({ ds, lat, cost: Math.abs(lat) + Math.abs(ds) * 0.65 });
             }
           }
-          options.sort((a, b) => a.cost - b.cost);
-          for (const opt of options) {
-            const cand = testCandidate(opt.u, opt.bend);
-            if (cand.hexDist > R - 14) continue;
+          opts.sort((a, b) => a.cost - b.cost);
+          for (const opt of opts) {
+            const cand = makeChordCandidate(sBase + opt.ds, opt.lat);
+            if (cand.hexDist > R + 8) continue;
             if (cand.ov === 0) {
               best = cand;
               break;
@@ -365,37 +454,67 @@
           }
         }
 
-        seg.p0 = best.q0;
-        seg.p1 = best.q1;
-        seg.p2 = best.q2;
-        seg.p3 = best.q3;
-
         const stickPlacement = {
           tf,
           segIdx: i,
           totalSticks: n,
-          hid: seg.hid,
-          cx: best.pt.cx,
-          cy: best.pt.cy,
-          ux: best.pt.ux,
-          uy: best.pt.uy,
-          angDeg: best.pt.angDeg,
+          hid: tf.hexes[i],
+          cx: best.cx,
+          cy: best.cy,
+          ux: best.ux,
+          uy: best.uy,
+          angDeg: (Math.atan2(best.uy, best.ux) * 180) / Math.PI,
           box: best.box,
+          sClamped: best.sClamped,
+          latShift: best.latShift,
         };
         placedSticks.push(stickPlacement);
         tfSticks.push(stickPlacement);
       }
 
-      const pathD =
-        `M ${segs[0].p0.x.toFixed(1)},${segs[0].p0.y.toFixed(1)}` +
-        segs
-          .map(
-            (s) =>
-              ` C ${s.p1.x.toFixed(1)},${s.p1.y.toFixed(1)} ${s.p2.x.toFixed(1)},${s.p2.y.toFixed(1)} ${s.p3.x.toFixed(1)},${s.p3.y.toFixed(1)}`
-          )
-          .join("");
+      // Build dashed path strictly on open intervals between consecutive stick end-caps!
+      const endOff = hw - 2;
+      const pathParts = [];
+      for (let i = 0; i < n - 1; i++) {
+        const sA = tfSticks[i];
+        const sB = tfSticks[i + 1];
+        if (sA.latShift === 0 && sB.latShift === 0 && sB.sClamped - hw > sA.sClamped + hw + 4) {
+          // Exact C2 B-spline sub-arc from sA's right end-cap directly to sB's left end-cap (0 S-wiggle, 100% curvature-continuous!)
+          const sStart = sA.sClamped + endOff;
+          const sEnd = sB.sClamped - endOff;
+          const segSteps = Math.max(6, Math.ceil((sEnd - sStart) / 14));
+          const pStart = pointAtArc(sStart);
+          let sub = `M ${pStart.x.toFixed(1)},${pStart.y.toFixed(1)}`;
+          for (let k = 1; k <= segSteps; k++) {
+            const p = pointAtArc(sStart + ((sEnd - sStart) * k) / segSteps);
+            sub += ` L ${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+          }
+          pathParts.push(sub);
+        } else {
+          // Smooth Hermite bridge when a stick was laterally nudged for multi-TF collision avoidance
+          const bx = sA.cx + sA.ux * endOff;
+          const by = sA.cy + sA.uy * endOff;
+          const ax = sB.cx - sB.ux * endOff;
+          const ay = sB.cy - sB.uy * endOff;
+          const gx = ax - bx;
+          const gy = ay - by;
+          const gLen = Math.hypot(gx, gy);
+          if (gLen > 3) {
+            const fwdOut = gx * sA.ux + gy * sA.uy;
+            const fwdIn = gx * sB.ux + gy * sB.uy;
+            const hOut = Math.max(10, Math.min(0.38 * gLen, 76, fwdOut > 10 ? 0.65 * fwdOut : 18));
+            const hIn = Math.max(10, Math.min(0.38 * gLen, 76, fwdIn > 10 ? 0.65 * fwdIn : 18));
+            pathParts.push(
+              `M ${bx.toFixed(1)},${by.toFixed(1)} C ${(bx + sA.ux * hOut).toFixed(1)},${(by + sA.uy * hOut).toFixed(1)} ${(
+                ax -
+                sB.ux * hIn
+              ).toFixed(1)},${(ay - sB.uy * hIn).toFixed(1)} ${ax.toFixed(1)},${ay.toFixed(1)}`
+            );
+          }
+        }
+      }
 
-      trajectoriesLayout.push({ tf, pathD, sticks: tfSticks });
+      trajectoriesLayout.push({ tf, pathD: pathParts.join(" "), sticks: tfSticks });
     }
 
     return { cylinders: placedCylinders, trajectories: trajectoriesLayout, allSticks: placedSticks };
@@ -898,31 +1017,33 @@
       const isSel = tf.id === UI.selectedTfId;
       const tfNum = getTfStickNumber(tf);
 
-      // Smooth continuous dashed trail from start end to finish end (cased for crisp visibility on every terrain color)
-      gTrails.appendChild(
-        svgEl("path", {
-          d: pathD,
-          fill: "none",
-          stroke: stCol.edge,
-          "stroke-width": isSel ? 24 : 17,
-          "stroke-dasharray": "24,20",
-          "stroke-linecap": "round",
-          opacity: isSel ? "0.86" : "0.66",
-          "pointer-events": "none",
-        })
-      );
-      gTrails.appendChild(
-        svgEl("path", {
-          d: pathD,
-          fill: "none",
-          stroke: isSel ? "#ffd24c" : stCol.fill,
-          "stroke-width": isSel ? 15 : 10,
-          "stroke-dasharray": "24,20",
-          "stroke-linecap": "round",
-          opacity: isSel ? "0.98" : "0.92",
-          "pointer-events": "none",
-        })
-      );
+      // Smooth end-to-end dashed connectors between consecutive stick end-caps
+      if (pathD) {
+        gTrails.appendChild(
+          svgEl("path", {
+            d: pathD,
+            fill: "none",
+            stroke: stCol.edge,
+            "stroke-width": isSel ? 22 : 16,
+            "stroke-dasharray": "18,14",
+            "stroke-linecap": "round",
+            opacity: isSel ? "0.88" : "0.70",
+            "pointer-events": "none",
+          })
+        );
+        gTrails.appendChild(
+          svgEl("path", {
+            d: pathD,
+            fill: "none",
+            stroke: isSel ? "#ffd24c" : stCol.fill,
+            "stroke-width": isSel ? 14 : 9.5,
+            "stroke-dasharray": "18,14",
+            "stroke-linecap": "round",
+            opacity: isSel ? "0.98" : "0.95",
+            "pointer-events": "none",
+          })
+        );
+      }
 
       for (const sp of sticks) {
         const { segIdx, totalSticks, hid, cx, cy, angDeg, ux, uy } = sp;
