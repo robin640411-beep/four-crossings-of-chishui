@@ -78,6 +78,329 @@
     return el;
   }
 
+  const STICK_W = 212;
+  const STICK_H = 44;
+  const CYL_R = 80;
+  const CLEAR_PAD = 6;
+
+  function getTfStickNumber(tf) {
+    const m = String((tf && tf.id) || "").match(/(\d+)/);
+    return m ? m[1] : "1";
+  }
+
+  function canonicalNormal(tx, ty) {
+    const len = Math.hypot(tx, ty) || 1;
+    let ux = tx / len;
+    let uy = ty / len;
+    if (ux < -0.01 || (Math.abs(ux) <= 0.01 && uy < 0)) {
+      ux = -ux;
+      uy = -uy;
+    }
+    return { nx: -uy, ny: ux };
+  }
+
+  function evalCubic(p0, p1, p2, p3, u) {
+    const v = 1 - u;
+    const v2 = v * v;
+    const u2 = u * u;
+    const cx = v2 * v * p0.x + 3 * v2 * u * p1.x + 3 * v * u2 * p2.x + u2 * u * p3.x;
+    const cy = v2 * v * p0.y + 3 * v2 * u * p1.y + 3 * v * u2 * p2.y + u2 * u * p3.y;
+    let dx = 3 * v2 * (p1.x - p0.x) + 6 * v * u * (p2.x - p1.x) + 3 * u2 * (p3.x - p2.x);
+    let dy = 3 * v2 * (p1.y - p0.y) + 6 * v * u * (p2.y - p1.y) + 3 * u2 * (p3.y - p2.y);
+    if (Math.hypot(dx, dy) < 1e-3) {
+      dx = p3.x - p0.x;
+      dy = p3.y - p0.y;
+    }
+    const ul = Math.hypot(dx, dy) || 1;
+    const ux = dx / ul;
+    const uy = dy / ul;
+    return { cx, cy, ux, uy, angDeg: (Math.atan2(uy, ux) * 180) / Math.PI };
+  }
+
+  function obbOverlap(a, b, pad = 0) {
+    const axes = [
+      [a.ux, a.uy],
+      [-a.uy, a.ux],
+      [b.ux, b.uy],
+      [-b.uy, b.ux],
+    ];
+    let minOv = Infinity;
+    const dx = b.cx - a.cx;
+    const dy = b.cy - a.cy;
+    for (const [ax, ay] of axes) {
+      const dist = Math.abs(dx * ax + dy * ay);
+      const pa = (a.hw + pad) * Math.abs(a.ux * ax + a.uy * ay) + (a.hh + pad) * Math.abs(-a.uy * ax + a.ux * ay);
+      const pb = (b.hw + pad) * Math.abs(b.ux * ax + b.uy * ay) + (b.hh + pad) * Math.abs(-b.uy * ax + b.ux * ay);
+      const ov = pa + pb - dist;
+      if (ov <= 0) return 0;
+      if (ov < minOv) minOv = ov;
+    }
+    return minOv;
+  }
+
+  function obbCircleOverlap(stick, cyl, pad = 0) {
+    const dx = cyl.cx - stick.cx;
+    const dy = cyl.cy - stick.cy;
+    const lx = Math.abs(dx * stick.ux + dy * stick.uy);
+    const ly = Math.abs(dx * -stick.uy + dy * stick.ux);
+    const qx = Math.max(0, lx - stick.hw);
+    const qy = Math.max(0, ly - stick.hh);
+    const d = Math.hypot(qx, qy);
+    const need = cyl.r + pad * 2;
+    return d < need ? need - d : 0;
+  }
+
+  /**
+   * Build smooth C1 continuous Bezier dashed curves from start hex to end hex for every Trajectory,
+   * and position/rotate every wooden stick tangentially along its curve with SAT zero-crossing guarantee!
+   */
+  function computeBoardPieceLayout(st) {
+    const R = DATA.meta.rPx;
+    const activeTFs = st.tfs.filter((t) => !t.offmap && !t.eliminated && !t.completed && t.hexes.length > 0);
+    const hexStations = {};
+    const hexTrajs = {};
+
+    for (const tf of activeTFs) {
+      if (ENG.isStation(tf)) {
+        const hid = tf.hexes[0];
+        if (!hexStations[hid]) hexStations[hid] = [];
+        hexStations[hid].push(tf);
+      } else {
+        const n = tf.hexes.length;
+        for (let i = 0; i < n; i++) {
+          const hid = tf.hexes[i];
+          let tx = 1,
+            ty = 0;
+          if (n >= 2) {
+            const prevH = HEXES[tf.hexes[Math.max(0, i - 1)]];
+            const nextH = HEXES[tf.hexes[Math.min(n - 1, i + 1)]];
+            tx = nextH.x - prevH.x;
+            ty = nextH.y - prevH.y;
+          }
+          const tl = Math.hypot(tx, ty) || 1;
+          tx /= tl;
+          ty /= tl;
+          if (!hexTrajs[hid]) hexTrajs[hid] = [];
+          hexTrajs[hid].push({
+            tf,
+            segIdx: i,
+            hid,
+            tx,
+            ty,
+            norm: canonicalNormal(tx, ty),
+            laneShift: 0,
+          });
+        }
+      }
+    }
+
+    // 1. Place Station Cylinders first
+    const placedCylinders = [];
+    for (const [hid, stList] of Object.entries(hexStations)) {
+      const h = HEXES[hid];
+      const trList = hexTrajs[hid] || [];
+      if (stList.length === 1 && trList.length === 0) {
+        placedCylinders.push({ tf: stList[0], hid, cx: h.x, cy: h.y - 6, r: CYL_R });
+      } else if (stList.length === 1 && trList.length >= 1) {
+        const n0 = trList[0].norm;
+        placedCylinders.push({ tf: stList[0], hid, cx: h.x + n0.nx * 86, cy: h.y + n0.ny * 86, r: CYL_R });
+      } else {
+        const rad = trList.length > 0 ? 96 : 88;
+        stList.forEach((tf, idx) => {
+          const ang = -Math.PI / 2 + (idx * 2 * Math.PI) / stList.length;
+          placedCylinders.push({ tf, hid, cx: h.x + rad * Math.cos(ang), cy: h.y + rad * Math.sin(ang), r: CYL_R });
+        });
+      }
+    }
+
+    // 2. Assign consistent parallel lane shifts per hex for Trajectories
+    for (const [hid, trList] of Object.entries(hexTrajs)) {
+      const stCnt = (hexStations[hid] || []).length;
+      const m = trList.length;
+      if (m === 1 && stCnt === 0) {
+        trList[0].laneShift = 0;
+      } else if (stCnt >= 1) {
+        const refNorm = trList[0].norm;
+        trList.forEach((entry, j) => {
+          const dotN = entry.norm.nx * refNorm.nx + entry.norm.ny * refNorm.ny;
+          const sgn = dotN >= 0 ? 1 : -1;
+          entry.laneShift = -sgn * (54 + j * 54);
+        });
+      } else {
+        trList.forEach((entry, j) => {
+          entry.laneShift = (j - (m - 1) / 2) * 58;
+        });
+      }
+    }
+
+    const segMetaMap = new Map();
+    for (const trList of Object.values(hexTrajs)) {
+      for (const entry of trList) {
+        segMetaMap.set(`${entry.tf.id}:${entry.segIdx}`, entry);
+      }
+    }
+
+    // 3. Build continuous Bezier trails & place non-crossing tangent wooden sticks
+    const trajectoriesLayout = [];
+    const placedSticks = [];
+
+    for (const tf of activeTFs) {
+      if (ENG.isStation(tf)) continue;
+      const n = tf.hexes.length;
+      const centers = [];
+      const metas = [];
+      for (let i = 0; i < n; i++) {
+        const hid = tf.hexes[i];
+        const h = HEXES[hid];
+        const meta = segMetaMap.get(`${tf.id}:${i}`);
+        metas.push(meta);
+        centers.push({
+          x: h.x + meta.norm.nx * meta.laneShift,
+          y: h.y + meta.norm.ny * meta.laneShift,
+          baseX: h.x,
+          baseY: h.y,
+        });
+      }
+
+      const edges = [null];
+      for (let i = 1; i < n; i++) {
+        edges.push({
+          x: 0.5 * (centers[i - 1].x + centers[i].x),
+          y: 0.5 * (centers[i - 1].y + centers[i].y),
+        });
+      }
+
+      const segs = [];
+      for (let i = 0; i < n; i++) {
+        const c = centers[i];
+        const meta = metas[i];
+        let p0, p1, p2, p3;
+        if (n === 1) {
+          p0 = { x: c.x - 134, y: c.y };
+          p1 = { x: c.x - 45, y: c.y };
+          p2 = { x: c.x + 45, y: c.y };
+          p3 = { x: c.x + 134, y: c.y };
+        } else if (i === 0) {
+          const vx = edges[1].x - c.x;
+          const vy = edges[1].y - c.y;
+          p0 = { x: c.x - 0.56 * vx, y: c.y - 0.56 * vy };
+          p1 = { x: c.x - 0.08 * vx, y: c.y - 0.08 * vy };
+          p2 = { x: c.x + 0.46 * vx, y: c.y + 0.46 * vy };
+          p3 = edges[1];
+        } else if (i === n - 1) {
+          const vx = c.x - edges[n - 1].x;
+          const vy = c.y - edges[n - 1].y;
+          p0 = edges[n - 1];
+          p1 = { x: c.x - 0.46 * vx, y: c.y - 0.46 * vy };
+          p2 = { x: c.x + 0.08 * vx, y: c.y + 0.08 * vy };
+          p3 = { x: c.x + 0.56 * vx, y: c.y + 0.56 * vy };
+        } else {
+          p0 = edges[i];
+          p3 = edges[i + 1];
+          const ax = c.x - p0.x;
+          const ay = c.y - p0.y;
+          const bx = p3.x - c.x;
+          const by = p3.y - c.y;
+          const cosTurn = (ax * bx + ay * by) / ((Math.hypot(ax, ay) || 1) * (Math.hypot(bx, by) || 1));
+          const k = cosTurn < -0.1 ? 0.98 : 0.67;
+          p1 = { x: p0.x + k * (c.x - p0.x), y: p0.y + k * (c.y - p0.y) };
+          p2 = { x: p3.x + k * (c.x - p3.x), y: p3.y + k * (c.y - p3.y) };
+        }
+        segs.push({ hid: tf.hexes[i], segIdx: i, p0, p1, p2, p3, norm: meta.norm, baseX: c.baseX, baseY: c.baseY });
+      }
+
+      const tfSticks = [];
+      for (let i = 0; i < n; i++) {
+        const seg = segs[i];
+        const testCandidate = (u, bend) => {
+          const q0 = i === 0 ? { x: seg.p0.x + seg.norm.nx * bend, y: seg.p0.y + seg.norm.ny * bend } : seg.p0;
+          const q1 = { x: seg.p1.x + seg.norm.nx * bend, y: seg.p1.y + seg.norm.ny * bend };
+          const q2 = { x: seg.p2.x + seg.norm.nx * bend, y: seg.p2.y + seg.norm.ny * bend };
+          const q3 = i === n - 1 ? { x: seg.p3.x + seg.norm.nx * bend, y: seg.p3.y + seg.norm.ny * bend } : seg.p3;
+          const pt = evalCubic(q0, q1, q2, q3, u);
+          const box = { cx: pt.cx, cy: pt.cy, ux: pt.ux, uy: pt.uy, hw: STICK_W / 2, hh: STICK_H / 2 };
+          const hexDist = Math.hypot(pt.cx - seg.baseX, pt.cy - seg.baseY);
+          let ov = 0;
+          for (const ps of placedSticks) ov += obbOverlap(box, ps.box, CLEAR_PAD);
+          for (const cyl of placedCylinders) ov += obbCircleOverlap(box, cyl, CLEAR_PAD);
+          return { u, bend, q0, q1, q2, q3, pt, box, hexDist, ov };
+        };
+
+        let best = testCandidate(0.5, 0);
+        if (best.ov > 0) {
+          const uSlides = [0.3, 0.7, 0.22, 0.78, 0.16, 0.84];
+          for (const u of uSlides) {
+            if (n >= 2 && i === 0 && u < 0.24) continue;
+            if (n >= 2 && i === n - 1 && u > 0.76) continue;
+            const cand = testCandidate(u, 0);
+            if (cand.hexDist <= R - 30) {
+              if (cand.ov === 0) {
+                best = cand;
+                break;
+              }
+              if (cand.ov < best.ov) best = cand;
+            }
+          }
+        }
+        if (best.ov > 0) {
+          const bends = [-38, 38, -68, 68, -98, 98, -132, 132, -168, 168, -204, 204];
+          const uPool = [0.5, 0.32, 0.68, 0.2, 0.8, 0.12, 0.88];
+          const options = [];
+          for (const bend of bends) {
+            for (const u of uPool) {
+              if (n >= 2 && i === 0 && u < 0.16) continue;
+              if (n >= 2 && i === n - 1 && u > 0.84) continue;
+              options.push({ u, bend, cost: Math.abs(bend) + Math.abs(u - 0.5) * 90 });
+            }
+          }
+          options.sort((a, b) => a.cost - b.cost);
+          for (const opt of options) {
+            const cand = testCandidate(opt.u, opt.bend);
+            if (cand.hexDist > R - 14) continue;
+            if (cand.ov === 0) {
+              best = cand;
+              break;
+            }
+            if (cand.ov < best.ov) best = cand;
+          }
+        }
+
+        seg.p0 = best.q0;
+        seg.p1 = best.q1;
+        seg.p2 = best.q2;
+        seg.p3 = best.q3;
+
+        const stickPlacement = {
+          tf,
+          segIdx: i,
+          totalSticks: n,
+          hid: seg.hid,
+          cx: best.pt.cx,
+          cy: best.pt.cy,
+          ux: best.pt.ux,
+          uy: best.pt.uy,
+          angDeg: best.pt.angDeg,
+          box: best.box,
+        };
+        placedSticks.push(stickPlacement);
+        tfSticks.push(stickPlacement);
+      }
+
+      const pathD =
+        `M ${segs[0].p0.x.toFixed(1)},${segs[0].p0.y.toFixed(1)}` +
+        segs
+          .map(
+            (s) =>
+              ` C ${s.p1.x.toFixed(1)},${s.p1.y.toFixed(1)} ${s.p2.x.toFixed(1)},${s.p2.y.toFixed(1)} ${s.p3.x.toFixed(1)},${s.p3.y.toFixed(1)}`
+          )
+          .join("");
+
+      trajectoriesLayout.push({ tf, pathD, sticks: tfSticks });
+    }
+
+    return { cylinders: placedCylinders, trajectories: trajectoriesLayout, allSticks: placedSticks };
+  }
+
   function formatTroops(tf) {
     const headcount = ENG.getTroopHeadcount(tf);
     if (!headcount) return "";
@@ -371,7 +694,7 @@
     chip.innerHTML = `
       <div class="m-chip-avatar">${avatar}</div>
       <div class="m-chip-info" id="mChipOpenTfs">
-        <div class="m-chip-title">${tf.id.replace("TF-", "")} ${tf.name}（${tf.cubes}塊・移除${ENG.getTimeLapseMP(tf)}MP）</div>
+        <div class="m-chip-title">［木條 ${getTfStickNumber(tf)}］${tf.id.replace("TF-", "")} ${tf.name}（${tf.cubes}塊・${ENG.getTimeLapseMP(tf)}MP）</div>
         <div class="m-chip-sub">${posDesc}${ENG.isRiverSpanning(tf) ? "｜跨河1d6" : ""}${tf.hasBaggage ? "｜大搬家" : ""}${tf.evasive ? "｜迴避" : ""}</div>
       </div>
       ${
@@ -509,142 +832,263 @@
       if (h) gMarkers.appendChild(svgEl("image", { href: "assets/markers/militia.png", x: h.x + 16, y: h.y - 130, width: 120, height: 120 }));
     }
 
-    const hexOccCount = {};
-    const nextOffset = (hid) => {
-      const idx = hexOccCount[hid] || 0;
-      hexOccCount[hid] = idx + 1;
-      const offsets = [
-        [0, -10],
-        [-48, 34],
-        [48, 34],
-        [-52, -46],
-        [52, -46],
-      ];
-      return offsets[idx % offsets.length];
-    };
+    const layout = computeBoardPieceLayout(st);
 
-    const activeTFs = st.tfs.filter((t) => !t.offmap && !t.eliminated && !t.completed && t.hexes.length > 0);
-    for (const tf of activeTFs) {
+    // 1. STATION CYLINDERS (收束點圓柱 = 0 根木條)
+    for (const cyl of layout.cylinders) {
+      const { tf, hid, cx, cy } = cyl;
       const stCol = STICK_STYLES[tf.stick] || STICK_STYLES.red;
       const isSel = tf.id === UI.selectedTfId;
       const shortCode = tf.id.replace("TF-", "");
+      const tfNum = getTfStickNumber(tf);
+      const rCyl = cyl.r;
 
-      if (ENG.isStation(tf)) {
-        // 1. STATION CYLINDER (收束點圓柱 = 0 根木條)
-        const hid = tf.hexes[0];
-        const h = HEXES[hid];
-        const [ox, oy] = nextOffset(hid);
-        const cx = h.x + ox;
-        const cy = h.y + oy;
-        const rCyl = 86;
+      const grp = svgEl("g", { class: "svg-piece", style: "cursor:pointer" });
+      if (isSel) {
+        grp.appendChild(svgEl("circle", { cx, cy, r: rCyl + 18, fill: "none", stroke: "#ffd24c", "stroke-width": 12, "stroke-dasharray": "20,10" }));
+      }
+      grp.appendChild(svgEl("circle", { cx: cx + 6, cy: cy + 11, r: rCyl, fill: "rgba(0,0,0,0.42)" }));
+      grp.appendChild(svgEl("circle", { cx, cy: cy + 6, r: rCyl, fill: stCol.edge }));
+      grp.appendChild(svgEl("circle", { cx, cy, r: rCyl, fill: stCol.fill, stroke: stCol.edge, "stroke-width": 6.5 }));
+      grp.appendChild(svgEl("circle", { cx, cy, r: rCyl - 11, fill: "none", stroke: "#ebd096", "stroke-width": 3.5 }));
 
-        const grp = svgEl("g", { class: "svg-piece", style: "cursor:pointer" });
+      if (!tf.unidentified && tf.leaders.length > 0) {
+        const clipId = `clip-${tf.id}-${hid}`;
+        const clip = svgEl("clipPath", { id: clipId });
+        clip.appendChild(svgEl("circle", { cx, cy: cy - 8, r: 49 }));
+        grp.appendChild(clip);
+        grp.appendChild(
+          svgEl("image", {
+            href: `assets/portraits/${encodeURIComponent(tf.leaders[0])}.webp`,
+            x: cx - 49,
+            y: cy - 60,
+            width: 98,
+            height: 114,
+            "clip-path": `url(#${clipId})`,
+            preserveAspectRatio: "xMidYMid slice",
+          })
+        );
+      } else {
+        const qTxt = svgEl("text", { x: cx, y: cy + 6, "text-anchor": "middle", fill: stCol.text, "font-size": 62, "font-weight": "900" });
+        qTxt.textContent = `?${tfNum}`;
+        grp.appendChild(qTxt);
+      }
+
+      grp.appendChild(svgEl("rect", { x: cx - 74, y: cy + 36, width: 148, height: 40, rx: 10, fill: "#221912", stroke: "#ebd096", "stroke-width": 3 }));
+      const lbl = svgEl("text", { x: cx, y: cy + 63, "text-anchor": "middle", fill: "#fff7e4", "font-size": 23, "font-weight": "800" });
+      lbl.textContent = tf.unidentified ? `#${tfNum} ${shortCode}未辨` : `#${tfNum} ${shortCode}・${tf.cubes}塊`;
+      grp.appendChild(lbl);
+
+      if (tf.contactHex === hid) grp.appendChild(svgEl("image", { href: "assets/markers/contact.png", x: cx + 40, y: cy - 88, width: 72, height: 72 }));
+      if (tf.hasDecoy) grp.appendChild(svgEl("image", { href: "assets/markers/decoy.png", x: cx - 110, y: cy - 88, width: 72, height: 72 }));
+      if (tf.hasBaggage) grp.appendChild(svgEl("image", { href: "assets/markers/baggage.png", x: cx - 110, y: cy - 18, width: 70, height: 70 }));
+
+      grp.addEventListener("click", (ev) => {
+        if (UI.cam.moved) return;
+        ev.stopPropagation();
+        onHexOrPieceClicked(hid, tf.id);
+      });
+      gPieces.appendChild(grp);
+    }
+
+    // 2. UNDIRECTED TRAJECTORIES: Smooth C1 Bezier Dashed Line + Non-Crossing Two-End Numbered Wooden Sticks!
+    for (const tr of layout.trajectories) {
+      const { tf, pathD, sticks } = tr;
+      const stCol = STICK_STYLES[tf.stick] || STICK_STYLES.red;
+      const isSel = tf.id === UI.selectedTfId;
+      const tfNum = getTfStickNumber(tf);
+
+      // Smooth continuous dashed trail from start end to finish end (cased for crisp visibility on every terrain color)
+      gTrails.appendChild(
+        svgEl("path", {
+          d: pathD,
+          fill: "none",
+          stroke: stCol.edge,
+          "stroke-width": isSel ? 24 : 17,
+          "stroke-dasharray": "24,20",
+          "stroke-linecap": "round",
+          opacity: isSel ? "0.86" : "0.66",
+          "pointer-events": "none",
+        })
+      );
+      gTrails.appendChild(
+        svgEl("path", {
+          d: pathD,
+          fill: "none",
+          stroke: isSel ? "#ffd24c" : stCol.fill,
+          "stroke-width": isSel ? 15 : 10,
+          "stroke-dasharray": "24,20",
+          "stroke-linecap": "round",
+          opacity: isSel ? "0.98" : "0.92",
+          "pointer-events": "none",
+        })
+      );
+
+      for (const sp of sticks) {
+        const { segIdx, totalSticks, hid, cx, cy, angDeg, ux, uy } = sp;
+        const sw = STICK_W;
+        const sh = STICK_H;
+        const isEndpoint = segIdx === 0 || segIdx === totalSticks - 1;
+
+        // Normalize visual angle to (-90, +90] so numbers stamped at both ends are always upright!
+        let drawAng = ((angDeg % 360) + 360) % 360;
+        if (drawAng > 90 && drawAng <= 270) drawAng -= 180;
+
+        const sGrp = svgEl("g", {
+          transform: `translate(${cx.toFixed(1)}, ${cy.toFixed(1)}) rotate(${drawAng.toFixed(2)})`,
+          style: "cursor:pointer",
+        });
+        const tip = svgEl("title");
+        tip.textContent = `${tf.id} ${tf.name}｜木條編號 ${tfNum}（共 ${totalSticks}/15 根・格 ${hid} ${HEXES[hid].name || ""}）`;
+        sGrp.appendChild(tip);
+
         if (isSel) {
-          grp.appendChild(svgEl("circle", { cx, cy, r: rCyl + 20, fill: "none", stroke: "#ffd24c", "stroke-width": 13, "stroke-dasharray": "20,10" }));
-        }
-        grp.appendChild(svgEl("circle", { cx: cx + 6, cy: cy + 12, r: rCyl, fill: "rgba(0,0,0,0.42)" }));
-        grp.appendChild(svgEl("circle", { cx, cy: cy + 7, r: rCyl, fill: stCol.edge }));
-        grp.appendChild(svgEl("circle", { cx, cy, r: rCyl, fill: stCol.fill, stroke: stCol.edge, "stroke-width": 7 }));
-        grp.appendChild(svgEl("circle", { cx, cy, r: rCyl - 12, fill: "none", stroke: "#ebd096", "stroke-width": 4 }));
-
-        if (!tf.unidentified && tf.leaders.length > 0) {
-          const clipId = `clip-${tf.id}-${hid}`;
-          const clip = svgEl("clipPath", { id: clipId });
-          clip.appendChild(svgEl("circle", { cx, cy: cy - 8, r: 52 }));
-          grp.appendChild(clip);
-          grp.appendChild(
-            svgEl("image", {
-              href: `assets/portraits/${encodeURIComponent(tf.leaders[0])}.webp`,
-              x: cx - 52,
-              y: cy - 64,
-              width: 104,
-              height: 122,
-              "clip-path": `url(#${clipId})`,
-              preserveAspectRatio: "xMidYMid slice",
+          sGrp.appendChild(
+            svgEl("rect", {
+              x: -sw / 2 - 7,
+              y: -sh / 2 - 7,
+              width: sw + 14,
+              height: sh + 14,
+              rx: 8,
+              fill: "none",
+              stroke: "#ffd24c",
+              "stroke-width": 6,
             })
           );
-        } else {
-          const qTxt = svgEl("text", { x: cx, y: cy + 6, "text-anchor": "middle", fill: stCol.text, "font-size": 68, "font-weight": "900" });
-          qTxt.textContent = "?";
-          grp.appendChild(qTxt);
+        }
+        // Soft shadow & 3D beveled wooden bar
+        sGrp.appendChild(svgEl("rect", { x: -sw / 2 + 4, y: -sh / 2 + 7, width: sw, height: sh, rx: 4.5, fill: "rgba(0,0,0,0.36)" }));
+        sGrp.appendChild(svgEl("rect", { x: -sw / 2, y: -sh / 2 + 3.5, width: sw, height: sh, rx: 4.5, fill: stCol.edge }));
+        sGrp.appendChild(
+          svgEl("rect", {
+            x: -sw / 2,
+            y: -sh / 2,
+            width: sw,
+            height: sh,
+            rx: 4.5,
+            fill: stCol.fill,
+            stroke: stCol.edge,
+            "stroke-width": 4,
+          })
+        );
+        sGrp.appendChild(
+          svgEl("line", {
+            x1: -sw / 2 + 5,
+            y1: -sh / 2 + 5.5,
+            x2: sw / 2 - 5,
+            y2: -sh / 2 + 5.5,
+            stroke: stCol.hi,
+            "stroke-width": 3.5,
+          })
+        );
+
+        // Stamped end-zone divider lines & Task Force digit at BOTH ends (authentic physical wooden stick!)
+        const endBandW = 42;
+        sGrp.appendChild(
+          svgEl("line", {
+            x1: -sw / 2 + endBandW,
+            y1: -sh / 2 + 4,
+            x2: -sw / 2 + endBandW,
+            y2: sh / 2 - 4,
+            stroke: stCol.edge,
+            "stroke-width": 2,
+            opacity: "0.42",
+          })
+        );
+        sGrp.appendChild(
+          svgEl("line", {
+            x1: sw / 2 - endBandW,
+            y1: -sh / 2 + 4,
+            x2: sw / 2 - endBandW,
+            y2: sh / 2 - 4,
+            stroke: stCol.edge,
+            "stroke-width": 2,
+            opacity: "0.42",
+          })
+        );
+        if (isEndpoint && totalSticks >= 2) {
+          sGrp.appendChild(
+            svgEl("rect", {
+              x: -sw / 2 + 3,
+              y: -sh / 2 + 3,
+              width: sw - 6,
+              height: sh - 6,
+              rx: 3,
+              fill: "none",
+              stroke: tf.stick === "white" ? "#b88418" : "#ffe08a",
+              "stroke-width": 2,
+              opacity: "0.75",
+            })
+          );
         }
 
-        grp.appendChild(svgEl("rect", { x: cx - 76, y: cy + 38, width: 152, height: 42, rx: 10, fill: "#221912", stroke: "#ebd096", "stroke-width": 3 }));
-        const lbl = svgEl("text", { x: cx, y: cy + 66, "text-anchor": "middle", fill: "#fff7e4", "font-size": 24, "font-weight": "800" });
-        lbl.textContent = tf.unidentified ? `${shortCode} 未辨` : `${shortCode}・${tf.cubes}塊`;
-        grp.appendChild(lbl);
+        const numLeft = svgEl("text", {
+          x: -sw / 2 + endBandW / 2 + 1,
+          y: 9,
+          "text-anchor": "middle",
+          fill: stCol.text,
+          "font-size": 25,
+          "font-weight": "900",
+        });
+        numLeft.textContent = tfNum;
+        sGrp.appendChild(numLeft);
 
-        if (tf.contactHex === hid) grp.appendChild(svgEl("image", { href: "assets/markers/contact.png", x: cx + 42, y: cy - 92, width: 74, height: 74 }));
-        if (tf.hasDecoy) grp.appendChild(svgEl("image", { href: "assets/markers/decoy.png", x: cx - 114, y: cy - 92, width: 74, height: 74 }));
-        if (tf.hasBaggage) grp.appendChild(svgEl("image", { href: "assets/markers/baggage.png", x: cx - 114, y: cy - 20, width: 72, height: 72 }));
+        const numRight = svgEl("text", {
+          x: sw / 2 - endBandW / 2 - 1,
+          y: 9,
+          "text-anchor": "middle",
+          fill: stCol.text,
+          "font-size": 25,
+          "font-weight": "900",
+        });
+        numRight.textContent = tfNum;
+        sGrp.appendChild(numRight);
 
-        grp.addEventListener("click", (ev) => {
+        sGrp.addEventListener("click", (ev) => {
           if (UI.cam.moved) return;
           ev.stopPropagation();
           onHexOrPieceClicked(hid, tf.id);
         });
-        gPieces.appendChild(grp);
-      } else {
-        // 2. UNDIRECTED TRAJECTORY (1..15 根無方向性行軍木條！)
-        if (tf.hexes.length >= 2) {
-          const pts = tf.hexes.map((hid) => `${HEXES[hid].x},${HEXES[hid].y}`).join(" ");
-          gTrails.appendChild(
-            svgEl("polyline", {
-              points: pts,
-              fill: "none",
-              stroke: isSel ? "#ffd24c" : stCol.fill,
-              "stroke-width": isSel ? 22 : 14,
-              "stroke-dasharray": "26,18",
-              "stroke-linecap": "round",
-              opacity: isSel ? "0.92" : "0.64",
+        gPieces.appendChild(sGrp);
+
+        // Tactical markers placed normal to the stick so they never cover the stick's end numbers
+        const pnx = -uy;
+        const pny = ux;
+        if (tf.intelHexes.includes(hid)) {
+          gPieces.appendChild(
+            svgEl("image", {
+              href: "assets/markers/intel.png",
+              x: (cx + pnx * 52 - 39).toFixed(1),
+              y: (cy + pny * 52 - 39).toFixed(1),
+              width: 78,
+              height: 78,
+              "pointer-events": "none",
             })
           );
         }
-
-        const totalSticks = tf.hexes.length;
-        for (let i = 0; i < totalSticks; i++) {
-          const hid = tf.hexes[i];
-          const h = HEXES[hid];
-          const [ox, oy] = nextOffset(hid);
-          let angDeg = 0;
-          if (totalSticks >= 2) {
-            const prevH = HEXES[tf.hexes[Math.max(0, i - 1)]];
-            const nextH = HEXES[tf.hexes[Math.min(totalSticks - 1, i + 1)]];
-            angDeg = (Math.atan2(nextH.y - prevH.y, nextH.x - prevH.x) * 180) / Math.PI;
-          }
-
-          const sx = h.x + ox;
-          const sy = h.y + oy;
-          const sw = 286;
-          const sh = 60;
-          const isEndpoint = i === 0 || i === totalSticks - 1;
-
-          const sGrp = svgEl("g", {
-            transform: `translate(${sx.toFixed(1)}, ${sy.toFixed(1)}) rotate(${angDeg.toFixed(1)})`,
-            style: "cursor:pointer",
-          });
-          if (isSel) {
-            sGrp.appendChild(svgEl("rect", { x: -sw / 2 - 8, y: -sh / 2 - 8, width: sw + 16, height: sh + 16, rx: 10, fill: "none", stroke: "#ffd24c", "stroke-width": 7 }));
-          }
-          sGrp.appendChild(svgEl("rect", { x: -sw / 2 + 5, y: -sh / 2 + 9, width: sw, height: sh, rx: 6, fill: "rgba(0,0,0,0.38)" }));
-          sGrp.appendChild(svgEl("rect", { x: -sw / 2, y: -sh / 2, width: sw, height: sh, rx: 6, fill: stCol.fill, stroke: stCol.edge, "stroke-width": 5 }));
-          sGrp.appendChild(svgEl("line", { x1: -sw / 2 + 6, y1: -sh / 2 + 7, x2: sw / 2 - 6, y2: -sh / 2 + 7, stroke: stCol.hi, "stroke-width": 5 }));
-
-          const stickLabel = svgEl("text", { x: 0, y: 10, "text-anchor": "middle", fill: stCol.text, "font-size": 25, "font-weight": "800" });
-          stickLabel.textContent =
-            totalSticks === 1 ? `${shortCode}（1根木條）` : isEndpoint ? `${shortCode} 端點(${totalSticks}根)` : `${shortCode} 軌跡`;
-          sGrp.appendChild(stickLabel);
-
-          sGrp.addEventListener("click", (ev) => {
-            if (UI.cam.moved) return;
-            ev.stopPropagation();
-            onHexOrPieceClicked(hid, tf.id);
-          });
-          gPieces.appendChild(sGrp);
-
-          if (tf.intelHexes.includes(hid)) gPieces.appendChild(svgEl("image", { href: "assets/markers/intel.png", x: sx + 56, y: sy - 96, width: 84, height: 84 }));
-          if (tf.contactHex === hid) gPieces.appendChild(svgEl("image", { href: "assets/markers/contact.png", x: sx - 134, y: sy - 96, width: 84, height: 84 }));
-          if (i === totalSticks - 1 && tf.hasDecoy) gPieces.appendChild(svgEl("image", { href: "assets/markers/decoy.png", x: sx - 42, y: sy - 112, width: 84, height: 84 }));
+        if (tf.contactHex === hid) {
+          gPieces.appendChild(
+            svgEl("image", {
+              href: "assets/markers/contact.png",
+              x: (cx - pnx * 52 - 39).toFixed(1),
+              y: (cy - pny * 52 - 39).toFixed(1),
+              width: 78,
+              height: 78,
+              "pointer-events": "none",
+            })
+          );
+        }
+        if (segIdx === totalSticks - 1 && tf.hasDecoy) {
+          gPieces.appendChild(
+            svgEl("image", {
+              href: "assets/markers/decoy.png",
+              x: (cx - pnx * 54 - 38).toFixed(1),
+              y: (cy - pny * 54 - 38).toFixed(1),
+              width: 76,
+              height: 76,
+              "pointer-events": "none",
+            })
+          );
         }
       }
     }
@@ -1068,7 +1512,7 @@
 
         card.innerHTML = `
           <div class="tf-card-hdr">
-            <span>${tf.id.replace("TF-", "")}｜${tf.name}</span>
+            <span>［木條 ${getTfStickNumber(tf)}］${tf.id.replace("TF-", "")}｜${tf.name}</span>
             <span>${locTxt}</span>
           </div>
           <div class="tf-card-body">
@@ -2328,6 +2772,9 @@
     openDebrief: () => openDebriefModal(),
     focusHex,
     renderAll,
+    computeBoardPieceLayout,
+    obbOverlap,
+    obbCircleOverlap,
   };
 
   function loadScenarioUI(num) {

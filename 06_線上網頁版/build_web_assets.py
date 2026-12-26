@@ -583,7 +583,7 @@ def build_game_data():
                         "name": "紅九軍團",
                         "side": "red",
                         "stick": "red",
-                        "hexes": ["1205", "1305", "1404", "1505", "1506", "1606", "1607", "1507"],
+                        "hexes": ["1204", "1205", "1305", "1404", "1505", "1506", "1606", "1607"],
                         "isStation": False,
                         "entryHex": None,
                         "offmap": False,

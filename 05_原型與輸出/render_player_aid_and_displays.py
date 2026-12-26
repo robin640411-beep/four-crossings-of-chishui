@@ -560,11 +560,24 @@ def draw_cylinder_socket(d, px0, py0, px1, py1, stick_col, tint_bg, side_text=Fa
         d.text((cx, py1 - 16), "鋪木條時圓柱置此", font=f_hei(15), fill=MUTED, anchor="mm")
 
 
+def draw_mini_stick_badge(d, rx_right, cy, num_str, fill_rgb, text_rgb, border_rgb):
+    """Draw a miniature 25x5mm wooden stick stamped with its digit at BOTH ends."""
+    sw, sh = 148, 30
+    x0 = rx_right - sw
+    y0 = cy - sh // 2
+    d.rectangle([x0 + 2, y0 + 3, x0 + sw + 2, y0 + sh + 3], fill=(30, 22, 16))
+    d.rectangle([x0, y0, x0 + sw, y0 + sh], fill=fill_rgb, outline=border_rgb, width=2)
+    d.line([x0 + 28, y0 + 3, x0 + 28, y0 + sh - 3], fill=border_rgb, width=1)
+    d.line([x0 + sw - 28, y0 + 3, x0 + sw - 28, y0 + sh - 3], fill=border_rgb, width=1)
+    d.text((x0 + 14, cy), num_str, font=f_num(18), fill=text_rgb, anchor="mm")
+    d.text((x0 + sw - 14, cy), num_str, font=f_num(18), fill=text_rgb, anchor="mm")
+
+
 def build_page3():
     im, d = make_page(
         3,
         "四色木條｜收束點圓柱｜10mm兵力木塊展示板",
-        "每縱隊配備 15 根同色木條 ＋ 1 枚同色木製圓柱（代表「收束點」，場上鋪木條時將圓柱停放於圓柱座）",
+        "每縱隊配備 15 根兩端標號同色木條 ＋ 1 枚同色木製圓柱（代表「收束點」，場上鋪木條時將圓柱停放於圓柱座）",
     )
     x, w = 86, PW - 172
     y = 226
@@ -588,11 +601,12 @@ def build_page3():
         ("TF-R5 紅五軍團（15木條＋1圓柱）", "預設：董振堂｜5 顆紅木塊（殿後鐵盾・5 MP）", RED),
     ]
     rh_slot = 196
-    for name, hint, col in red_rows:
+    for r_idx, (name, hint, col) in enumerate(red_rows, start=1):
         d.rectangle([x, y, x + w, y + rh_slot], fill=(252, 247, 240), outline=col, width=3)
         d.rectangle([x, y, x + 566, y + 44], fill=col)
         draw_bold(d, (x + 18, y + 22), name, f_song(22), (255, 250, 238), anchor="lm")
         d.text((x + 584, y + 22), hint, font=f_hei(19), fill=MUTED, anchor="lm")
+        draw_mini_stick_badge(d, x + w - 16, y + 22, str(r_idx), RED, (255, 248, 236), (78, 12, 8))
 
         # Leader counter slot (left)
         d.rectangle([x + 18, y + 56, x + 286, y + rh_slot - 14], fill=RED_BG, outline=col, width=2)
@@ -624,6 +638,7 @@ def build_page3():
         d.rectangle([gx, y, gx + gw3, y + gh_g], fill=BLACK_BG, outline=BLACK_STICK, width=3)
         d.rectangle([gx, y, gx + gw3, y + 44], fill=BLACK_STICK)
         draw_bold(d, (gx + 14, y + 22), gtitle, f_song(20), (255, 250, 238), anchor="lm")
+        draw_mini_stick_badge(d, gx + gw3 - 10, y + 22, str(gi + 1), BLACK_STICK, (255, 248, 236), (220, 198, 152))
         d.text((gx + 14, y + 64), gsub + "｜高山伏擊+2", font=f_hei(17), fill=INK, anchor="lm")
         d.rectangle([gx + 14, y + 86, gx + 178, y + gh_g - 14], fill=(245, 242, 236), outline=BLACK_STICK, width=2)
         d.text((gx + 96, y + 144), "將領算子", font=f_hei(18), fill=BLACK_STICK, anchor="mm")
@@ -662,6 +677,16 @@ def build_page3():
         d.rectangle([sx, sy, sx + kw, sy + kh], fill=kbg, outline=kcol, width=3)
         d.rectangle([sx, sy, sx + kw, sy + 42], fill=kcol)
         draw_bold(d, (sx + 16, sy + 21), ktitle, f_song(20), (255, 250, 238), anchor="lm")
+        knum = str(idx + 1) if is_blue else str(idx - 2)
+        draw_mini_stick_badge(
+            d,
+            sx + kw - 12,
+            sy + 21,
+            knum,
+            BLUE if is_blue else (246, 241, 227),
+            (245, 249, 255) if is_blue else (38, 29, 20),
+            (225, 208, 168) if is_blue else (92, 79, 61),
+        )
         d.text((sx + 16, sy + 62), ksub, font=f_hei(17), fill=INK, anchor="lm")
         d.rectangle([sx + 14, sy + 84, sx + 160, sy + kh - 14], fill=(252, 250, 244), outline=kcol, width=2)
         d.text((sx + 87, sy + 143), "將領算子", font=f_hei(18), fill=kcol, anchor="mm")
