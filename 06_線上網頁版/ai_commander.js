@@ -19,7 +19,7 @@
     mctsRollouts: 24, // Rollouts per strategic decision in MCTS / Hybrid mode
     mctsDepth: 6, // Forward simulation beats per rollout
     provider: "gemini", // "gemini" | "custom"
-    geminiModel: "gemini-helium",
+    geminiModel: "gemini-4-hydrogen",
     apiKey: "",
     customEndpoint: "http://localhost:11434/v1/chat/completions",
     customModel: "gemma-4-26b-a4b-it",
@@ -32,7 +32,11 @@
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
-          return { ...DEFAULT_CFG, ...parsed };
+          const merged = { ...DEFAULT_CFG, ...parsed };
+          if (merged.geminiModel === "gemini-helium") {
+            merged.geminiModel = "gemini-4-hydrogen";
+          }
+          return merged;
         }
       }
     } catch (_e) {
@@ -1108,59 +1112,189 @@ ${candLines}
     return null;
   }
 
-  async function callGeminiCommander(cfg, briefing, maxIndex) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 14000);
+  function parseGoogleError(status, rawText) {
+    let msg = "";
+    let reason = "";
     try {
-      const resp = await fetch("https://generativelanguage.googleapis.com/v1/interactions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": cfg.apiKey.trim(),
-        },
-        body: JSON.stringify({
-          model: cfg.geminiModel || "gemini-helium",
-          system_instruction: briefing.systemInstruction,
-          input: briefing.userPrompt,
-          store: false,
-          response_format: {
-            type: "text",
-            mime_type: "application/json",
-            schema: {
-              type: "object",
-              properties: {
-                choiceIndex: { type: "integer" },
-                actionChoice: { type: "string" },
-                actionPurpose: { type: "string" },
-                strategicPlan: { type: "string" },
-              },
-              required: ["choiceIndex", "actionChoice", "actionPurpose", "strategicPlan"],
-            },
-          },
-        }),
-        signal: controller.signal,
-      });
-
-      if (!resp.ok) {
-        const errTxt = await resp.text().catch(() => "");
-        throw new Error(`雲端模型回應異常（狀態碼 ${resp.status}）${errTxt.slice(0, 80)}`);
+      const parsed = JSON.parse(rawText);
+      const errObj = Array.isArray(parsed) ? parsed[0] && parsed[0].error : parsed && parsed.error;
+      if (errObj) {
+        msg = String(errObj.message || "");
+        const det = Array.isArray(errObj.details) ? errObj.details.find((d) => d && d.reason) : null;
+        reason = String((det && det.reason) || errObj.status || "");
       }
-      const data = await resp.json();
-      let textOut = "";
-      if (typeof data.output_text === "string" && data.output_text) {
-        textOut = data.output_text;
-      } else if (Array.isArray(data.steps)) {
-        for (const step of data.steps) {
-          if (step && step.type === "model_output" && Array.isArray(step.content)) {
-            for (const item of step.content) {
-              if (item && item.type === "text" && item.text) textOut += item.text;
-            }
+    } catch (_e) {
+      msg = String(rawText || "").slice(0, 140);
+    }
+
+    const lowMsg = `${reason} ${msg}`.toLowerCase();
+    let hint = "";
+    if (lowMsg.includes("api_key_invalid") || lowMsg.includes("api key not valid")) {
+      hint = "金鑰無效或未完整複製（請確認點擊複製圖示，勿複製到刪節號）";
+    } else if (lowMsg.includes("reported as leaked")) {
+      hint = "此金鑰已被系統偵測外洩而封鎖，請回到谷歌介面重新產生新金鑰";
+    } else if (status === 403 || lowMsg.includes("permission_denied") || lowMsg.includes("verification")) {
+      hint = "專案權限不足或尚未完成免費方案驗證／金鑰來源限制阻擋了本網站";
+    } else if (status === 404 || lowMsg.includes("not_found") || lowMsg.includes("not found")) {
+      hint = "此專案目前無法存取該模型版本，建議改選「最新閃電別名」或「極速精簡版」";
+    } else if (status === 429 || lowMsg.includes("resource_exhausted") || lowMsg.includes("quota")) {
+      hint = "已達每分鐘速率上限或免費額度為 0，請稍候片刻或切換極速精簡版";
+    } else {
+      hint = msg ? msg.slice(0, 120) : "伺服器拒絕連線";
+    }
+    return { status, reason, msg, formatted: `狀態碼 ${status}：${hint}${msg && !hint.includes(msg.slice(0, 20)) ? `（${msg.slice(0, 90)}）` : ""}` };
+  }
+
+  function cleanAndValidateKey(rawKey) {
+    const key = String(rawKey || "").replace(/\s+/g, "");
+    if (!key) throw new Error("尚未填入模型金鑰，請先貼上完整金鑰。");
+    if (key.includes("...") || key.includes("…")) {
+      throw new Error("偵測到您複製到含「...」的預覽縮寫！請在金鑰頁面點擊右側「複製圖示」取得完整金鑰。");
+    }
+    if (/[^\x21-\x7E]/.test(key)) {
+      throw new Error("金鑰內含非標準隱藏字元或中文符號，請重新點選複製圖示貼上。");
+    }
+    return key;
+  }
+
+  function extractTextFromInteraction(data) {
+    if (!data) return "";
+    if (typeof data.output_text === "string" && data.output_text) return data.output_text;
+    let textOut = "";
+    if (Array.isArray(data.steps)) {
+      for (const step of data.steps) {
+        if (step && step.type === "model_output" && Array.isArray(step.content)) {
+          for (const item of step.content) {
+            if (item && item.type === "text" && item.text) textOut += item.text;
           }
         }
       }
+    }
+    if (!textOut && Array.isArray(data.outputs)) {
+      for (const out of data.outputs) {
+        if (out && out.type === "text" && out.text) textOut += out.text;
+      }
+    }
+    return textOut;
+  }
+
+  async function callInteractionsOnce(key, model, briefing, useThinkingLow, signal) {
+    const body = {
+      model,
+      system_instruction: briefing.systemInstruction,
+      input: briefing.userPrompt,
+      store: false,
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: {
+          type: "object",
+          properties: {
+            choiceIndex: { type: "integer" },
+            actionChoice: { type: "string" },
+            actionPurpose: { type: "string" },
+            strategicPlan: { type: "string" },
+          },
+          required: ["choiceIndex", "actionChoice", "actionPurpose", "strategicPlan"],
+        },
+      },
+    };
+    if (useThinkingLow) {
+      body.generation_config = { thinking_level: "low" };
+    }
+    const resp = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": key,
+      },
+      body: JSON.stringify(body),
+      signal,
+    });
+    if (!resp.ok) {
+      const errTxt = await resp.text().catch(() => "");
+      const info = parseGoogleError(resp.status, errTxt);
+      const err = new Error(info.formatted);
+      err.httpStatus = resp.status;
+      err.googleReason = info.reason;
+      throw err;
+    }
+    const data = await resp.json();
+    return extractTextFromInteraction(data);
+  }
+
+  async function callGenerateContentFallback(key, model, briefing, signal) {
+    const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": key,
+      },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: briefing.systemInstruction }] },
+        contents: [{ role: "user", parts: [{ text: briefing.userPrompt }] }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: "OBJECT",
+            properties: {
+              choiceIndex: { type: "INTEGER" },
+              actionChoice: { type: "STRING" },
+              actionPurpose: { type: "STRING" },
+              strategicPlan: { type: "STRING" },
+            },
+            required: ["choiceIndex", "actionChoice", "actionPurpose", "strategicPlan"],
+          },
+        },
+      }),
+      signal,
+    });
+    if (!resp.ok) {
+      const errTxt = await resp.text().catch(() => "");
+      const info = parseGoogleError(resp.status, errTxt);
+      const err = new Error(info.formatted);
+      err.httpStatus = resp.status;
+      throw err;
+    }
+    const data = await resp.json();
+    const parts = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts;
+    return Array.isArray(parts) ? parts.map((p) => (p && p.text) || "").join("") : "";
+  }
+
+  async function callGeminiCommander(cfg, briefing, maxIndex) {
+    const key = cleanAndValidateKey(cfg.apiKey);
+    const preferredModel = !cfg.geminiModel || cfg.geminiModel === "gemini-helium" ? "gemini-4-hydrogen" : cfg.geminiModel;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 28000);
+    try {
+      const supportsThinkingLow = /^gemini-(4-|3\.8-|3\.5-)/.test(preferredModel);
+      let textOut = "";
+      let lastErr = null;
+
+      try {
+        textOut = await callInteractionsOnce(key, preferredModel, briefing, supportsThinkingLow, controller.signal);
+      } catch (e1) {
+        lastErr = e1;
+        // Never retry if key itself is invalid or forbidden
+        if (e1.googleReason === "API_KEY_INVALID" || e1.httpStatus === 401 || e1.httpStatus === 403) {
+          throw e1;
+        }
+        // Self-healing fallback: try gemini-flash-latest on Interactions, then generateContent compatibility!
+        const fallbackModel = preferredModel === "gemini-flash-latest" ? "gemini-3.5-flash-lite" : "gemini-flash-latest";
+        try {
+          textOut = await callInteractionsOnce(key, fallbackModel, briefing, false, controller.signal);
+        } catch (e2) {
+          try {
+            textOut = await callGenerateContentFallback(key, fallbackModel, briefing, controller.signal);
+          } catch (_e3) {
+            throw lastErr || e2;
+          }
+        }
+      }
+
       const parsed = extractJsonFromText(textOut);
       if (!parsed || typeof parsed.choiceIndex !== "number") {
-        throw new Error("模型回覆格式不符結構規範");
+        throw new Error("模型回覆格式不符結構規範，請再試一次");
       }
       const idx = Math.max(0, Math.min(maxIndex, Math.round(parsed.choiceIndex)));
       return {
@@ -1169,6 +1303,14 @@ ${candLines}
         actionPurpose: String(parsed.actionPurpose || "").trim(),
         strategicPlan: String(parsed.strategicPlan || "").trim(),
       };
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        throw new Error("雲端模型回應逾時（超過 28 秒），建議改選「極速精簡版」或檢查網路環境");
+      }
+      if (err && /failed to fetch|load failed|networkerror/i.test(String(err.message || ""))) {
+        throw new Error("瀏覽器網路連線被阻斷（請確認裝置網路正常，或未開啟阻擋谷歌連線的擴充套件／防火牆）");
+      }
+      throw err;
     } finally {
       clearTimeout(timer);
     }

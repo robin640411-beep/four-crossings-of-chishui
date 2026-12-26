@@ -4285,15 +4285,17 @@
               <div class="cfg-row">
                 <label for="cfgGeminiModel">選擇雙子星模型版本：</label>
                 <select id="cfgGeminiModel" class="cfg-select">
-                  <option value="gemini-helium" ${cur.geminiModel === "gemini-helium" ? "selected" : ""}>雙子星輕盈版（預設・高速均衡推理）</option>
-                  <option value="gemini-3.5-flash-lite" ${cur.geminiModel === "gemini-3.5-flash-lite" ? "selected" : ""}>雙子星極速版（超低延遲高頻觀戰）</option>
-                  <option value="gemini-4-neon" ${cur.geminiModel === "gemini-4-neon" ? "selected" : ""}>雙子星霓虹版（高階戰略深度推理）</option>
-                  <option value="gemini-4-carbon" ${cur.geminiModel === "gemini-4-carbon" ? "selected" : ""}>雙子星碳晶版（旗艦統帥最高兵法）</option>
+                  <option value="gemini-4-hydrogen" ${cur.geminiModel === "gemini-4-hydrogen" || cur.geminiModel === "gemini-helium" ? "selected" : ""}>雙子星四代輕量版（預設推薦・支援免費額度）</option>
+                  <option value="gemini-3.5-flash-lite" ${cur.geminiModel === "gemini-3.5-flash-lite" ? "selected" : ""}>雙子星極速精簡版（最快・低延遲高頻觀戰）</option>
+                  <option value="gemini-3.8-flash" ${cur.geminiModel === "gemini-3.8-flash" ? "selected" : ""}>雙子星高階閃電版（均衡反應與推理）</option>
+                  <option value="gemini-flash-latest" ${cur.geminiModel === "gemini-flash-latest" ? "selected" : ""}>雙子星最新閃電別名（自動對應專案可用版本）</option>
+                  <option value="gemini-4-neon" ${cur.geminiModel === "gemini-4-neon" ? "selected" : ""}>雙子星四代霓虹版（高階戰略深度推理）</option>
+                  <option value="gemini-4-carbon" ${cur.geminiModel === "gemini-4-carbon" ? "selected" : ""}>雙子星四代碳晶版（旗艦統帥最高兵法）</option>
                 </select>
               </div>
               <div class="cfg-row">
                 <label for="cfgApiKey">谷歌雙子星金鑰：</label>
-                <input type="password" id="cfgApiKey" class="cfg-input" placeholder="貼上您的專屬金鑰（僅存本機瀏覽器，絕不外傳）" value="${(
+                <input type="password" id="cfgApiKey" class="cfg-input" placeholder="請點選複製圖示貼上完整金鑰（僅存本機瀏覽器）" value="${(
                   cur.apiKey || ""
                 ).replace(/"/g, "&quot;")}" />
               </div>`
