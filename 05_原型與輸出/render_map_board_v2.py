@@ -88,12 +88,15 @@ def draw_corner_cartouche(im, d, mx1, my1):
     ly = y0 + 334
     d.line([(x0 + 34, ly - 18), (x1 - 34, ly - 18)], fill=(196, 178, 150), width=1)
 
-    # River & Bridge sample
-    r_pts = [(x0 + 42, ly + 22), (x0 + 78, ly + 12), (x0 + 116, ly + 28), (x0 + 154, ly + 18)]
-    d.line(r_pts, fill=base.RIVER_BANK, width=20, joint="curve")
-    d.line(r_pts, fill=base.RIVER_CORE, width=12, joint="curve")
-    d.rectangle([x0 + 82, ly + 4, x0 + 114, ly + 36], fill=base.BRIDGE_FILL, outline=base.BRIDGE_EDGE, width=3)
-    d.text((x0 + 172, ly + 20), "格邊河川與渡口木橋（鋪設跨河免擲骰；時間推移跨河擲 1d6 MP；★須先奪船）", font=base.f_hei(21), fill=base.INK, anchor="lm")
+    # River & Bridge sample (illustrates wide 江 vs slender 河 hierarchy!)
+    r_pts_j = [(x0 + 42, ly + 12), (x0 + 78, ly + 4), (x0 + 116, ly + 17), (x0 + 154, ly + 10)]
+    d.line(r_pts_j, fill=base.RIVER_BANK, width=22, joint="curve")
+    d.line(r_pts_j, fill=base.RIVER_CORE, width=14, joint="curve")
+    r_pts_h = [(x0 + 42, ly + 36), (x0 + 78, ly + 30), (x0 + 116, ly + 40), (x0 + 154, ly + 34)]
+    d.line(r_pts_h, fill=base.RIVER_BANK, width=10, joint="curve")
+    d.line(r_pts_h, fill=base.RIVER_CORE, width=6, joint="curve")
+    d.rectangle([x0 + 82, ly + 2, x0 + 114, ly + 24], fill=base.BRIDGE_FILL, outline=base.BRIDGE_EDGE, width=3)
+    d.text((x0 + 172, ly + 20), "大江(粗)／河川(細)與渡口木橋（跨河鋪軌免骰；時間推移跨河擲 1d6 MP；★須奪船）", font=base.f_hei(20), fill=base.INK, anchor="lm")
 
     # Highway, City, Pass, Airbase sample
     ly2 = ly + 64
@@ -101,12 +104,12 @@ def draw_corner_cartouche(im, d, mx1, my1):
     d.line(hw_pts, fill=base.HW_HALO, width=14, joint="curve")
     d.line(hw_pts, fill=base.HW_CASE, width=10, joint="curve")
     d.line(hw_pts, fill=base.HW_FILL, width=6, joint="curve")
-    d.text((x0 + 172, ly2 + 16), "1935 公路（沿公路上山僅耗 1 MP）", font=base.f_hei(21), fill=base.INK, anchor="lm")
+    d.text((x0 + 172, ly2 + 16), "1935 公路（上山1MP）", font=base.f_hei(19), fill=base.INK, anchor="lm")
 
-    base.draw_town_icon(d, x0 + 536, ly2 + 16, 15, is_walled_city=True)
-    base.draw_pass_saddle_rotated(d, x0 + 592, ly2 + 16, 19, 0.0, (124, 30, 18), 4)
-    base.paste_airbase_symbol(im, x0 + 648, ly2 + 16, r=21)
-    d.text((x0 + 680, ly2 + 16), "重鎮城池 ／ 關隘(首輪掩護-1) ／ 國軍機場(空偵・空襲≤3格)", font=base.f_hei(20), fill=base.INK, anchor="lm")
+    base.draw_town_icon(d, x0 + 408, ly2 + 16, 14, is_walled_city=True)
+    base.draw_pass_saddle_rotated(d, x0 + 456, ly2 + 16, 18, 0.0, (124, 30, 18), 4)
+    base.paste_airbase_symbol(im, x0 + 506, ly2 + 16, r=19)
+    d.text((x0 + 538, ly2 + 16), "重鎮城池 / 關隘(首輪-1) / 國軍機場(空偵與空襲≤3格)", font=base.f_hei(19), fill=base.INK, anchor="lm")
 
     # Provincial border sample
     ly3 = ly2 + 56
@@ -258,17 +261,19 @@ def main():
     for sp in highway_splines:
         d.line(sp, fill=base.HW_FILL, width=6, joint="curve")
 
-    # Meandering rivers & tangent-aligned bridges
+    # Meandering rivers (3-tier 江/河 width hierarchy) & tangent-aligned bridges scaled to local bank width
     pills = []
     for riv in rivers:
-        base.draw_tapered_river(d, riv["coords"], riv["is_major"], 1.0)
+        base.draw_tapered_river(d, riv["coords"], riv["is_major"], 1.0, rname=riv["name"])
         for f in riv["ferries"]:
             mx, my = f["mid"]
             rtx, rty = f["river_tangent"]
             ux, uy = -rty, rtx
             nx, ny = rtx, rty
             is_brk = f["kind"] == "breakout"
-            bw, bh = (29.0 if is_brk else 24.0), (13.5 if is_brk else 11.0)
+            loc_bw = f.get("bank_w", 24.0)
+            bw = max(23.0, loc_bw * 0.50 + (13.5 if is_brk else 10.0))
+            bh = 15.0 if is_brk else 11.5
             bpts = [
                 (mx - ux * bw - nx * bh, my - uy * bw - ny * bh),
                 (mx + ux * bw - nx * bh, my + uy * bw - ny * bh),
@@ -280,8 +285,9 @@ def main():
             d.line([bpts[0], bpts[1]], fill=rc, width=3)
             d.line([bpts[3], bpts[2]], fill=rc, width=3)
             if is_brk:
-                d.text((mx, my + 1), "★", font=base.f_hei(17), fill=base.RED, anchor="mm")
-            pills.append((mx + nx * 50.0, my + ny * 50.0, f["name"], is_brk))
+                d.text((mx, my + 1), "★", font=base.f_hei(18), fill=base.RED, anchor="mm")
+            pill_dist = max(50.0, bh + 39.0)
+            pills.append((mx + nx * pill_dist, my + ny * pill_dist, f["name"], is_brk))
 
     # Hex IDs, Pass throats, Airfields, Center alignment dots, Walled Cities & Place/Elevation Labels
     for h in all_hexes:
@@ -338,6 +344,11 @@ def main():
             outline=base.RED if is_brk else base.BRIDGE_EDGE, width=2,
         )
         d.text((lx, ly), fn, font=base.f_hei(fsz), fill=base.RED if is_brk else (74, 42, 18), anchor="mm")
+
+    # Classic cartographic curved hydrographic river names (金沙江 / 長江 / 烏江 / 赤水河 / 北盤江 / 岷江 / 沱江 / 嘉陵江)
+    placed_riv_labels = base.draw_river_labels(im, rivers, hexes, pills, highway_splines, pass_road_pose, out_scale=1.0)
+    for info in placed_riv_labels:
+        print(f"   River label: {info['label']} ({info['river']}) t={info['t']} side={info['side']:+d} vert={info['vertical']} at ({info['x']},{info['y']}) score={info['score']}")
 
     # Outer parchment coordinate frame + compact SE corner Title Cartouche (ZERO campaign boxes, ZERO tables!)
     mx0, my0, mx1, my1 = base.MAP_BOX

@@ -140,7 +140,9 @@ BLUE = (27, 78, 115)
 # Vintage Military Map River & Road Palette
 RIVER_BANK = (39, 86, 120)     # #275678
 RIVER_CORE = (130, 185, 214)   # #82B9D6
+RIVER_MID = (160, 206, 228)    # Subtle great-river mid-channel current
 RIVER_HI = (212, 236, 248)
+RIVER_LABEL = (16, 62, 114)    # Deep classic hydrographic navy for river names
 BRIDGE_FILL = (227, 188, 124)  # #E3BC7C
 BRIDGE_EDGE = (59, 33, 14)     # #3B210E
 HW_HALO = (243, 230, 202)
@@ -807,9 +809,15 @@ def build_world():
             rtx, rty = rc[k1][0] - rc[k0][0], rc[k1][1] - rc[k0][1]
             rtl = max(1e-6, math.hypot(rtx, rty))
             rtx, rty = rtx / rtl, rty / rtl
+            arc_r = [0.0]
+            for ai in range(1, len(rc)):
+                arc_r.append(arc_r[-1] + math.hypot(rc[ai][0] - rc[ai - 1][0], rc[ai][1] - rc[ai - 1][1]))
+            rt_norm = arc_r[best_idx] / max(1.0, arc_r[-1])
+            bw_loc, _, _ = river_width_at(rname, rt_norm)
             fobj = {
                 "name": fname, "kind": fkind, "pair": best[1],
                 "mid": (bx, by), "river_tangent": (rtx, rty),
+                "river_t": rt_norm, "bank_w": bw_loc,
             }
             r["ferries"].append(fobj)
             ferry_by_pair[best[1]] = fobj
@@ -1415,34 +1423,399 @@ def paste_airbase_symbol(im, cx, cy, r=35):
     im.paste(stamp, (px, py), stamp)
 
 
-def draw_tapered_river(d, pts, is_major, out_scale):
-    """Draw meandering river with smooth upstream-to-downstream width tapering & round joins."""
+def _smoothstep(edge0, edge1, x):
+    u = max(0.0, min(1.0, (x - edge0) / max(1e-6, edge1 - edge0)))
+    return u * u * (3.0 - 2.0 * u)
+
+
+def river_tier(rname):
+    if rname == "金沙江—長江":
+        return "yangtze"
+    if rname == "赤水河":
+        return "he"
+    return "jiang"
+
+
+def river_width_at(rname, t):
+    """Return (bank_w, core_w, hi_w) in A1 300-DPI px at normalized arc position t in [0, 1].
+    Clear 3-tier hydrographic hierarchy:
+      - 大江幹流 (金沙江—長江): 32 -> 41 px (金沙江) -> confluence jumps at 宜賓/重慶 -> 58 px (長江)
+      - 支流大江 (烏江/岷江/嘉陵江/沱江/北盤江): 20.5 -> 36.5 px (~2x wider than 赤水河)
+      - 山區河流 (赤水河): 10.5 -> 17.7 px (distinctly slender mountain river)
+    """
+    t = max(0.0, min(1.0, float(t)))
+    if rname == "金沙江—長江":
+        base_b = 32.0 + 9.0 * (t ** 0.78)
+        yibin_jump = 7.5 * _smoothstep(0.54, 0.61, t)
+        cq_jump = 9.5 * _smoothstep(0.76, 0.85, t)
+        wb = base_b + yibin_jump + cq_jump
+        wc = wb * 0.71
+        wh = 4.2 + 1.4 * _smoothstep(0.56, 0.82, t)
+        return wb, wc, wh
+    if rname == "烏江":
+        wb = 22.0 + 14.5 * (t ** 0.72)
+        wc = wb * 0.67
+        return wb, wc, 2.8
+    if rname in ("岷江", "嘉陵江"):
+        wb = 25.0 + 9.5 * (t ** 0.75)
+        wc = wb * 0.67
+        return wb, wc, 2.7
+    if rname in ("沱江", "北盤江"):
+        wb = 20.5 + 9.5 * (t ** 0.75)
+        wc = wb * 0.65
+        return wb, wc, 2.4
+    # 赤水河 (mountain stream / river)
+    wb = 10.5 + 7.2 * (t ** 0.75)
+    wc = wb * 0.59
+    return wb, wc, 1.4
+
+
+def draw_tapered_river(d, pts, is_major, out_scale, rname=None):
+    """Draw meandering river with 3-tier 江/河 hydrographic width hierarchy, confluence widening & smooth joins."""
     n = len(pts)
     if n < 2:
         return
-    max_b = (32.0 if is_major else 21.5) * out_scale
-    min_b = max_b * (0.66 if is_major else 0.46)
-    max_c = (20.5 if is_major else 13.2) * out_scale
-    min_c = max_c * (0.64 if is_major else 0.44)
+    arc = [0.0]
+    for i in range(1, n):
+        arc.append(arc[-1] + math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]))
+    tot_len = max(1.0, arc[-1])
+    eff_name = rname or ("金沙江—長江" if is_major else "赤水河")
+    tier = river_tier(eff_name)
+
+    seg_w = []
+    for i in range(n - 1):
+        t = (0.5 * (arc[i] + arc[i + 1])) / tot_len
+        wb_a1, wc_a1, wh_a1 = river_width_at(eff_name, t)
+        seg_w.append((wb_a1 * out_scale, wc_a1 * out_scale, wh_a1 * out_scale))
 
     # Pass 1: dark slate riverbanks
     for i in range(n - 1):
-        t = i / max(1, n - 2)
-        wb = max(2, int(round(min_b + (max_b - min_b) * (t ** 0.72))))
+        wb = max(2, int(round(seg_w[i][0])))
         d.line([pts[i], pts[i + 1]], fill=RIVER_BANK, width=wb)
-        r0 = wb * 0.48
+        r0 = wb * 0.50
         d.ellipse([pts[i][0] - r0, pts[i][1] - r0, pts[i][0] + r0, pts[i][1] + r0], fill=RIVER_BANK)
+    wb_end = max(2, int(round(seg_w[-1][0])))
+    r_end = wb_end * 0.50
+    d.ellipse([pts[-1][0] - r_end, pts[-1][1] - r_end, pts[-1][0] + r_end, pts[-1][1] + r_end], fill=RIVER_BANK)
+
     # Pass 2: vintage sky-slate water core
     for i in range(n - 1):
-        t = i / max(1, n - 2)
-        wc = max(1, int(round(min_c + (max_c - min_c) * (t ** 0.72))))
+        wc = max(1, int(round(seg_w[i][1])))
         d.line([pts[i], pts[i + 1]], fill=RIVER_CORE, width=wc)
-        r0 = wc * 0.48
+        r0 = wc * 0.50
         d.ellipse([pts[i][0] - r0, pts[i][1] - r0, pts[i][0] + r0, pts[i][1] + r0], fill=RIVER_CORE)
-    # Pass 3: subtle water shimmer highlight thread
-    wh = max(1, int(round((3.0 if is_major else 1.8) * out_scale)))
+    wc_end = max(1, int(round(seg_w[-1][1])))
+    rc_end = wc_end * 0.50
+    d.ellipse([pts[-1][0] - rc_end, pts[-1][1] - rc_end, pts[-1][0] + rc_end, pts[-1][1] + rc_end], fill=RIVER_CORE)
+
+    # Pass 2.5: subtle mid-channel inner current ribbon for Yangtze / Jinsha trunk
+    if tier == "yangtze" and out_scale >= 0.35:
+        for i in range(n - 1):
+            wm = max(2, int(round(seg_w[i][1] * 0.44)))
+            d.line([pts[i], pts[i + 1]], fill=RIVER_MID, width=wm)
+
+    # Pass 3: crisp water shimmer highlight thread
     if out_scale >= 0.35:
-        d.line(pts, fill=RIVER_HI, width=wh, joint="curve")
+        for i in range(n - 1):
+            wh = max(1, int(round(seg_w[i][2])))
+            d.line([pts[i], pts[i + 1]], fill=RIVER_HI, width=wh)
+
+
+# Classical military-survey hydrographic label placements across all 7 rivers
+# (river_key, display_text, t_min, t_max, font_px, char_step_px)
+RIVER_LABEL_SPECS = [
+    ("金沙江—長江", "金沙江", 0.08, 0.25, 42, 76),
+    ("金沙江—長江", "金沙江", 0.32, 0.52, 42, 76),
+    ("金沙江—長江", "長江",   0.64, 0.76, 46, 98),
+    ("金沙江—長江", "長江",   0.83, 0.96, 46, 98),
+    ("烏江",        "烏江",   0.07, 0.23, 36, 78),
+    ("烏江",        "烏江",   0.38, 0.61, 36, 78),
+    ("烏江",        "烏江",   0.77, 0.94, 36, 78),
+    ("赤水河",      "赤水河", 0.10, 0.44, 31, 56),
+    ("赤水河",      "赤水河", 0.52, 0.94, 31, 56),
+    ("北盤江",      "北盤江", 0.08, 0.48, 34, 62),
+    ("北盤江",      "北盤江", 0.62, 0.92, 34, 62),
+    ("岷江",        "岷江",   0.14, 0.74, 35, 76),
+    ("沱江",        "沱江",   0.14, 0.78, 34, 74),
+    ("嘉陵江",      "嘉陵江", 0.14, 0.84, 34, 58),
+]
+
+
+def _render_river_glyph_stamp(ch, font_px, rot_deg=0.0):
+    """3x-supersampled classic cartographic hydrographic italic-sheared Songti glyph with crisp cream halo."""
+    SS = 3
+    fnt = f_song(int(round(font_px * SS)))
+    pad = int(round(font_px * 0.95 * SS))
+    sz = int(round(font_px * SS)) + pad * 2
+    patch = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+    pd = ImageDraw.Draw(patch, "RGBA")
+    cx, cy = sz / 2.0, sz / 2.0
+    halo_col = (249, 246, 237, 240)
+    hr = max(6, int(round(3.8 * SS)))
+    # Crisp 16-angle circular halo so thin rivers / dark mountains never swallow the blue calligraphy
+    for k in range(16):
+        ang = (math.tau * k) / 16.0
+        pd.text((cx + math.cos(ang) * hr, cy + math.sin(ang) * hr), ch, font=fnt, fill=halo_col, anchor="mm")
+    for k in range(8):
+        ang = (math.tau * k) / 8.0
+        pd.text((cx + math.cos(ang) * (hr * 0.55), cy + math.sin(ang) * (hr * 0.55)), ch, font=fnt, fill=halo_col, anchor="mm")
+    # Subtle bold hydrographic navy stroke
+    ink = (RIVER_LABEL[0], RIVER_LABEL[1], RIVER_LABEL[2], 255)
+    pd.text((cx, cy), ch, font=fnt, fill=ink, anchor="mm")
+    pd.text((cx + 1.4, cy), ch, font=fnt, fill=ink, anchor="mm")
+    pd.text((cx, cy + 0.8), ch, font=fnt, fill=ink, anchor="mm")
+
+    # Classic subtle cartographic hydrographic italic slant (~7.5 deg) centered at (cx, cy)
+    skew = 0.13
+    patch = patch.transform(
+        (sz, sz), Image.Transform.AFFINE,
+        (1.0, skew, -skew * cy, 0.0, 1.0, 0.0),
+        resample=Image.Resampling.BICUBIC,
+    )
+    if abs(rot_deg) > 0.5:
+        patch = patch.rotate(-rot_deg, resample=Image.Resampling.BICUBIC, expand=False)
+
+    out_sz = max(8, int(round(sz / float(SS))))
+    return patch.resize((out_sz, out_sz), Image.Resampling.LANCZOS)
+
+
+def _sample_polyline_arc(pts, arc, s):
+    tot = arc[-1]
+    s = max(0.0, min(tot, s))
+    lo, hi = 0, len(arc) - 1
+    while lo + 1 < hi:
+        mid = (lo + hi) // 2
+        if arc[mid] <= s:
+            lo = mid
+        else:
+            hi = mid
+    seg_len = max(1e-6, arc[hi] - arc[lo])
+    u = (s - arc[lo]) / seg_len
+    x = pts[lo][0] + (pts[hi][0] - pts[lo][0]) * u
+    y = pts[lo][1] + (pts[hi][1] - pts[lo][1]) * u
+    return x, y
+
+
+def _sample_river_frame(pts, arc, s, smooth_span=52.0):
+    x, y = _sample_polyline_arc(pts, arc, s)
+    x0, y0 = _sample_polyline_arc(pts, arc, s - smooth_span)
+    x1, y1 = _sample_polyline_arc(pts, arc, s + smooth_span)
+    tx, ty = x1 - x0, y1 - y0
+    tl = max(1e-6, math.hypot(tx, ty))
+    tx, ty = tx / tl, ty / tl
+    # Local curvature measure across +-90 px
+    xm, ym = _sample_polyline_arc(pts, arc, s - 90.0)
+    xp, yp = _sample_polyline_arc(pts, arc, s + 90.0)
+    v1x, v1y = x - xm, y - ym
+    v2x, v2y = xp - x, yp - y
+    l1, l2 = max(1e-6, math.hypot(v1x, v1y)), max(1e-6, math.hypot(v2x, v2y))
+    curv = max(0.0, 1.0 - (v1x * v2x + v1y * v2y) / (l1 * l2))
+    return x, y, tx, ty, curv
+
+
+def _rects_overlap_area(a, b):
+    ox = min(a[2], b[2]) - max(a[0], b[0])
+    if ox <= 0:
+        return 0.0
+    oy = min(a[3], b[3]) - max(a[1], b[1])
+    if oy <= 0:
+        return 0.0
+    return ox * oy
+
+
+def draw_river_labels(im, rivers, hexes, pills, highway_splines, pass_road_pose, out_scale=1.0):
+    """Place collision-free, curved classic cartographic hydrographic labels along all 7 rivers."""
+    mx0, my0, mx1, my1 = MAP_BOX
+    # SE corner Title Cartouche exclusion zone
+    cartouche_box = (mx1 - 36 - 2060, my1 - 36 - 640, mx1, my1)
+
+    obstacles = []  # (x0, y0, x1, y1, penalty_weight)
+    hex_centers = []
+    for h in hexes.values():
+        cx, cy = h["x"], h["y"]
+        hex_centers.append((cx, cy))
+        # Hex ID at top
+        obstacles.append((cx - 48, cy - 174, cx + 48, cy - 138, 1600.0))
+        if h["name"]:
+            # Town icon + name + elevation
+            obstacles.append((cx - 102, cy + 44, cx + 102, cy + 174, 2200.0))
+        else:
+            obstacles.append((cx - 74, cy + 132, cx + 74, cy + 166, 1300.0))
+        if h["air"]:
+            obstacles.append((cx + 50, cy + 38, cx + 138, cy + 126, 2600.0))
+        if h["pass"]:
+            if h["id"] in pass_road_pose:
+                px_p, py_p, _ = pass_road_pose[h["id"]]
+                obstacles.append((px_p - 34, py_p - 34, px_p + 34, py_p + 34, 1800.0))
+            else:
+                obstacles.append((cx - 122, cy - 122, cx - 54, cy - 54, 1500.0))
+
+    # Ferry bridges & ferry name pills
+    for riv in rivers:
+        for f in riv["ferries"]:
+            fx, fy = f["mid"]
+            r_br = max(36.0, f.get("bank_w", 24.0) * 0.65 + 20.0)
+            obstacles.append((fx - r_br, fy - r_br, fx + r_br, fy + r_br, 2600.0))
+    for lx, ly, fn, _ in pills:
+        fw = len(fn) * 20.0 + 28.0
+        obstacles.append((lx - fw * 0.55, ly - 22.0, lx + fw * 0.55, ly + 22.0, 2600.0))
+
+    # Subsampled river centerline points with local half-bank widths so labels never sit on water
+    all_riv_samples = []
+    riv_by_name = {}
+    for riv in rivers:
+        pts = riv["coords"]
+        arc = [0.0]
+        for i in range(1, len(pts)):
+            arc.append(arc[-1] + math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]))
+        tot = max(1.0, arc[-1])
+        riv_by_name[riv["name"]] = (riv, pts, arc, tot)
+        for i in range(0, len(pts), 2):
+            wb, _, _ = river_width_at(riv["name"], arc[i] / tot)
+            all_riv_samples.append((pts[i][0], pts[i][1], wb * 0.50))
+
+    # Subsampled highway points (soft preference to stay off roads)
+    hw_pts = [p for sp in highway_splines for p in sp[::4]]
+
+    placed_info = []
+    for rkey, label_txt, t_min, t_max, font_px, char_step in RIVER_LABEL_SPECS:
+        if rkey not in riv_by_name:
+            continue
+        riv, pts, arc, tot = riv_by_name[rkey]
+        n_ch = len(label_txt)
+        span = (n_ch - 1) * char_step
+        s_lo = max(span * 0.55 + 30.0, t_min * tot)
+        s_hi = min(tot - span * 0.55 - 30.0, t_max * tot)
+        if s_hi < s_lo:
+            s_lo = s_hi = 0.5 * (t_min + t_max) * tot
+
+        steps = max(10, int(round((s_hi - s_lo) / 28.0)))
+        best = None
+
+        for si in range(steps + 1):
+            s_mid = s_lo + (s_hi - s_lo) * (si / float(max(1, steps)))
+            # Determine overall chord direction across the label span for natural Chinese reading order
+            sa, sb = s_mid - span * 0.5, s_mid + span * 0.5
+            xa, ya = _sample_polyline_arc(pts, arc, sa)
+            xb, yb = _sample_polyline_arc(pts, arc, sb)
+            cdx, cdy = xb - xa, yb - ya
+            is_vertical = abs(cdy) > abs(cdx) * 1.15
+            if is_vertical:
+                # Top-to-bottom reading order
+                reverse_order = cdy < 0
+            else:
+                # Left-to-right reading order
+                reverse_order = cdx < 0
+
+            # Sample character base stations along curve in reading order
+            s_list = [sa + char_step * k for k in range(n_ch)]
+            if reverse_order:
+                s_list.reverse()
+
+            frames = [_sample_river_frame(pts, arc, sc) for sc in s_list]
+            max_curv = max(fr[4] for fr in frames)
+
+            for side in (-1.0, 1.0):
+                for extra_off in (0.0, 14.0):
+                    glyphs = []
+                    score = max_curv * 900.0 + extra_off * 10.0
+                    # Gentle bias toward middle of search window so labels stay well distributed
+                    t_mid = s_mid / tot
+                    t_pref = 0.5 * (t_min + t_max)
+                    score += abs(t_mid - t_pref) * 260.0
+                    rejected = False
+
+                    for k, (rx, ry, tx, ty, curv) in enumerate(frames):
+                        wb_loc, _, _ = river_width_at(rkey, s_list[k] / tot)
+                        off = wb_loc * 0.50 + font_px * 0.62 + 15.0 + extra_off
+                        # Always use consistent river-left/right normal based on river's forward tangent
+                        nx, ny = -ty, tx
+                        gx = rx + nx * side * off
+                        gy = ry + ny * side * off
+
+                        if gx < mx0 + 55 or gx > mx1 - 55 or gy < my0 + 55 or gy > my1 - 55:
+                            rejected = True
+                            break
+
+                        gr = font_px * 0.56
+                        gbox = (gx - gr, gy - gr, gx + gr, gy + gr)
+                        if _rects_overlap_area(gbox, cartouche_box) > 0:
+                            rejected = True
+                            break
+
+                        # Hard obstacles (cities, hex IDs, ferries, airbases, placed river labels)
+                        for ox0, oy0, ox1, oy1, ow in obstacles:
+                            ov = _rects_overlap_area(gbox, (ox0, oy0, ox1, oy1))
+                            if ov > 0:
+                                score += ow * (0.4 + ov / (4.0 * gr * gr))
+
+                        # Never step onto or graze ANY river's water or dark riverbank!
+                        for sx_r, sy_r, half_r in all_riv_samples:
+                            if abs(sx_r - gx) > (half_r + gr + 16) or abs(sy_r - gy) > (half_r + gr + 16):
+                                continue
+                            dd = math.hypot(sx_r - gx, sy_r - gy)
+                            min_d = half_r + gr * 1.02 + 6.0
+                            if dd < min_d:
+                                score += 5200.0 * (1.0 + (min_d - dd) / max(1.0, gr))
+
+                        # Soft penalty for highways
+                        for hx_r, hy_r in hw_pts:
+                            if abs(hx_r - gx) < gr and abs(hy_r - gy) < gr:
+                                if math.hypot(hx_r - gx, hy_r - gy) < gr * 0.78:
+                                    score += 360.0
+                                    break
+
+                        # Mild penalty for sitting on dead-center of a hex (keep clear for 25mm sticks)
+                        for hcx, hcy in hex_centers:
+                            if abs(hcx - gx) < 58 and abs(hcy - gy) < 58:
+                                dd = math.hypot(hcx - gx, hcy - gy)
+                                if dd < 54:
+                                    score += 240.0 * (1.0 - dd / 54.0)
+                                    break
+
+                        # Compute character rotation angle
+                        if is_vertical:
+                            rot_deg = 0.0  # Classic Chinese vertical river calligraphy: upright top-to-bottom!
+                        else:
+                            rtx_o = -tx if reverse_order else tx
+                            rty_o = -ty if reverse_order else ty
+                            ang_d = math.degrees(math.atan2(rty_o, rtx_o))
+                            if ang_d > 90.0:
+                                ang_d -= 180.0
+                            elif ang_d < -90.0:
+                                ang_d += 180.0
+                            rot_deg = max(-42.0, min(42.0, ang_d))
+
+                        glyphs.append((label_txt[k], gx, gy, rot_deg, gbox))
+
+                    if rejected:
+                        continue
+                    # Ensure consecutive glyphs don't bunch up on tight bends!
+                    for k in range(len(glyphs) - 1):
+                        gd = math.hypot(glyphs[k + 1][1] - glyphs[k][1], glyphs[k + 1][2] - glyphs[k][2])
+                        if gd < font_px * 0.92:
+                            score += 4500.0
+                    if best is None or score < best[0]:
+                        best = (score, s_mid / tot, side, is_vertical, glyphs)
+
+        if best is None:
+            continue
+        score, t_chosen, side_chosen, is_vert, glyphs = best
+        for ch, gx, gy, rot_deg, gbox in glyphs:
+            stamp = _render_river_glyph_stamp(ch, font_px * out_scale, rot_deg)
+            px = int(round(gx * out_scale - stamp.width / 2.0))
+            py = int(round(gy * out_scale - stamp.height / 2.0))
+            im.paste(stamp, (px, py), stamp)
+            # Register as obstacle so subsequent river labels never collide
+            obstacles.append((gbox[0] - 10, gbox[1] - 10, gbox[2] + 10, gbox[3] + 10, 3200.0))
+        mid_g = glyphs[len(glyphs) // 2]
+        placed_info.append({
+            "river": rkey, "label": label_txt, "t": round(t_chosen, 3),
+            "side": int(side_chosen), "vertical": is_vert,
+            "x": int(round(mid_g[1])), "y": int(round(mid_g[2])),
+            "score": round(score, 1),
+        })
+    return placed_info
 
 
 def render_map_view(
