@@ -1287,72 +1287,87 @@ def validate_against_topology():
     print(f"ALL 12 SCENARIOS PASSED TOPOLOGY & ADJACENCY CHECK ({len(SCENARIOS)} scenarios)!")
 
 
-def build_markdown() -> str:
+def build_markdown(intro_obj=None, scenarios_list=None) -> str:
+    intro = intro_obj or SOLO_INTRO
+    sc_list = scenarios_list or SCENARIOS
     lines = []
-    lines.append(f"# {SOLO_INTRO['title']}\n")
-    lines.append(f"> **{SOLO_INTRO['subtitle']}**\n")
+    lines.append(f"# {intro['title']}\n")
+    lines.append(f"> **{intro['subtitle']}**\n")
     lines.append("---\n")
 
     # TOC
-    lines.append("## 目錄（按參戰縱隊規模由少至多非時序編排｜全劇本開放全圖 375 格自由機動）\n")
-    lines.append("| 劇本編號 | 戰役系代號 | 劇本名稱 | 戰役時間（非時序） | 類型 | 玩家方 | 縱隊規模（我 vs 敵） | 主戰場焦點（全圖 375 格開放） |")
-    lines.append("| :---: | :---: | :--- | :---: | :---: | :---: | :---: | :--- |")
-    for sc in SCENARIOS:
-        p_cnt = len(sc["setup"]["player_tfs"])
-        e_cnt = len(sc["setup"]["enemy_tfs"])
-        p_short = "**國方**" if "國方" in sc["player_side"] else "紅方"
-        kind_short = "換邊假想" if "換邊" in sc["kind"] else ("假想" if "假想" in sc["kind"] else "史實拆分")
+    lines.append("## 目錄（按參戰縱隊規模由少至多非時序編排｜全劇本開放全圖 375 格・雙邊自由對弈）\n")
+    lines.append("| 劇本編號 | 戰役系代號 | 劇本名稱 | 戰役時間（非時序） | 類型 | 縱隊規模（紅 vs 國） | 主戰場焦點（全圖 375 格開放） |")
+    lines.append("| :---: | :---: | :--- | :---: | :---: | :---: | :--- |")
+    for sc in sc_list:
+        r_cnt = len(sc["setup"].get("red_tfs", sc["setup"]["player_tfs"]))
+        k_cnt = len(sc["setup"].get("kmt_tfs", sc["setup"]["enemy_tfs"]))
+        kind_short = "歷史假想" if "假想" in sc["kind"] else ("大戰役" if "大戰役" in sc["kind"] else "史實劇本")
         c_rng = sc["theater_focus"]
         lines.append(
-            f"| **劇本 {sc['num']:02d}** | `{sc['code']}` | **{sc['title']}** | {sc['date']} | {kind_short} | {p_short} | `{p_cnt}` vs `{e_cnt}` 隊 | {c_rng} |"
+            f"| **劇本 {sc['num']:02d}** | `{sc['code']}` | **{sc['title']}** | {sc['date']} | {kind_short} | `紅 {r_cnt}` vs `國 {k_cnt}` 隊 | {c_rng} |"
         )
     lines.append("\n---\n")
 
-    # Introduction & Solitaire Terminology
-    lines.append("## 卷首：遊戲簡介與單人遊戲用語（對齊《大西洋追逐戰》單人規則）\n")
-    lines.append(f"{SOLO_INTRO['why_non_chronological']}\n")
-    lines.append("### 一、單人遊戲核心用語\n")
-    for term, desc in SOLO_INTRO["terminology"]:
+    # Introduction & Universal Offline AI Card
+    lines.append("## 卷首：v4.0 雙人對稱長軌跡規則簡介與通用離線 AI 決策卡\n")
+    lines.append(f"{intro['why_non_chronological']}\n")
+    lines.append("### 一、核心系統用語\n")
+    for term, desc in intro["terminology"]:
         lines.append(f"- **{term}**：{desc}")
-    lines.append("\n### 二、四大戰役系列背景說明\n")
-    for s_title, s_desc in SOLO_INTRO["series_notes"]:
+    if intro.get("universal_ai_card"):
+        ai = intro["universal_ai_card"]
+        lines.append(f"\n### 二、{ai['title']}\n> {ai['subtitle']}\n")
+        lines.append("#### 🔵 國軍 AI 決策優先序（當玩家扮演紅方時）")
+        for t, dsc in ai["kmt_steps"]:
+            lines.append(f"- **{t}**：{dsc}")
+        lines.append("\n#### 🔴 紅軍 AI 決策優先序（當玩家扮演國方時）")
+        for t, dsc in ai["red_steps"]:
+            lines.append(f"- **{t}**：{dsc}")
+        lines.append("\n#### ⚔ AI 主動權抉擇與野戰傾向")
+        for note in ai["initiative_and_battle"]:
+            lines.append(f"- {note}")
+    lines.append("\n### 三、四大戰役系列背景說明\n")
+    for s_title, s_desc in intro["series_notes"]:
         lines.append(f"- **{s_title}**：{s_desc}")
     lines.append("\n---\n")
 
     # All 12 Scenarios
-    for sc in SCENARIOS:
+    for sc in sc_list:
         lines.append(f"## 劇本 {sc['num']:02d}（`{sc['code']}`）：《{sc['title']}》\n")
         lines.append(
             f"- **所屬系列**：{sc['series']} ｜ **歷史時間**：{sc['date']} ｜ **劇本性質**：**{sc['kind']}**\n"
-            f"- **參戰規模**：{sc['scale_tag']} ｜ **操控陣營**：**{sc['player_side']}**\n"
+            f"- **參戰規模**：{sc['scale_tag']} ｜ **遊玩模式**：**{sc['player_side']}**\n"
         )
         lines.append(f"> *{sc['epigraph']}*\n")
         lines.append(f"### 【戰役場景】\n{sc['scene']}\n")
-        lines.append(f"### 【作戰目標】\n{sc['objective']}\n")
+        lines.append("### 【雙方作戰目標】")
+        lines.append(f"- **🔴 紅方目標**：{sc.get('red_objective', sc['objective'])}")
+        lines.append(f"- **🔵 國方目標**：{sc.get('kmt_objective', '封鎖並圍殲紅軍主力。')}\n")
 
         su = sc["setup"]
-        lines.append("### 【開局設置】")
-        lines.append(f"- **主動權**：{su['initiative']}")
+        lines.append("### 【開局設置（全明牌・5–8 根長軌跡開局）】")
+        lines.append(f"- **先手主動權**：{su['initiative']}")
         lines.append(f"- **地圖區域**：{su['map_area']}")
         lines.append(f"- **整編狀態**：{su['zhaxi']}")
         lines.append(f"- **場上標記**：{su['markers']}")
         lines.append(f"- **增援與特規配置**：{su['reinforcements']}\n")
 
-        lines.append("#### 1. 玩家起始縱隊配置（每支縱隊上限 `15` 根木條）")
-        lines.append("| 縱隊槽 | 木條顏色(上限) | 起始位置（格號與地名） | 起始形態 | 配屬將領(戰術值) | `10mm` 木塊兵力 | 移除軌跡 `MP` |")
+        lines.append("#### 🔴 紅方起始縱隊配置（每支縱隊上限 `15` 根木條）")
+        lines.append("| 縱隊槽 | 木條顏色 | 起始位置（格號與地名） | 起始形態 | 配屬將領(戰術值) | `10mm` 木塊兵力 | 移除軌跡 `MP` |")
         lines.append("| :---: | :---: | :--- | :---: | :--- | :---: | :---: |")
-        for tf in su["player_tfs"]:
+        for tf in su.get("red_tfs", su["player_tfs"]):
             lines.append(
-                f"| `{tf['slot']}` | {tf['stick']} | {tf['pos']} | {tf['form']} | **{tf['leaders']}** | {tf['cubes']} | **{tf['mp']}** |"
+                f"| `{tf['slot']}` | {tf['stick']} | {tf['pos']} | {tf['form']} | **{tf['leaders']}** | {tf['cubes']} | **{tf.get('mp', '')}** |"
             )
         lines.append("")
 
-        lines.append("#### 2. 虛擬對手（敵方）起始縱隊配置")
-        lines.append("| 縱隊槽 | 木條顏色(上限) | 起始位置（格號與地名） | 起始形態 | 將領算子 | `10mm` 木塊與移動力 |")
-        lines.append("| :---: | :---: | :--- | :--- | :---: | :--- |")
-        for tf in su["enemy_tfs"]:
+        lines.append("#### 🔵 國方起始縱隊配置（全明牌・每支縱隊上限 `15` 根木條）")
+        lines.append("| 縱隊槽 | 木條顏色 | 起始位置（格號與地名） | 起始形態 | 配屬將領(戰術值) | `10mm` 木塊兵力 | 移除軌跡 `MP` |")
+        lines.append("| :---: | :---: | :--- | :---: | :--- | :---: | :---: |")
+        for tf in su.get("kmt_tfs", su["enemy_tfs"]):
             lines.append(
-                f"| `{tf['slot']}` | {tf['stick']} | {tf['pos']} | {tf['form']} | {tf['leaders']} | {tf['cubes']} |"
+                f"| `{tf['slot']}` | {tf['stick']} | {tf['pos']} | {tf['form']} | **{tf['leaders']}** | {tf['cubes']} | **{tf.get('mp', '')}** |"
             )
         lines.append("")
 
@@ -1363,34 +1378,13 @@ def build_markdown() -> str:
             lines.append(f"{idx}. {sr}")
         lines.append("")
 
-        at = sc["action_table"]
-        lines.append(f"### 【虛擬對手行動表】（查表基準：{at['col_header']}）")
-        lines.append(f"> **擲骰修正**：{at['modifiers']}\n")
-        lines.append(f"| `1d6` | {at['cols'][0]} | {at['cols'][1]} | {at['cols'][2]} |")
-        lines.append("| :---: | :---: | :---: | :---: |")
-        for r_die, c1, c2, c3 in at["rows"]:
-            lines.append(f"| **`{r_die}`** | **`{c1}`** | **`{c2}`** | **`{c3}`** |")
-        lines.append("\n**行動表結果代碼說明：**")
-        for c_name, c_desc in at["codes"]:
-            lines.append(f"- {c_name}：{c_desc}")
-        lines.append("")
-
-        idt = sc["identify_table"]
-        lines.append(f"### 【{idt['title']}】")
-        lines.append(f"| {idt['headers'][0]} | {idt['headers'][1]} | {idt['headers'][2]} |")
-        lines.append("| :---: | :--- | :--- |")
-        for r_die, col_a, col_b in idt["rows"]:
-            lines.append(f"| **`{r_die}`** | {col_a} | {col_b} |")
-        lines.append(f"\n> *{idt['note']}*\n")
-
-        lines.append("### 【判定結果】")
-        lines.append("劇本結束時，依下列項目合計你的**勝利點數（VP）**，再查下方**《戰後簡報表》**讀出歷史結局：\n")
+        lines.append("### 【雙方淨分計分與勝負判定（正分利紅／負分利國）】")
         for s_item in sc["scoring"]:
             lines.append(f"- {s_item}")
         lines.append("")
 
-        lines.append(f"#### 《劇本 {sc['num']:02d}（{sc['code']}）戰後簡報表》")
-        lines.append("| 總計 VP | 戰後歷史簡報與戰局影響（位置愈高代表結果愈成功） |")
+        lines.append(f"#### 《劇本 {sc['num']:02d}（{sc['code']}）雙方戰後簡報表》")
+        lines.append("| 紅方淨分 VP | 戰後歷史簡報與雙邊勝負判定 |")
         lines.append("| :---: | :--- |")
         for vp_band, narrative in sc["debriefing"]:
             lines.append(f"| **`{vp_band}`** | {narrative} |")
@@ -1399,37 +1393,41 @@ def build_markdown() -> str:
     return "\n".join(lines)
 
 
-def build_summary_md() -> str:
+def build_summary_md(scenarios_list=None) -> str:
+    sc_list = scenarios_list or SCENARIOS
     lines = [
-        "# 《四渡赤水》v2.3 劇本總覽（12 個非時序循序漸進單人劇本）\n",
-        "> **完整單人劇本書全文**（含每劇本之場景引言、設置表、專屬行動表、未辨識敵軍辨識表、VP 計分與五階《戰後簡報表》）請見同目錄下 **[solitaire_scenarios_12_v2.md](./solitaire_scenarios_12_v2.md)** 及可列印 PDF **`05_原型與輸出/四渡赤水_單人劇本書_12劇本_A4_300DPI.pdf`**。\n",
-        "## 設計架構說明",
-        "1. **打破時間順序、按縱隊規模由少至多進階**：劇本 `01` 至 `12` 依場上參戰縱隊總數（`3` 支縱隊 → `12+` 支縱隊）排列，讓玩家從單一輕騎縱隊（15 根木條）逐步掌握多縱隊協同與跨河擲骰節奏。",
-        "2. **全圖 375 格自由機動、以勝利目標自然約束**：所有劇本一律開放整張橫式 A1 版圖自由迂迴，不設任何人工邊界框線，純靠各劇本之勝利目標、每縱隊 15 根木條長度與任務節奏牽引戰局。",
-        "3. **四大戰役拆解 × 歷史假想 × 雙方換邊**：一渡川南（`CS`）、二渡遵義（`ZY`）、三四渡烏江（`WJ`）、金沙突圍（`JS`）各含 3 個劇本，包含 **劇本 `06`（薛岳保衛貴陽）** 與 **劇本 `11`（薛岳與龍雲金沙江大封鎖）** 兩場換邊扮演國方劇本！\n",
-        "## 12 個單人劇本速查總表（全劇本開放整張 375 格版圖）\n",
-        "| 編號 | 代號 | 劇本標題 | 歷史時間 | 性質 | 玩家 | 我方 vs 敵方縱隊 | 主戰場焦點 |",
-        "| :---: | :---: | :--- | :---: | :---: | :---: | :---: | :--- |",
+        "# 《四渡赤水》v4.0 劇本總覽（12 個雙人對稱長軌跡劇本・線上 AI／雙人／離線通用）\n",
+        "> **完整劇本書全文**請見 **[solitaire_scenarios_12_v2.md](./solitaire_scenarios_12_v2.md)** 及可列印 PDF **`05_原型與輸出/四渡赤水_單人劇本書_12劇本_A4_300DPI.pdf`**。\n",
+        "## v4.0 設計架構特色",
+        "1. **對齊《大西洋追逐戰》5–8 根長軌跡開局**：野戰部隊開局直接鋪設 5–8 根長木條，一開場就進入高張力的情報軌跡貓鼠博弈。",
+        "2. **12 個劇本全面雙邊可玩・全明牌**：雙方皆公開將領與 10mm 兵力木塊，取消未辨識表與天候骰表；線上版每劇本皆可選【🔴 扮紅軍打國軍 AI】、【🔵 扮國軍打紅軍 AI】或【⚔ 雙人對戰】，實體版另附 1 頁通用單人離線 AI 決策卡！",
+        "3. **統一紅方淨分 VP（正分利紅／負分利國）**：一套計分表與五階《戰後簡報表》同時適用雙人對弈與任一邊單人挑戰。\n",
+        "## 12 個雙人／單人通用劇本速查總表（全圖 375 格開放）\n",
+        "| 編號 | 代號 | 劇本標題 | 歷史時間 | 類型 | 縱隊規模（紅 vs 國） | 主戰場焦點 |",
+        "| :---: | :---: | :--- | :---: | :---: | :---: | :--- |",
     ]
-    for sc in SCENARIOS:
-        p_cnt = len(sc["setup"]["player_tfs"])
-        e_cnt = len(sc["setup"]["enemy_tfs"])
-        p_short = "**國方**" if "國方" in sc["player_side"] else "紅方"
-        kind_short = "換邊假想" if "換邊" in sc["kind"] else ("假想" if "假想" in sc["kind"] else "史實")
+    for sc in sc_list:
+        r_cnt = len(sc["setup"].get("red_tfs", sc["setup"]["player_tfs"]))
+        k_cnt = len(sc["setup"].get("kmt_tfs", sc["setup"]["enemy_tfs"]))
+        kind_short = "歷史假想" if "假想" in sc["kind"] else ("大戰役" if "大戰役" in sc["kind"] else "史實")
         lines.append(
-            f"| **#{sc['num']:02d}** | `{sc['code']}` | **{sc['title']}** | {sc['date']} | {kind_short} | {p_short} | `{p_cnt}` vs `{e_cnt}` 隊 | {sc['theater_focus']} |"
+            f"| **#{sc['num']:02d}** | `{sc['code']}` | **{sc['title']}** | {sc['date']} | {kind_short} | `紅 {r_cnt}` vs `國 {k_cnt}` 隊 | {sc['theater_focus']} |"
         )
     lines.append("")
     return "\n".join(lines)
 
 
 def main():
+    from v4_dual_scenarios_upgrade import apply_v4_upgrades
+    v4_intro, v4_scenarios = apply_v4_upgrades(SCENARIOS)
+    # Replace global SCENARIOS for topology validation & export
+    SCENARIOS[:] = v4_scenarios
     validate_against_topology()
-    data = {"intro": SOLO_INTRO, "scenarios": SCENARIOS}
+    data = {"intro": v4_intro, "scenarios": v4_scenarios}
     OUT_JSON.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    OUT_MD.write_text(build_markdown(), encoding="utf-8")
-    OUT_SUMMARY_MD.write_text(build_summary_md(), encoding="utf-8")
-    print(f"WROTE:\n  - {OUT_JSON}\n  - {OUT_MD}\n  - {OUT_SUMMARY_MD}")
+    OUT_MD.write_text(build_markdown(v4_intro, v4_scenarios), encoding="utf-8")
+    OUT_SUMMARY_MD.write_text(build_summary_md(v4_scenarios), encoding="utf-8")
+    print(f"WROTE v4.0 DUAL-PLAYABLE LONG-TRAJECTORY SCENARIOS:\n  - {OUT_JSON}\n  - {OUT_MD}\n  - {OUT_SUMMARY_MD}")
 
 
 if __name__ == "__main__":

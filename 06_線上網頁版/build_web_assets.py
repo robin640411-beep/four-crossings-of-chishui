@@ -646,16 +646,16 @@ def build_game_data():
                     },
                     {
                         "id": "TF-B2",
-                        "name": "未辨識國軍北援隊",
+                        "name": "中央第一縱隊（吳奇偉）",
                         "side": "kmt",
                         "stick": "blue",
                         "hexes": ["1610"],
                         "isStation": True,
                         "entryHex": None,
                         "offmap": False,
-                        "unidentified": True,
-                        "leaders": [],
-                        "cubes": 0,
+                        "unidentified": False,
+                        "leaders": ["吳奇偉"],
+                        "cubes": 5,
                         "hasBaggage": False,
                         "hasDecoy": False,
                         "isHQ": False,
@@ -664,30 +664,28 @@ def build_game_data():
                         "intelHexes": [],
                     },
                 ],
-                "identifyPool": {
-                    "blue": [
-                        {"range": [1, 2, 3], "leaders": ["吳奇偉"], "cubes": 5, "stick": "blue"},
-                        {"range": [4, 5, 6], "leaders": ["吳奇偉"], "cubes": 6, "stick": "blue"},
-                    ]
-                },
+                "identifyPool": {},
             },
         }
     ]
     for sc in solo_raw["scenarios"]:
         num = sc["num"]
-        player_side = "kmt" if "國方" in sc["player_side"] else "red"
-        enemy_side = "red" if player_side == "kmt" else "kmt"
+        default_side = sc.get("default_side", "kmt" if num in (6, 11) else "red")
+        init_side = "kmt" if num in (6, 11) else "red"
         init_tally = 1 if "置於 `1`" in sc["setup"]["initiative"] else 0
         extra = SCENARIO_META_EXTRA[num]
 
         tfs = []
-        for ptf in sc["setup"]["player_tfs"]:
-            tfs.append(parse_tf_entry(ptf, player_side, num))
-        for etf in sc["setup"]["enemy_tfs"]:
-            tfs.append(parse_tf_entry(etf, enemy_side, num))
+        red_list = sc["setup"].get("red_tfs", sc["setup"]["player_tfs"] if default_side == "red" else sc["setup"]["enemy_tfs"])
+        kmt_list = sc["setup"].get("kmt_tfs", sc["setup"]["enemy_tfs"] if default_side == "red" else sc["setup"]["player_tfs"])
+        for rtf in red_list:
+            tfs.append(parse_tf_entry(rtf, "red", num))
+        for ktf in kmt_list:
+            tfs.append(parse_tf_entry(ktf, "kmt", num))
 
         # Validate every TF hex chain against topology!
         for tf in tfs:
+            assert not tf["unidentified"], f"Sc#{num} TF {tf['id']} must be open-info in v4.0"
             for hid in tf["hexes"]:
                 assert hid in hexes, f"Sc#{num} TF {tf['id']} invalid hex {hid}"
             for h1, h2 in zip(tf["hexes"], tf["hexes"][1:]):
@@ -702,25 +700,30 @@ def build_game_data():
             "kind": sc["kind"],
             "scaleTag": sc["scale_tag"],
             "playerSideLabel": sc["player_side"],
+            "dualPlayable": True,
+            "defaultSide": default_side,
             "theaterFocus": sc["theater_focus"],
             "epigraph": sc["epigraph"],
             "scene": sc["scene"],
             "objective": sc["objective"],
+            "redObjective": sc.get("red_objective", sc["objective"]),
+            "kmtObjective": sc.get("kmt_objective", "封鎖並圍殲紅軍主力。"),
             "setupText": sc["setup"],
             "theEnd": sc["the_end"],
             "specialRules": sc["special_rules"],
-            "actionTable": sc["action_table"],
-            "identifyTableText": sc["identify_table"],
+            "actionTable": sc.get("action_table"),
+            "identifyTableText": sc.get("identify_table"),
             "scoring": sc["scoring"],
             "debriefing": sc["debriefing"],
             "structured": {
-                "playerSide": player_side,
-                "enemySide": enemy_side,
-                "initialInitiative": player_side,
+                "playerSide": default_side,
+                "enemySide": "red" if default_side == "kmt" else "kmt",
+                "defaultSide": default_side,
+                "initialInitiative": init_side,
                 "initialTally": init_tally,
                 "zhaxiDone": sc["zhaxi_done"],
                 "tfs": tfs,
-                "identifyPool": IDENTIFY_POOLS[num],
+                "identifyPool": {},
                 **extra,
             },
         })
@@ -740,6 +743,7 @@ def build_game_data():
         "highways": sorted(set(highways)),
         "leaders": LEADERS_DB,
         "intro": solo_raw["intro"],
+        "universalAiCard": solo_raw["intro"].get("universal_ai_card"),
         "scenarios": scenarios_out,
     }
 

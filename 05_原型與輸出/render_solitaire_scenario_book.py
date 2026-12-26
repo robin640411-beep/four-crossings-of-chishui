@@ -72,6 +72,25 @@ def clean(s: str) -> str:
     s = s.replace("**", "").replace("`", "")
     s = s.replace("\u30fb", "｜").replace("・", "｜").replace("•", "▪")
     s = s.replace("↔", "—")
+    for em, rep in [
+        ("🔴", "【紅勝】"),
+        ("🟠", "【紅優】"),
+        ("⚖️", "【僵持】"),
+        ("⚖", "【僵持】"),
+        ("🔵", "【國優】"),
+        ("🟦", "【國勝】"),
+        ("🏆", "★ "),
+        ("🔥", "★ "),
+        ("🤖", ""),
+        ("⚔️", ""),
+        ("⚔", ""),
+        ("🏁", "★ "),
+        ("✈", "[空基]"),
+        ("🔭", "[斥候]"),
+        ("⚡", ""),
+        ("⭐", "★"),
+    ]:
+        s = s.replace(em, rep)
     return s
 
 
@@ -241,29 +260,28 @@ def build_page1_toc(data):
     scenarios = data["scenarios"]
     im, d = make_page(
         1,
-        "《四渡赤水》單人劇本書（全 12 劇本）",
-        "仿 GMT《大西洋追逐戰》單人敘事體例｜非時序縱隊規模進階｜四色 15 木條・收束點圓柱・10mm 兵力木塊・跨河擲骰制",
-        badge_text="v2.4 單人劇本集",
+        "《四渡赤水》雙人暨單人戰役劇本書（全 12 劇本）",
+        "v4.0 雙人對稱長軌跡全明牌開局｜任選紅／國方對抗智慧 AI 或雙人對戰｜四色 15 木條・10mm 木塊・跨河擲骰制",
+        badge_text="v4.0 雙人劇本集",
         badge_bg=RED,
     )
     x, w = 86, PW - 172
     y = 224
 
-    y = section_bar(d, x, y, w, "一、編排理念：為何打破時間順序？依「參戰縱隊數量」由少至多進階", accent=RED, h=50, font_sz=28)
+    y = section_bar(d, x, y, w, "一、v4.0 設計理念：雙人對稱長軌跡 × 全明牌制 × 依縱隊規模由少至多進階", accent=RED, h=56, font_sz=30)
     y = draw_box_paragraphs(
         d, x, y, w,
         [intro["why_non_chronological"]],
-        bg=RED_SOFT, border_col=RED, font=f_hei(23), line_h=35, pad_y=18,
+        bg=RED_SOFT, border_col=RED, font=f_hei(27), line_h=41, pad_y=22,
     )
 
-    y += 24
-    y = section_bar(d, x, y, w, "二、全 12 個單人劇本總目錄（全劇本開放 375 格全圖自由機動・以勝利目標自然約束）", accent=BLUE, h=50, font_sz=28)
+    y += 28
+    y = section_bar(d, x, y, w, "二、全 12 個雙人對稱長軌跡劇本總目錄（全圖 375 格自由機動｜統一《紅方淨分》判定勝負）", accent=BLUE, h=56, font_sz=30)
     toc_rows = []
     for sc in scenarios:
-        p_cnt = len(sc["setup"]["player_tfs"])
-        e_cnt = len(sc["setup"]["enemy_tfs"])
-        p_short = "國方" if "國方" in sc["player_side"] else "紅方"
-        kind_short = "換邊假想" if "換邊" in sc["kind"] else ("歷史假想" if "假想" in sc["kind"] else "史實拆分")
+        r_tfs = sc["setup"].get("red_tfs", sc["setup"]["player_tfs"])
+        k_tfs = sc["setup"].get("kmt_tfs", sc["setup"]["enemy_tfs"])
+        kind_short = "歷史假想" if "假想" in sc["kind"] else "史實局部"
         area_s = sc["theater_focus"].replace("（全圖 375 格自由機動）", "")
         pg_s = f"P.{2*sc['num']+1:02d}–{2*sc['num']+2:02d}"
         toc_rows.append([
@@ -272,83 +290,88 @@ def build_page1_toc(data):
             sc["title"],
             sc["date"].replace("1935 年 ", ""),
             kind_short,
-            p_short,
-            f"{p_cnt} vs {e_cnt} 隊",
+            "紅/國皆可",
+            f"紅{len(r_tfs)} vs 國{len(k_tfs)}",
             area_s,
             pg_s,
         ])
 
     y = draw_table(
         d, x, y,
-        [150, 120, 560, 290, 160, 150, 170, 548, 160],
-        ["編號", "代號", "劇本名稱", "1935 年時空", "性質", "操控方", "縱隊規模", "主戰場焦點（全圖 375 格開放）", "頁碼"],
+        [146, 118, 558, 286, 156, 166, 186, 532, 160],
+        ["編號", "代號", "劇本名稱", "1935 年時空", "性質", "可玩陣營", "雙邊縱隊", "主戰場焦點（全圖 375 格開放）", "頁碼"],
         toc_rows,
-        header_bg=BORDER, font_sz=21, line_h=30, pad_y=13, first_col_color=RED, hdr_h=48,
+        header_bg=BORDER, font_sz=24, line_h=35, pad_y=18, first_col_color=RED, hdr_h=54,
         center_cols={0, 1, 4, 5, 6, 8},
     )
 
-    y += 26
-    y = section_bar(d, x, y, w, "三、四大戰役系列結構（每場戰役拆出 3 個劇本：局部切面 × 歷史假想）", accent=GREEN, h=50, font_sz=28)
+    y += 28
+    y = section_bar(d, x, y, w, "三、四大戰役系列結構（每場戰役拆出 3 個劇本：局部切面 × 歷史假想）", accent=GREEN, h=56, font_sz=30)
     s_rows = [[t.split("（")[0], "（" + t.split("（")[1] if "（" in t else "", desc] for t, desc in intro["series_notes"]]
     y = draw_table(
         d, x, y,
         [270, 470, 1568],
         ["戰役系列", "收錄劇本編號", "歷史舞台與核心假想命題"],
         s_rows,
-        header_bg=GREEN, font_sz=22, line_h=32, pad_y=14, first_col_color=GREEN, hdr_h=46,
+        header_bg=GREEN, font_sz=25, line_h=37, pad_y=18, first_col_color=GREEN, hdr_h=52,
     )
 
     assert y <= PH - 110, f"Page 1 overflow: y={y}"
-    footer(d, "《四渡赤水》單人劇本書 P.01｜建議從劇本 01（單一輕騎縱隊）依序挑戰至劇本 12（四省合圍全圖開放沙盒）")
+    footer(d, "《四渡赤水》v4.0 劇本書 P.01｜全 12 劇本支援雙人對戰或任選一方單人對抗 AI（翻開 P.02 查閱一頁式通用離線 AI 決策卡）")
     return im, y
 
 
 def build_page2_terminology(data):
     intro = data["intro"]
+    ai_card = intro["universal_ai_card"]
     im, d = make_page(
         2,
-        "單人遊戲總則與核心用語",
-        "完全對齊《大西洋追逐戰》虛擬對手（Imaginary Opponent）、未辨識縱隊與戰後簡報表規則",
-        badge_text="單人核心規則",
+        ai_card["title"],
+        ai_card["subtitle"],
+        badge_text="通用離線 AI 卡",
         badge_bg=BLUE,
     )
     x, w = 86, PW - 172
-    y = 224
+    y = 228
 
-    y = section_bar(d, x, y, w, "一、單人遊戲專用術語（劇本行動表指示以【括號】標示下列判準）", accent=RED, h=50, font_sz=28)
-    term_rows = [[t, desc] for t, desc in intro["terminology"]]
+    y = section_bar(d, x, y, w, "一、扮演紅軍時：國軍 AI 決策流程（由上而下執行第一條成立的行動；每波主動權最多連續鋪軌 3 次）", accent=BLUE, h=54, font_sz=28)
     y = draw_table(
         d, x, y,
-        [460, 1848],
-        ["單人遊戲用語", "虛擬對手（AI）執行判準與跨河／未辨識處理細則"],
-        term_rows,
-        header_bg=RED, font_sz=21, line_h=30, pad_y=12, first_col_color=RED, hdr_h=46,
+        [360, 1948],
+        ["國軍 AI 優先序", "觸發條件與執行準則（藍木條中央軍 ＋ 白木條地方軍閥 ＋ 五城機場空軍 ＋ 圖板偵察兵）"],
+        ai_card["kmt_steps"],
+        header_bg=BLUE, font_sz=24, line_h=35, pad_y=16, first_col_color=BLUE, hdr_h=50,
     )
 
-    y += 22
-    y = section_bar(d, x, y, w, "二、單人劇本快速設置與配件核對提示", accent=BLUE, h=50, font_sz=28)
-    tips = [
-        "1. 全圖 375 格自由機動與勝利目標約束：本遊戲所有劇本一律開放整張橫式 A1 版圖（全 375 格）自由迂迴，不設任何人工邊界框線！玩家與虛擬對手皆可靈活運用全圖山脈與渡口穿插，純由各劇本之【勝利目標（VP 獎懲）】、每支縱隊 15 根木條的延伸半徑與行動表任務節奏自然約束動線。",
-        "2. 四色 15 根木條與收束點（圓柱）鐵律：每支縱隊（無論已辨識或未辨識）配備 15 根木條與 1 枚同色木製圓柱（代表「收束點」，算 0 段）。若虛擬對手某縱隊已鋪滿 15 根木條卻被行動表要求繼續鋪設軌跡，自動改為由該縱隊執行「休整收攏」收尾；收攏至僅剩 1 格時移除木條改放圓柱。",
-        "3. v3.4 時間推移移動力與江河跨越鐵律：鋪設軌跡不花 MP（大江無橋嚴禁跨越，僅赤水河可無橋涉水）。時間推移拔除端點木條時：過橋／渡口固定 1 MP（免擲 1d6）；高度變化（不分上下山）或標示山峰格（L4–L7）無路 2 MP、沿道路 1 MP；同高非山峰無路 1 MP、沿道路 0.5 MP（相鄰格邊有公路穿過即算沿路）。唯有軌跡涉過無橋赤水河段時，才改擲純 1d6 作為可用 MP！",
-        "4. 雙方換邊與戰後簡報表：多數劇本扮演紅方，劇本 #06（保衛貴陽）與劇本 #11（金沙江封鎖戰）則換邊扮演國方圍堵未辨識紅軍軌跡！結束時合計 VP 查閱右頁底部的五階《戰後簡報表》，讀出你的戰果如何改寫歷史。",
-    ]
+    y += 26
+    y = section_bar(d, x, y, w, "二、扮演國軍時：紅軍 AI 決策流程（由上而下執行第一條成立的行動；每波主動權最多連續鋪軌 3 次）", accent=RED, h=54, font_sz=28)
+    y = draw_table(
+        d, x, y,
+        [360, 1948],
+        ["紅軍 AI 優先序", "觸發條件與執行準則（紅木條正規軍 ＋ 黑木條游擊隊 ＋ 紅軍偵察兵 ＋ 會合點／扎西／奪船／突圍）"],
+        ai_card["red_steps"],
+        header_bg=RED, font_sz=24, line_h=35, pad_y=16, first_col_color=RED, hdr_h=50,
+    )
+
+    y += 26
+    y = section_bar(d, x, y, w, "三、AI 主動權（SI / VforI）、山地野戰與 v4.0 核心新規摘要", accent=GREEN, h=54, font_sz=28)
+    notes = [f"▪ {ln}" for ln in ai_card["initiative_and_battle"]]
+    notes.extend([f"▪ 【{k}】{v}" for k, v in intro["terminology"]])
     y = draw_box_paragraphs(
-        d, x, y, w, tips, bg=BLUE_SOFT, border_col=BLUE, font=f_hei(21), line_h=31, pad_y=14,
+        d, x, y, w, notes, bg=GREEN_SOFT, border_col=GREEN, font=f_hei(24), line_h=36, pad_y=20,
     )
 
     assert y <= PH - 110, f"Page 2 overflow: y={y}"
-    footer(d, "《四渡赤水》單人劇本書 P.02｜單人遊戲核心用語與未辨識縱隊迷霧規則")
+    footer(d, "《四渡赤水》v4.0 劇本書 P.02｜實體桌遊單人遊玩時直接翻開本頁即可通吃全部 12 劇本；線上版已由智慧戰術 AI 自動演算")
     return im, y
 
 
 def render_scenario_left_page(sc, page_no, scale_mode=0):
-    """scale_mode 0 = normal fonts, 1 = slightly tighter, 2 = compact for 6v6 large scenarios."""
-    is_kmt = "國方" in sc["player_side"]
+    """Left Page: Epigraph, Scene, Symmetrical Red & KMT Objectives, Setup Overview, Open-Info Red & KMT Long-Trajectory Tables."""
     is_hypo = "假想" in sc["kind"]
-    badge = "換邊扮演國方" if is_kmt else ("歷史假想劇本" if is_hypo else "史實局部劇本")
-    b_col = BLUE if is_kmt else (GOLD if is_hypo else GREEN)
-    h_bg = (30, 48, 76) if is_kmt else (48, 38, 30)
+    badge = "歷史假想｜雙人可選" if is_hypo else "史實局部｜雙人可選"
+    b_col = GOLD if is_hypo else GREEN
+    h_bg = (36, 44, 58) if sc.get("default_side") == "kmt" else (48, 38, 30)
 
     im, d = make_page(
         page_no,
@@ -359,178 +382,151 @@ def render_scenario_left_page(sc, page_no, scale_mode=0):
         badge_bg=b_col,
     )
     x, w = 86, PW - 172
-    y = 220
+    y = 226
 
-    fs_body = [23, 21, 19, 18][scale_mode]
-    lh_body = [34, 30, 27, 24][scale_mode]
-    fs_tbl = [21, 20, 18, 17][scale_mode]
-    lh_tbl = [30, 27, 24, 22][scale_mode]
-    py_tbl = [10, 8, 6, 5][scale_mode]
-    bar_h = [48, 44, 40, 36][scale_mode]
-    gap = [18, 14, 11, 8][scale_mode]
+    fs_body = [28, 25, 23, 21, 19][scale_mode]
+    lh_body = [42, 37, 33, 30, 26][scale_mode]
+    fs_tbl = [25, 23, 21, 19, 17][scale_mode]
+    lh_tbl = [36, 33, 29, 26, 23][scale_mode]
+    py_tbl = [16, 13, 10, 8, 6][scale_mode]
+    bar_h = [54, 50, 46, 42, 38][scale_mode]
+    gap = [24, 20, 16, 12, 9][scale_mode]
 
     # Epigraph quote
     y = draw_box_paragraphs(
         d, x, y, w, [sc["epigraph"]],
-        bg=AMBER_BG, border_col=GOLD, font=f_song(fs_body), line_h=lh_body, pad_y=10, text_col=BORDER,
+        bg=AMBER_BG, border_col=GOLD, font=f_song(fs_body), line_h=lh_body, pad_y=16, text_col=BORDER,
     )
     y += gap
 
-    # Scene & Objective
-    y = section_bar(d, x, y, w, "一、戰役場景與作戰目標", accent=RED if not is_kmt else BLUE, h=bar_h, font_sz=24)
+    # Scene & Dual Objectives
+    y = section_bar(d, x, y, w, "一、戰役場景與紅／國雙方作戰目標", accent=RED, h=bar_h, font_sz=min(30, fs_body + 2))
     y = draw_box_paragraphs(
         d, x, y, w,
-        [f"【場景】{sc['scene']}", f"【目標】{sc['objective']}"],
-        bg=(252, 249, 242), border_col=BORDER, font=f_hei(fs_body), line_h=lh_body, pad_y=10,
+        [
+            f"【戰役場景】{sc['scene']}",
+            f"【紅方目標（追求高正分 +VP）】{sc.get('red_objective', sc['objective'])}",
+            f"【國方目標（壓低紅方淨分／負分 -VP）】{sc.get('kmt_objective', '')}",
+        ],
+        bg=(252, 249, 242), border_col=BORDER, font=f_hei(fs_body), line_h=lh_body, pad_y=16,
     )
     y += gap
 
     # Set-Up Overview
     su = sc["setup"]
-    y = section_bar(d, x, y, w, f"二、開局設置｜操控陣營：{sc['player_side']}", accent=BORDER, h=bar_h, font_sz=24)
+    y = section_bar(d, x, y, w, "二、開局設置與全明牌長軌跡配置（雙方皆可操控｜全圖 375 格開放）", accent=BORDER, h=bar_h, font_sz=min(30, fs_body + 2))
     su_lines = [
-        f"▪ 主動權：{su['initiative']}　｜　整編狀態：{su['zhaxi']}",
-        f"▪ 使用地圖區域：{su['map_area']}",
+        f"▪ 主動權：{su['initiative']}　｜　整編狀態：{su['zhaxi']}　｜　地圖：{su['map_area']}",
         f"▪ 標記設置：{su['markers']}",
-        f"▪ 增援與專屬配置：{su['reinforcements']}",
+        f"▪ 增援與總部將領：{su['reinforcements']}",
     ]
     y = draw_box_paragraphs(
         d, x, y, w, su_lines,
-        bg=BLUE_SOFT if is_kmt else RED_SOFT, border_col=BLUE if is_kmt else RED,
-        font=f_hei(fs_body - 1), line_h=lh_body - 1, pad_y=9,
+        bg=AMBER_BG, border_col=GOLD, font=f_hei(fs_body - 1), line_h=lh_body - 2, pad_y=14,
     )
     y += gap
 
-    # Player TFs Table
-    p_rows = [[tf["slot"], tf["stick"], tf["pos"], tf["form"], tf["leaders"], tf["cubes"], tf["mp"]] for tf in su["player_tfs"]]
+    # Red Army TFs Table (Open Info)
+    r_tfs = su.get("red_tfs", su["player_tfs"])
+    r_rows = [[tf["slot"], tf["stick"], tf["pos"], tf["form"], tf["leaders"], tf["cubes"], tf["mp"]] for tf in r_tfs]
     y = draw_table(
         d, x, y,
-        [140, 175, 470, 380, 495, 348, 300],
-        ["我方槽位", "木條(上限)", "起始格號與地名", "起始形態", "配屬將領(戰術值)", "10mm 木塊", "陸地 MP"],
-        p_rows,
-        header_bg=BLUE if is_kmt else RED, font_sz=fs_tbl, line_h=lh_tbl, pad_y=py_tbl,
-        first_col_color=BLUE if is_kmt else RED, hdr_h=36, center_cols={0, 1, 5, 6},
+        [142, 174, 626, 404, 412, 280, 270],
+        ["紅方槽位", "木條(上限)", "起始長軌跡／落點（全明牌）", "起始形態", "將領(戰術值)", "10mm 木塊", "陸地 MP"],
+        r_rows,
+        header_bg=RED, font_sz=fs_tbl, line_h=lh_tbl, pad_y=py_tbl,
+        first_col_color=RED, hdr_h=46, center_cols={0, 1, 5, 6},
     )
     y += gap
 
-    # Enemy TFs Table
-    e_rows = [[tf["slot"], tf["stick"], tf["pos"], tf["form"], tf["leaders"], tf["cubes"]] for tf in su["enemy_tfs"]]
+    # KMT TFs Table (Open Info)
+    k_tfs = su.get("kmt_tfs", su["enemy_tfs"])
+    k_rows = [[tf["slot"], tf["stick"], tf["pos"], tf["form"], tf["leaders"], tf["cubes"], tf["mp"]] for tf in k_tfs]
     y = draw_table(
         d, x, y,
-        [140, 175, 520, 440, 505, 528],
-        ["敵方槽位", "木條(上限)", "敵方起始位置", "起始形態", "敵方將領算子", "10mm 木塊與移動力"],
-        e_rows,
-        header_bg=RED if is_kmt else BLUE, font_sz=fs_tbl, line_h=lh_tbl, pad_y=py_tbl,
-        first_col_color=RED if is_kmt else BLUE, hdr_h=36, center_cols={0, 1},
-    )
-    y += gap
-
-    # The End & Special Instructions
-    y = section_bar(d, x, y, w, "三、結束條件與劇本特殊指示", accent=GREEN, h=bar_h, font_sz=24)
-    sp_lines = [f"【結束條件】{sc['the_end']}"] + [f"{i}. {sr}" for i, sr in enumerate(sc["special_rules"], 1)]
-    y = draw_box_paragraphs(
-        d, x, y, w, sp_lines,
-        bg=GREEN_SOFT, border_col=GREEN, font=f_hei(fs_body - 1), line_h=lh_body - 1, pad_y=10,
+        [142, 174, 626, 404, 412, 280, 270],
+        ["國方槽位", "木條(上限)", "起始長軌跡／落點（全明牌）", "起始形態", "將領(戰術值)", "10mm 木塊", "陸地 MP"],
+        k_rows,
+        header_bg=BLUE, font_sz=fs_tbl, line_h=lh_tbl, pad_y=py_tbl,
+        first_col_color=BLUE, hdr_h=46, center_cols={0, 1, 5, 6},
     )
 
-    footer(d, f"《四渡赤水》單人劇本書｜劇本 {sc['num']:02d}（{sc['code']}）左頁：場景、設置與特殊規則")
+    footer(d, f"《四渡赤水》v4.0 劇本書｜劇本 {sc['num']:02d}（{sc['code']}）左頁：場景、雙邊目標與雙方明牌長軌跡配置")
     return im, y
 
 
 def render_scenario_right_page(sc, page_no, scale_mode=0):
-    is_kmt = "國方" in sc["player_side"]
-    opp_name = "紅方虛擬對手" if is_kmt else "國方虛擬對手"
-    h_bg = (30, 48, 76) if is_kmt else (48, 38, 30)
+    """Right Page: The End, Special Rules, Unified Red Net VP Scoring & 5-Tier Dual-Side Narrative Debriefing."""
+    h_bg = (36, 44, 58) if sc.get("default_side") == "kmt" else (48, 38, 30)
 
     im, d = make_page(
         page_no,
-        f"劇本 {sc['num']:02d}（{sc['code']}）：行動表・辨識表・戰後簡報",
-        f"《{sc['title']}》｜{opp_name}AI 決策表與五階敘事結局",
+        f"劇本 {sc['num']:02d}（{sc['code']}）：特殊規則・計分・五階戰後簡報",
+        f"《{sc['title']}》｜雙人對戰／單人離線 AI（照 P.02 通用決策卡）｜統一《紅方淨分》結算",
         header_bg=h_bg,
-        badge_text=f"{sc['code']} 檢表頁",
+        badge_text=f"{sc['code']} 規則與計分",
         badge_bg=BORDER,
     )
     x, w = 86, PW - 172
-    y = 220
+    y = 228
 
-    fs_tbl = [22, 20, 19, 17][scale_mode]
-    lh_tbl = [31, 28, 26, 22][scale_mode]
-    py_tbl = [9, 7, 6, 4][scale_mode]
-    bar_h = [48, 44, 40, 36][scale_mode]
-    gap = [18, 14, 10, 8][scale_mode]
+    fs_body = [29, 26, 24, 21, 19][scale_mode]
+    lh_body = [44, 39, 35, 31, 27][scale_mode]
+    fs_tbl = [27, 25, 22, 20, 18][scale_mode]
+    lh_tbl = [40, 36, 32, 28, 25][scale_mode]
+    py_tbl = [20, 16, 13, 10, 7][scale_mode]
+    bar_h = [56, 52, 48, 44, 40][scale_mode]
+    gap = [30, 24, 18, 14, 10][scale_mode]
 
-    # Action Table
-    at = sc["action_table"]
-    y = section_bar(d, x, y, w, f"四、{opp_name}行動表（依「{at['col_header']}」查欄）", accent=RED if is_kmt else BLUE, h=bar_h, font_sz=24)
+    # End Condition & Special Rules
+    y = section_bar(d, x, y, w, "三、終局條件與劇本特殊指示", accent=BLUE, h=bar_h, font_sz=min(30, fs_body + 1))
+    sp_lines = [f"【終局條件】{sc['the_end']}"] + [f"{i}. {sr}" for i, sr in enumerate(sc["special_rules"], 1)]
     y = draw_box_paragraphs(
-        d, x, y, w, [f"▪ 行動表擲骰修正：{at['modifiers']}"],
-        bg=AMBER_BG, border_col=GOLD, font=f_hei(fs_tbl), line_h=lh_tbl, pad_y=6,
-    )
-    y += 6
-    at_rows = [[r[0], r[1], r[2], r[3]] for r in at["rows"]]
-    y = draw_table(
-        d, x, y,
-        [200, 702, 703, 703],
-        ["擲 1d6", at["cols"][0], at["cols"][1], at["cols"][2]],
-        at_rows,
-        header_bg=RED if is_kmt else BLUE, font_sz=fs_tbl, line_h=lh_tbl, pad_y=py_tbl,
-        first_col_color=RED if is_kmt else BLUE, hdr_h=38, center_cols={0, 1, 2, 3},
-    )
-    y += 6
-    code_rows = [[c_k, c_v] for c_k, c_v in at["codes"]]
-    y = draw_table(
-        d, x, y,
-        [350, 1958],
-        ["行動代碼", "虛擬對手選隊優先序、路線、跨河擲骰與時間推移收尾細則"],
-        code_rows,
-        header_bg=BORDER, font_sz=fs_tbl - 1, line_h=lh_tbl - 1, pad_y=py_tbl,
-        first_col_color=BLUE if not is_kmt else RED, hdr_h=34,
+        d, x, y, w, sp_lines,
+        bg=BLUE_SOFT, border_col=BLUE, font=f_hei(fs_body), line_h=lh_body, pad_y=20,
     )
     y += gap
 
-    # Identify TF Table
-    idt = sc["identify_table"]
-    y = section_bar(d, x, y, w, f"五、{idt['title']}", accent=BORDER, h=bar_h, font_sz=23)
-    id_rows = [[r[0], r[1], r[2]] for r in idt["rows"]]
-    y = draw_table(
-        d, x, y,
-        [160, 1074, 1074],
-        idt["headers"],
-        id_rows,
-        header_bg=BORDER, font_sz=fs_tbl - 1, line_h=lh_tbl - 1, pad_y=py_tbl,
-        first_col_color=RED, hdr_h=34, center_cols={0},
-    )
-    y += 4
-    d.text((x + 8, y + 2), clean("註：" + idt["note"]), font=f_hei(fs_tbl - 2), fill=MUTED)
-    y += lh_tbl + gap - 2
-
-    # Scoring & Debriefing Table
-    y = section_bar(d, x, y, w, f"六、判定結果（VP 計分）與《{sc['code']} 戰後簡報表》", accent=GREEN, h=bar_h, font_sz=23)
+    # Unified Red Net VP Scoring
+    y = section_bar(d, x, y, w, "四、統一《紅方淨分（Net VP）》計分細則（正分 +VP 利紅軍｜負分 -VP 利國軍）", accent=GREEN, h=bar_h, font_sz=min(30, fs_body + 1))
     y = draw_box_paragraphs(
         d, x, y, w, [f"▪ {s}" for s in sc["scoring"]],
-        bg=GREEN_SOFT, border_col=GREEN, font=f_hei(fs_tbl - 1), line_h=lh_tbl - 1, pad_y=7,
+        bg=GREEN_SOFT, border_col=GREEN, font=f_hei(fs_body), line_h=lh_body, pad_y=20,
     )
-    y += 6
+    y += gap
+
+    # 5-Tier Dual-Side Debriefing Table
+    y = section_bar(d, x, y, w, f"五、《{sc['code']} 戰後簡報表》（雙人／單人通用五階評價）", accent=RED, h=bar_h, font_sz=min(30, fs_body + 1))
     db_rows = [[vp, txt] for vp, txt in sc["debriefing"]]
     y = draw_table(
         d, x, y,
-        [240, 2068],
-        ["總計 VP", "戰後簡報與歷史後續（由上而下：位置愈高代表戰果愈成功）"],
+        [290, 2018],
+        ["紅方淨分", "紅軍／國軍雙方歷史戰果簡報（由上而下：高正分利紅軍、低分／負分利國軍）"],
         db_rows,
-        header_bg=RED if not is_kmt else BLUE, font_sz=fs_tbl - 1, line_h=lh_tbl - 1, pad_y=py_tbl,
-        first_col_color=RED if not is_kmt else BLUE, hdr_h=36, center_cols={0},
+        header_bg=RED, font_sz=fs_tbl, line_h=lh_tbl, pad_y=py_tbl,
+        first_col_color=RED, hdr_h=50, center_cols={0},
+    )
+    y += gap
+
+    # Solo / Online Quick Callout Box
+    y = draw_box_paragraphs(
+        d, x, y, w,
+        [
+            "【雙人對戰 ＆ 單人離線 AI 提示】本劇本全面取消繁瑣天氣骰表與敵方盲抽辨識表：雙人對戰可直接依左頁雙方明牌長軌跡開局；實體單人遊玩時任選紅方或國方，並翻開 P.02《通用離線單人 AI 決策卡》依優先序操作對手即可；線上網頁版則由內建智慧戰術 AI 自動接管任一非玩家方，隨時一鍵切換陣營或雙人同機！",
+        ],
+        bg=AMBER_BG, border_col=GOLD, font=f_hei(fs_body - 2), line_h=lh_body - 3, pad_y=18, text_col=BORDER,
     )
 
-    footer(d, f"《四渡赤水》單人劇本書｜劇本 {sc['num']:02d}（{sc['code']}）右頁：行動表、辨識表與戰後簡報")
+    footer(d, f"《四渡赤水》v4.0 劇本書｜劇本 {sc['num']:02d}（{sc['code']}）右頁：特殊規則、統一紅方淨分與五階戰後簡報")
     return im, y
 
 
 def render_auto_fit(render_fn, sc, page_no):
-    for mode in (0, 1, 2, 3):
+    for mode in (0, 1, 2, 3, 4):
         im, y_end = render_fn(sc, page_no, scale_mode=mode)
         if y_end <= PH - 112:
             return im, y_end, mode
-    raise RuntimeError(f"Page {page_no} (Scenario {sc['num']}) overflowed even at mode 3: y_end={y_end}")
+    raise RuntimeError(f"Page {page_no} (Scenario {sc['num']}) overflowed even at mode 4: y_end={y_end}")
 
 
 def main():

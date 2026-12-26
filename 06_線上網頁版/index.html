@@ -11,8 +11,8 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png" />
-  <title>《四渡赤水》線上戰棋 v3.4｜手機與電腦雙端響應式版</title>
-  <link rel="stylesheet" href="styles.css?v=3.4" />
+  <title>《四渡赤水》線上戰棋 v4.0｜雙人長軌跡・智慧 AI 雙端版</title>
+  <link rel="stylesheet" href="styles.css?v=4.0" />
 </head>
 <body>
   <!-- TOP WAR-ROOM COMMAND BAR (Compact HUD on Mobile, Full Bar on Desktop) -->
@@ -20,8 +20,8 @@
     <div class="brand-group">
       <div class="game-seal" id="brandSealBtn" title="點擊切換劇本">赤水</div>
       <div class="brand-titles">
-        <h1 class="game-title">四渡赤水 <span class="ver-badge">v3.4 雙端版</span></h1>
-        <div id="topScenarioTitle" class="scenario-sub" title="點擊切換 12 個單人劇本">劇本 01（WJ-1）：孤軍唱空城</div>
+        <h1 class="game-title">四渡赤水 <span class="ver-badge">v4.0 雙端版</span></h1>
+        <div id="topScenarioTitle" class="scenario-sub" title="點擊切換 12 個雙人對稱劇本">劇本 01（WJ-1）：孤軍唱空城</div>
       </div>
     </div>
 
@@ -50,10 +50,10 @@
         </div>
       </div>
 
-      <div id="vpPill" class="track-pill vp-pill clickable" title="點擊查看即時 VP 計分明細與五階《戰後簡報表》">
+      <div id="vpPill" class="track-pill vp-pill clickable" title="點擊查看即時紅方淨分明細與五階雙向《戰後簡報表》">
         <img src="assets/markers/vp_1.png" alt="VP" class="pill-icon" />
         <div>
-          <div class="pill-lbl">預估得分</div>
+          <div class="pill-lbl">紅方淨分</div>
           <div id="vpValue" class="pill-val">0 VP</div>
         </div>
       </div>
@@ -62,9 +62,9 @@
     <div class="top-actions desktop-actions">
       <button id="btnStartTutorial" class="btn-tutorial" title="10 步互動實戰演練，親手學會主動權連續行動與奪權爭權、無方向15木條、雙端時間推移拔木條、跨河擲1d6與梯隊山地野戰">🎓 新手教學</button>
       <button id="btnOpenScenarios" class="btn-brass">選擇劇本 (12)</button>
-      <button id="btnOpenBriefing" class="btn-outline">劇本簡報＆行動表</button>
+      <button id="btnOpenBriefing" class="btn-outline">劇本簡報＆AI卡</button>
       <button id="btnOpenRules" class="btn-outline">規則速查</button>
-      <button id="btnToggleMode" class="btn-outline" title="切換單人對抗虛擬對手 AI 或雙人同機操控">模式：單人 AI</button>
+      <button id="btnToggleMode" class="btn-outline" title="點擊循環切換：扮紅軍 vs 國軍 AI ／ 扮國軍 vs 紅軍 AI ／ 雙人同機對戰">🔴 扮紅 vs AI</button>
       <button id="btnDebrief" class="btn-crimson">戰後簡報結算</button>
     </div>
   </header>
@@ -87,7 +87,7 @@
     <section class="board-area">
       <div id="mapViewport" class="map-viewport">
         <div id="mapStage" class="map-stage">
-          <img id="mapImage" src="assets/map_board.webp?v=3.4" alt="四渡赤水 A1 戰略地形版圖" draggable="false" />
+          <img id="mapImage" src="assets/map_board.webp?v=4.0" alt="四渡赤水 A1 戰略地形版圖" draggable="false" />
           <svg id="boardSvg" viewBox="0 0 9933 7016" xmlns="http://www.w3.org/2000/svg"></svg>
         </div>
       </div>
@@ -167,9 +167,9 @@
   <!-- INTERACTIVE 10-STEP TUTORIAL COACH OVERLAY -->
   <div id="tutorialCoach" class="tutorial-coach hidden"></div>
 
-  <script src="game_data.js?v=3.4"></script>
-  <script src="engine.js?v=3.4"></script>
-  <script src="tutorial.js?v=3.4"></script>
-  <script src="ui.js?v=3.4"></script>
+  <script src="game_data.js?v=4.0"></script>
+  <script src="engine.js?v=4.0"></script>
+  <script src="tutorial.js?v=4.0"></script>
+  <script src="ui.js?v=4.0"></script>
 </body>
 </html>

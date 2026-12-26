@@ -182,22 +182,25 @@
     };
 
     // Curvature-adaptive hex-region relaxation:
-    // 1. Start Hex & End Hex shift inward toward their neighbor hex (Start Hex region -> End Hex region, NOT pinned to hex centers!),
-    //    scaling down gently when adjacent to a sharp 120° V-turn so they never crowd the inner-turn shortcut.
-    // 2. Interior 120° V-turns pull 24% into the inner-arc shortcut (matching the approved 1205 turn!), and 60° bends pull 10%.
+    // 1. For n === 2 (2-stick straight/short trajectory), keep endpoints anchored at their hex centers (pull = 0)
+    //    so total spline arc length easily fits both 198px sticks collinearly end-to-end (lat = 0, never side-by-side!).
+    // 2. For n >= 3, Start Hex & End Hex shift gently inward (scaled down near 120° V-turns so sticks never crowd the turn).
+    // 3. Interior 120° V-turns pull 24% into the inner-arc shortcut, and 60° bends pull 10%.
     const baseCtrl = basePts.map((cur, i) => {
       if (i === pinIndex) return { x: cur.x, y: cur.y };
       if (i === 0) {
+        if (n === 2) return { x: cur.x, y: cur.y };
         const adjSharp = n >= 3 && turnCosAt(1) < 0;
-        const pull = adjSharp ? 0.14 : 0.24;
+        const pull = adjSharp ? 0.05 : 0.22;
         const nxt = basePts[1];
-        return clampOffset(cur.x + pull * (nxt.x - cur.x), cur.y + pull * (nxt.y - cur.y), cur.x, cur.y, 0.32 * R);
+        return clampOffset(cur.x + pull * (nxt.x - cur.x), cur.y + pull * (nxt.y - cur.y), cur.x, cur.y, 0.30 * R);
       }
       if (i === n - 1) {
+        if (n === 2) return { x: cur.x, y: cur.y };
         const adjSharp = n >= 3 && turnCosAt(n - 2) < 0;
-        const pull = adjSharp ? 0.14 : 0.24;
+        const pull = adjSharp ? 0.05 : 0.22;
         const prv = basePts[n - 2];
-        return clampOffset(cur.x + pull * (prv.x - cur.x), cur.y + pull * (prv.y - cur.y), cur.x, cur.y, 0.32 * R);
+        return clampOffset(cur.x + pull * (prv.x - cur.x), cur.y + pull * (prv.y - cur.y), cur.x, cur.y, 0.30 * R);
       }
       const cosT = turnCosAt(i);
       if (cosT < 0) {
@@ -220,10 +223,12 @@
       return clampOffset(bp.x + laneDx, bp.y + laneDy, centers[i].baseX, centers[i].baseY, 0.56 * R);
     });
 
-    const ext0 = { x: ctrl[0].x - 0.30 * (ctrl[1].x - ctrl[0].x), y: ctrl[0].y - 0.30 * (ctrl[1].y - ctrl[0].y) };
+    const extFactor0 = n === 2 ? 0.34 : n >= 3 && turnCosAt(1) < 0 ? 0.38 : 0.30;
+    const extFactorN = n === 2 ? 0.34 : n >= 3 && turnCosAt(n - 2) < 0 ? 0.38 : 0.30;
+    const ext0 = { x: ctrl[0].x - extFactor0 * (ctrl[1].x - ctrl[0].x), y: ctrl[0].y - extFactor0 * (ctrl[1].y - ctrl[0].y) };
     const extN = {
-      x: ctrl[n - 1].x + 0.30 * (ctrl[n - 1].x - ctrl[n - 2].x),
-      y: ctrl[n - 1].y + 0.30 * (ctrl[n - 1].y - ctrl[n - 2].y),
+      x: ctrl[n - 1].x + extFactorN * (ctrl[n - 1].x - ctrl[n - 2].x),
+      y: ctrl[n - 1].y + extFactorN * (ctrl[n - 1].y - ctrl[n - 2].y),
     };
     const padded = [ext0, ext0, ...ctrl, extN, extN];
     const numSpans = padded.length - 3;
@@ -1298,23 +1303,47 @@
     };
   }
 
+  function formatPlayModeLabel(st, compact = false) {
+    if (!st) return "🔴 扮紅 vs AI";
+    if (st.mode === "hotseat") return compact ? "⚔ 雙人對戰" : "⚔ 雙人同機對戰（紅藍輪控）";
+    if (st.playerSide === "kmt") return compact ? "🔵 扮國 vs AI" : "🔵 單人：扮演國軍 vs 紅軍智慧 AI";
+    return compact ? "🔴 扮紅 vs AI" : "🔴 單人：扮演紅軍 vs 國軍智慧 AI";
+  }
+
+  function cyclePlayMode() {
+    const st = ENG.state;
+    if (!st) return;
+    stopAiAuto();
+    if (st.scenarioNum === 0) {
+      ENG.setPlayMode(st.mode === "solitaire" ? "hotseat" : "solitaire", "red");
+    } else if (st.mode === "solitaire" && st.playerSide === "red") {
+      ENG.setPlayMode("solitaire", "kmt");
+    } else if (st.mode === "solitaire" && st.playerSide === "kmt") {
+      ENG.setPlayMode("hotseat", "red");
+    } else {
+      ENG.setPlayMode("solitaire", "red");
+    }
+    const ctrlSide = ENG.state.mode === "hotseat" ? ENG.state.initiative : ENG.state.playerSide;
+    const firstTF = ENG.state.tfs.find((t) => !t.offmap && !t.eliminated && !t.completed && t.side === ctrlSide);
+    if (firstTF) UI.selectedTfId = firstTF.id;
+    renderAll();
+  }
+
   function openMobileMenuModal() {
     const st = ENG.state;
     openModal(
       `
       <div class="modal-hdr">
-        <h2>☰ 戰役指揮選單 (v3.1)</h2>
+        <h2>☰ 戰役指揮選單 (v4.0)</h2>
         <button class="btn-outline" id="mClose">關閉</button>
       </div>
       <div class="modal-body" style="display:flex;flex-direction:column;gap:10px;">
         <button class="btn-tutorial" id="mmTutorial" style="padding:13px;font-size:15.5px;">🎓 一步一步新手實戰教學（10 步學會全部玩法）</button>
-        <button class="btn-brass" id="mmScenarios" style="padding:12px;font-size:15px;">🗺 選擇劇本（全 12 個單人劇本）</button>
-        <button class="btn-crimson" id="mmDebrief" style="padding:12px;font-size:15px;">📜 查看即時 VP 計分與《戰後簡報表》</button>
-        <button class="btn-outline" id="mmBriefing" style="color:#221a13;background:#fff;padding:11px;font-size:14.5px;">📋 劇本簡報、特殊規則與 AI 行動表</button>
+        <button class="btn-brass" id="mmScenarios" style="padding:12px;font-size:15px;">🗺 選擇劇本（12 個雙人對稱長軌跡劇本）</button>
+        <button class="btn-crimson" id="mmDebrief" style="padding:12px;font-size:15px;">📜 查看即時紅方淨分與《戰後簡報表》</button>
+        <button class="btn-outline" id="mmBriefing" style="color:#221a13;background:#fff;padding:11px;font-size:14.5px;">📋 劇本簡報、雙方配置與通用離線 AI 卡</button>
         <button class="btn-outline" id="mmRules" style="color:#221a13;background:#fff;padding:11px;font-size:14.5px;">📖 核心規則速查（主動權・雙端木條・時間推移・梯隊野戰）</button>
-        <button class="btn-outline" id="mmMode" style="color:#221a13;background:#fff;padding:11px;font-size:14.5px;">🔄 切換模式（目前：${
-          st.mode === "solitaire" ? "單人對抗虛擬對手 AI" : "雙人同機操控"
-        }）</button>
+        <button class="btn-outline" id="mmMode" style="color:#221a13;background:#fff;padding:11px;font-size:14.5px;">🔄 切換陣營／模式（目前：${formatPlayModeLabel(st, false)}）</button>
         <button class="btn-outline" id="mmRestart" style="color:#a6221a;background:#fff;border-color:#a6221a;padding:11px;font-size:14.5px;">↺ 重新開始本劇本</button>
       </div>
     `,
@@ -1331,15 +1360,13 @@
     $("mmBriefing").onclick = () => openBriefingModal();
     $("mmRules").onclick = () => openRulesModal();
     $("mmMode").onclick = () => {
-      st.mode = st.mode === "solitaire" ? "hotseat" : "solitaire";
-      stopAiAuto();
+      cyclePlayMode();
       closeModal();
-      renderAll();
     };
     $("mmRestart").onclick = () => {
       closeModal();
       if (st.scenarioNum === 0 && window.ChishuiTutorial) window.ChishuiTutorial.start();
-      else loadScenarioUI(st.scenarioNum);
+      else loadScenarioUI(st.scenarioNum, st.mode, st.playerSide);
     };
   }
 
@@ -2487,15 +2514,19 @@
       return;
     }
 
-    // 2. SOLITAIRE AI TURN (Continuous actions while AI retains Initiative!)
+    // 2. SOLITAIRE AI TURN (Continuous actions while Smart Tactical AI retains Initiative!)
     if (st.mode === "solitaire" && st.initiative === st.enemySide && !st.pendingInitiative && !st.battle) {
       dock.classList.add("dock-wrap-mode");
-      const oppLbl = st.enemySide === "red" ? "紅方 AI" : "國方 AI";
+      const oppLbl = st.enemySide === "red" ? "紅方智慧 AI" : "國方智慧 AI";
       const keepCnt = st.aiConsecutiveKeeps || 0;
-      const keepNote =
-        keepCnt > 0
-          ? `已連執行 ${keepCnt} 動保權行動，仍持有主動權並將繼續查《行動表》`
-          : `持有主動權（非輪流制：保權行動後將連續查《行動表》直至易手）`;
+      const isTut = st.scenarioNum === 0;
+      const keepNote = isTut
+        ? keepCnt > 0
+          ? `已連執行 ${keepCnt} 動保權行動，仍持有主動權並繼續行動`
+          : `持有主動權（非輪流制：保權行動後將連續執行直至易手）`
+        : keepCnt > 0
+          ? `已連執行 ${keepCnt} 動戰術保權，仍持有主動權並將繼續評估局勢`
+          : `持有主動權（依戰場情勢自主決策：圍殲／鎖定／空偵／斥候／長軌包抄／收攏）`;
       dock.innerHTML = `
         <span style="color:#ebd096;font-weight:700;font-size:13px;">⚙ 【${oppLbl}】${keepNote}：</span>
         <button class="btn-brass" id="btnAiStep">▶ AI 下一步</button>
@@ -3433,7 +3464,7 @@
           <div style="flex:1;min-width:220px;">
             <div style="font-size:12px;font-weight:900;color:#ffd875;margin-bottom:3px;">🎓 初次遊玩強烈推薦｜劇本 00（${tutSc.code}）</div>
             <div style="font-family:'Songti TC',serif;font-size:17px;font-weight:900;color:#fff7e6;margin-bottom:4px;">${tutSc.title}</div>
-            <div style="font-size:12.5px;color:#eadbc1;line-height:1.45;">一步一步互動高亮指引：親手學會無方向 15 根情報木條、v3.4 高度變化／山峰／道路 0.5 MP 與無橋跨河 1d6、四色 10mm 兵力木塊與三區梯隊野戰板！</div>
+            <div style="font-size:12.5px;color:#eadbc1;line-height:1.45;">一步一步互動高亮指引：親手學會無方向 15 根情報木條、高度變化／山峰／道路 0.5 MP 與無橋跨河 1d6、明牌四色 10mm 兵力木塊與三區梯隊野戰板！</div>
           </div>
           <button class="btn-tutorial" style="padding:10px 16px;font-size:14px;flex-shrink:0;">▶ 立即開始教學</button>
         </div>`
@@ -3442,16 +3473,26 @@
     const cardsHtml = DATA.scenarios
       .filter((sc) => sc.num >= 1)
       .map((sc) => {
-        const isKmt = sc.structured.playerSide === "kmt";
+        const defKmt = (sc.defaultSide || sc.structured.playerSide) === "kmt";
+        const redTfs = sc.structured.tfs.filter((t) => t.side === "red");
+        const kmtTfs = sc.structured.tfs.filter((t) => t.side === "kmt");
+        const redLens = redTfs.map((t) => (t.isStation ? "圓" : `${t.hexes.length}條`)).join("/");
+        const kmtLens = kmtTfs.map((t) => (t.isStation ? "圓" : `${t.hexes.length}條`)).join("/");
+        const objPreview = (sc.redObjective || sc.objective || "").replace(/\*\*/g, "").slice(0, 62);
         return `
-        <div class="sc-card ${isKmt ? "kmt-side" : ""}" data-pick-sc="${sc.num}">
-          <div style="display:flex;justify-content:space-between;font-size:11.5px;font-weight:800;color:${isKmt ? "#1a4888" : "#a6221a"};">
+        <div class="sc-card ${defKmt ? "kmt-side" : ""}" data-pick-sc="${sc.num}" data-pick-mode="solitaire" data-pick-side="${defKmt ? "kmt" : "red"}">
+          <div style="display:flex;justify-content:space-between;font-size:11.5px;font-weight:800;color:${defKmt ? "#1a4888" : "#a6221a"};">
             <span>劇本 ${String(sc.num).padStart(2, "0")}｜${sc.code}</span>
-            <span>${isKmt ? "【換邊扮演國方】" : sc.kind.includes("假想") ? "【歷史假想】" : "【史實局部】"}</span>
+            <span>${sc.kind.includes("假想") ? "【雙人可選・假想】" : "【雙人可選・史實】"}</span>
           </div>
           <div style="font-family:'Songti TC',serif;font-size:16px;font-weight:800;">${sc.title}</div>
-          <div style="font-size:11.5px;color:#655645;">${sc.date} ｜ ${sc.scaleTag.split("｜")[1] || sc.scaleTag}</div>
-          <div style="font-size:12px;line-height:1.42;color:#2b2219;">${sc.objective.slice(0, 72)}…</div>
+          <div style="font-size:11.5px;color:#655645;">${sc.date} ｜ 紅 ${redTfs.length} 隊(${redLens}) vs 國 ${kmtTfs.length} 隊(${kmtLens})</div>
+          <div style="font-size:11.8px;line-height:1.4;color:#2b2219;">${objPreview}…</div>
+          <div style="display:flex;gap:5px;margin-top:6px;flex-wrap:wrap;">
+            <button type="button" class="btn-crimson" style="flex:1;min-width:74px;padding:5px 6px;font-size:11.5px;" data-launch-sc="${sc.num}" data-launch-mode="solitaire" data-launch-side="red">🔴 扮紅 vs AI</button>
+            <button type="button" class="btn-outline" style="flex:1;min-width:74px;padding:5px 6px;font-size:11.5px;background:#1a4888;color:#fff;border-color:#133566;" data-launch-sc="${sc.num}" data-launch-mode="solitaire" data-launch-side="kmt">🔵 扮國 vs AI</button>
+            <button type="button" class="btn-brass" style="flex:1;min-width:68px;padding:5px 6px;font-size:11.5px;" data-launch-sc="${sc.num}" data-launch-mode="hotseat" data-launch-side="red">⚔ 雙人對戰</button>
+          </div>
         </div>`;
       })
       .join("");
@@ -3459,7 +3500,7 @@
     openModal(
       `
       <div class="modal-hdr">
-        <h2>新手實戰教學 ＆ 全 12 個單人劇本（全圖 375 格開放）</h2>
+        <h2>新手教學 ＆ 12 個雙人對稱長軌跡劇本（v4.0 全明牌・任選陣營）</h2>
         <button class="btn-outline" id="mClose">關閉</button>
       </div>
       <div class="modal-body">
@@ -3471,13 +3512,26 @@
       "user"
     );
     $("mClose").onclick = closeModal;
+    $("modalCard").querySelectorAll("[data-launch-sc]").forEach((btn) => {
+      btn.onclick = (ev) => {
+        ev.stopPropagation();
+        const num = Number(btn.getAttribute("data-launch-sc"));
+        const mode = btn.getAttribute("data-launch-mode") || "solitaire";
+        const side = btn.getAttribute("data-launch-side") || "red";
+        closeModal();
+        setMobileDrawer("map");
+        loadScenarioUI(num, mode, side);
+      };
+    });
     $("modalCard").querySelectorAll("[data-pick-sc]").forEach((el) => {
       el.onclick = () => {
         const num = Number(el.getAttribute("data-pick-sc"));
+        const mode = el.getAttribute("data-pick-mode") || "solitaire";
+        const side = el.getAttribute("data-pick-side") || null;
         closeModal();
         setMobileDrawer("map");
         if (num === 0 && window.ChishuiTutorial) window.ChishuiTutorial.start();
-        else loadScenarioUI(num);
+        else loadScenarioUI(num, mode, side);
       };
     });
   }
@@ -3486,28 +3540,33 @@
     const st = ENG.state;
     const sc = st.scenario;
     const at = sc.actionTable;
-    const activeCol = ENG.getActiveActionTableColumn();
     const idt = sc.identifyTableText;
+    const aiCard = DATA.universalAiCard;
 
-    openModal(
-      `
-      <div class="modal-hdr">
-        <h2>劇本 ${String(sc.num).padStart(2, "0")}（${sc.code}）：《${sc.title}》</h2>
-        <button class="btn-outline" id="mClose">關閉</button>
-      </div>
-      <div class="modal-body" style="line-height:1.6;font-size:13px;">
-        <blockquote style="background:#ebe1cc;border-left:4px solid #a6221a;padding:9px 12px;margin-bottom:10px;font-family:'Songti TC',serif;">
-          ${sc.epigraph}
-        </blockquote>
-        <p style="margin-bottom:9px;"><b>【戰役場景】</b>${sc.scene.replace(/`/g, "")}</p>
-        <p style="margin-bottom:11px;"><b>【作戰目標】</b>${sc.objective.replace(/`/g, "")}</p>
+    const redRows = sc.structured.tfs
+      .filter((t) => t.side === "red")
+      .map(
+        (t) =>
+          `<tr><td><b>${t.id}</b> ${t.name}</td><td>${t.leaders.join("、") || "—"}（${t.cubes}塊）</td><td>${
+            t.isStation ? `收束點圓柱 @ ${t.hexes[0]}` : `${t.hexes.length} 根長軌（${t.hexes[0]}→${t.hexes[t.hexes.length - 1]}）`
+          }</td></tr>`
+      )
+      .join("");
+    const kmtRows = sc.structured.tfs
+      .filter((t) => t.side === "kmt")
+      .map(
+        (t) =>
+          `<tr><td><b>${t.id}</b> ${t.name}</td><td>${t.leaders.join("、") || "—"}（${t.cubes}塊）</td><td>${
+            t.isStation ? `收束點圓柱 @ ${t.hexes[0]}` : `${t.hexes.length} 根長軌（${t.hexes[0]}→${t.hexes[t.hexes.length - 1]}）`
+          }</td></tr>`
+      )
+      .join("");
 
-        <h3 style="margin:10px 0 5px;color:#8c1d15;">劇本特殊指示</h3>
-        <ul style="padding-left:18px;margin-bottom:12px;">
-          ${sc.specialRules.map((r) => `<li>${r.replace(/\*\*/g, "").replace(/`/g, "")}</li>`).join("")}
-        </ul>
-
-        <h3 style="margin:10px 0 5px;color:#1a4888;">虛擬對手行動表（橙紅底為當前生效欄）</h3>
+    let aiSectionHtml = "";
+    if (at) {
+      const activeCol = ENG.getActiveActionTableColumn();
+      aiSectionHtml = `
+        <h3 style="margin:10px 0 5px;color:#1a4888;">教學劇本示範行動表（橙紅底為當前生效欄）</h3>
         <div class="table-scroll">
           <table class="data-table">
             <thead>
@@ -3525,8 +3584,38 @@
         </div>
         <div style="font-size:12px;margin-bottom:12px;">
           ${at.codes.map(([k, v]) => `<div>▪ <b>${k.replace(/\*\*/g, "")}</b>：${v.replace(/`/g, "")}</div>`).join("")}
+        </div>`;
+    } else if (aiCard) {
+      aiSectionHtml = `
+        <h3 style="margin:12px 0 5px;color:#1a4888;">🤖 ${aiCard.title}</h3>
+        <p style="font-size:12px;color:#55483a;margin-bottom:6px;">${aiCard.subtitle}（線上版已由智慧戰術 AI 自動執行，紙本實體單人遊玩可直接照此卡順序操作對手！）</p>
+        <div class="table-scroll">
+          <table class="data-table" style="margin-bottom:8px;">
+            <thead><tr><th style="width:140px;">國軍 AI 優先序</th><th>決策觸發與執行規則</th></tr></thead>
+            <tbody>
+              ${(aiCard.kmt_steps || []).map(([k, v]) => `<tr><td><b>${k}</b></td><td>${v}</td></tr>`).join("")}
+            </tbody>
+          </table>
         </div>
+        <div class="table-scroll">
+          <table class="data-table" style="margin-bottom:8px;">
+            <thead><tr><th style="width:140px;">紅軍 AI 優先序</th><th>決策觸發與執行規則</th></tr></thead>
+            <tbody>
+              ${(aiCard.red_steps || []).map(([k, v]) => `<tr><td><b>${k}</b></td><td>${v}</td></tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+        ${
+          aiCard.initiative_and_battle
+            ? `<ul style="padding-left:18px;font-size:12px;color:#3d3225;margin-bottom:10px;">
+                ${aiCard.initiative_and_battle.map((line) => `<li>${line}</li>`).join("")}
+              </ul>`
+            : ""
+        }`;
+    }
 
+    const idtHtml = idt
+      ? `
         <h3 style="margin:10px 0 5px;">${idt.title}</h3>
         <div class="table-scroll">
           <table class="data-table">
@@ -3535,7 +3624,57 @@
               ${idt.rows.map((r) => `<tr><td><b>${r[0]}</b></td><td>${r[1].replace(/\*\*/g, "").replace(/`/g, "")}</td><td>${r[2].replace(/`/g, "")}</td></tr>`).join("")}
             </tbody>
           </table>
+        </div>`
+      : "";
+
+    const objHtml =
+      sc.redObjective && sc.kmtObjective
+        ? `
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;margin-bottom:11px;">
+          <div style="background:#fdf1ee;border-left:4px solid #a6221a;padding:8px 10px;border-radius:4px;">
+            <b style="color:#a6221a;">🔴 紅方作戰目標（追求高正分 +VP）</b><br/>${sc.redObjective.replace(/\*\*/g, "").replace(/`/g, "")}
+          </div>
+          <div style="background:#eef4fc;border-left:4px solid #1a4888;padding:8px 10px;border-radius:4px;">
+            <b style="color:#1a4888;">🔵 國方作戰目標（壓低紅方淨分／負分 -VP）</b><br/>${sc.kmtObjective.replace(/\*\*/g, "").replace(/`/g, "")}
+          </div>
+        </div>`
+        : `<p style="margin-bottom:11px;"><b>【作戰目標】</b>${sc.objective.replace(/`/g, "")}</p>`;
+
+    openModal(
+      `
+      <div class="modal-hdr">
+        <h2>劇本 ${String(sc.num).padStart(2, "0")}（${sc.code}）：《${sc.title}》</h2>
+        <button class="btn-outline" id="mClose">關閉</button>
+      </div>
+      <div class="modal-body" style="line-height:1.6;font-size:13px;">
+        <blockquote style="background:#ebe1cc;border-left:4px solid #a6221a;padding:9px 12px;margin-bottom:10px;font-family:'Songti TC',serif;">
+          ${sc.epigraph}
+        </blockquote>
+        <p style="margin-bottom:9px;"><b>【戰役場景】</b>${sc.scene.replace(/`/g, "")}</p>
+        ${objHtml}
+
+        <h3 style="margin:10px 0 5px;color:#3a2b1d;">雙方明牌長軌跡初始配置</h3>
+        <div class="table-scroll">
+          <table class="data-table" style="margin-bottom:10px;">
+            <thead><tr><th>紅方縱隊（明牌）</th><th>將領與 10mm 木塊</th><th>開局位置／長軌</th></tr></thead>
+            <tbody>${redRows}</tbody>
+          </table>
         </div>
+        <div class="table-scroll">
+          <table class="data-table" style="margin-bottom:10px;">
+            <thead><tr><th>國方縱隊（明牌）</th><th>將領與 10mm 木塊</th><th>開局位置／長軌</th></tr></thead>
+            <tbody>${kmtRows}</tbody>
+          </table>
+        </div>
+
+        <h3 style="margin:10px 0 5px;color:#8c1d15;">劇本特殊指示 ＆ 終局條件</h3>
+        <p style="margin-bottom:6px;"><b>【終局條件】</b>${sc.theEnd.replace(/\*\*/g, "").replace(/`/g, "")}</p>
+        <ul style="padding-left:18px;margin-bottom:12px;">
+          ${sc.specialRules.map((r) => `<li>${r.replace(/\*\*/g, "").replace(/`/g, "")}</li>`).join("")}
+        </ul>
+
+        ${aiSectionHtml}
+        ${idtHtml}
       </div>
     `,
       "user"
@@ -3547,12 +3686,16 @@
     openModal(
       `
       <div class="modal-hdr">
-        <h2>《四渡赤水》v3.4 核心規則與觸控速查</h2>
+        <h2>《四渡赤水》v4.0 核心規則與觸控速查</h2>
         <button class="btn-outline" id="mClose">關閉</button>
       </div>
       <div class="modal-body" style="line-height:1.62;font-size:13.5px;">
+        <h3 style="color:#2d5a35;margin-bottom:5px;">★ v4.0 雙人對稱長軌跡 ＆ 全明牌智慧 AI 系統</h3>
+        <p style="margin-bottom:10px;">▪ 全 12 個劇本均支援<b>🔴 扮演紅軍 vs 國軍智慧 AI</b>、<b>🔵 扮演國軍 vs 紅軍智慧 AI</b> 與 <b>⚔ 雙人同機對戰</b>！所有野戰縱隊開局即展開 <b>5～8 根長行軍軌跡</b>，且敵我兵力與將領全面<b>明牌公開</b>，將戰爭迷霧純粹聚焦在「空間行蹤不確定性、偵察兵、五城空軍偵察、情報鎖定與假主力」上。<br/>
+        ▪ 所有劇本皆採統一<b>《紅方淨分》</b>（正分 <b>+VP</b> 利紅軍，負分 <b>-VP</b> 利國軍），對照五階雙向《戰後簡報表》判定勝負。</p>
+
         <h3 style="color:#8c1d15;margin-bottom:5px;">零、主動權（非輪流制連續行動・奪權 SI・爭權 VforI・失敗計數）</h3>
-        <p style="margin-bottom:10px;">▪ <b>非輪流制連續行動</b>：本作<b>不是</b>「你走一步、我走一步」的回合制！誰持有<b>【主動權】</b>，誰就能連續執行一個又一個行動（在單人模式中，虛擬對手 AI 執行行軍佈勢或進場後同樣<b>保留主動權並再次擲骰查《行動表》</b>），直到某個行動導致主動權易手。<br/>
+        <p style="margin-bottom:10px;">▪ <b>非輪流制連續行動</b>：本作<b>不是</b>「你走一步、我走一步」的回合制！誰持有<b>【主動權】</b>，誰就能連續執行一個又一個行動（在單人模式中，智慧戰術 AI 執行保權行動後同樣<b>保留主動權並連續行動</b>），直到某個行動導致主動權易手。<br/>
         ▪ <b>三種結尾機制</b>：① <b>移交（IC）</b>：僅【2. 休整收攏】或整編失敗直接把主動權交給對手（失敗計數歸 0）；② <b>奪取主動權（SI）</b>：情報鎖定、搜索包抄、空軍偵察、偵察破敵或宣告突圍時，非主動方可選擇<b>擲 2d6 + 失敗計數 + 可選迴避 ≥ 9 奪權</b>（失敗則計數 +1），或<b>放棄奪權改拿 1 枚迴避機動</b>（計數不加）；③ <b>爭奪主動權（VforI）</b>：圍殲／山地野戰、空襲轟炸或行動中斷時，雙方各擲 <b>1d6</b>（非主動方加失敗計數與可選迴避，<b>平手由原主動方保權</b>；非主動方未贏則計數 +1）。</p>
 
         <h3 style="color:#a6221a;margin-bottom:5px;">一、鋪設軌跡（1. 行軍佈勢）＝ 橡皮筋預覽虛線、拖動改彎（≤15格），免花 MP！</h3>
@@ -3590,6 +3733,7 @@
     const st = ENG.state;
     const sc = st.scenario;
     const score = ENG.computeScenarioScore();
+    const scoreStr = score.total > 0 ? `+${score.total} VP` : `${score.total} VP`;
 
     openModal(
       `
@@ -3599,13 +3743,16 @@
       </div>
       <div class="modal-body" style="font-size:13.5px;line-height:1.58;">
         <div style="background:#2b2118;color:#fff6e2;padding:10px 14px;border-radius:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:12px;">
-          <span>${st.ended ? `🏁 終局結算：${st.endReason}` : "📊 當前戰局即時預估計分"}</span>
-          <strong style="font-size:20px;color:#ffd269;">總計：${score.total} VP</strong>
+          <div>
+            <div>${st.ended ? `🏁 終局結算：${st.endReason}` : "📊 當前戰局即時預估計分（統一紅方淨分：+VP 利紅 / -VP 利國）"}</div>
+            <div style="font-size:12px;color:#d6c29d;margin-top:2px;">目前模式：${formatPlayModeLabel(st, false)} ｜ 主動權易手：${st.handoverCount || 0} 次</div>
+          </div>
+          <strong style="font-size:20px;color:#ffd269;">紅方淨分：${scoreStr}</strong>
         </div>
 
-        <h3 style="margin-bottom:5px;">VP 計分明細</h3>
+        <h3 style="margin-bottom:5px;">紅方淨分 VP 明細</h3>
         <table class="data-table">
-          <thead><tr><th>計分項目</th><th style="width:96px;">得分</th></tr></thead>
+          <thead><tr><th>計分項目</th><th style="width:96px;">紅方淨分</th></tr></thead>
           <tbody>
             ${
               score.items.length > 0
@@ -3615,9 +3762,9 @@
           </tbody>
         </table>
 
-        <h3 style="margin:12px 0 5px;color:#a6221a;">五階敘事《戰後簡報表》（金底高亮列為當前結局）</h3>
+        <h3 style="margin:12px 0 5px;color:#a6221a;">五階雙向《戰後簡報表》（金底高亮列為當前結局）</h3>
         <table class="data-table">
-          <thead><tr><th style="width:105px;">總計 VP</th><th>歷史簡報與戰局影響</th></tr></thead>
+          <thead><tr><th style="width:110px;">紅方淨分</th><th>紅軍／國軍雙方歷史簡報與戰局評價</th></tr></thead>
           <tbody>
             ${sc.debriefing
               .map(
@@ -3665,9 +3812,9 @@
     $("zhaxiValue").textContent = st.zhaxiDone ? "已整編 (輕裝)" : "未整編 (大搬家2MP)";
 
     const score = ENG.computeScenarioScore();
-    $("vpValue").textContent = `${score.total} VP`;
+    $("vpValue").textContent = `${score.total > 0 ? "+" : ""}${score.total} VP`;
     if ($("btnToggleMode")) {
-      $("btnToggleMode").textContent = st.mode === "solitaire" ? "模式：單人 AI" : "模式：雙人同機";
+      $("btnToggleMode").textContent = formatPlayModeLabel(st, true);
     }
   }
 
@@ -3708,8 +3855,9 @@
     getState: () => UI,
     selectTF: selectTFUI,
     setMobileDrawer,
-    loadScenario: (num) => loadScenarioUI(num),
+    loadScenario: (num, mode = null, side = null) => loadScenarioUI(num, mode, side),
     openDebrief: () => openDebriefModal(),
+    openBriefing: () => openBriefingModal(),
     focusHex,
     renderAll,
     computeBoardPieceLayout,
@@ -3717,7 +3865,7 @@
     obbCircleOverlap,
   };
 
-  function loadScenarioUI(num) {
+  function loadScenarioUI(num, modeOverride = null, sideOverride = null) {
     stopAiAuto();
     UI.actionMode = null;
     UI.relocateScoutFromHex = null;
@@ -3725,10 +3873,11 @@
     if (UI.modalKind === "battle" || UI.modalKind === "initiative") {
       closeModal();
     }
-    const mode = ENG.state ? ENG.state.mode : "solitaire";
-    const st = ENG.startScenario(num, mode);
+    const mode = modeOverride || (ENG.state ? ENG.state.mode : "solitaire");
+    const st = ENG.startScenario(num, mode, sideOverride);
     UI.seenLogSeq = st.logSeq;
-    const firstTF = st.tfs.find((t) => !t.offmap && t.side === st.playerSide);
+    const ctrlSide = st.mode === "hotseat" ? st.initiative : st.playerSide;
+    const firstTF = st.tfs.find((t) => !t.offmap && t.side === ctrlSide) || st.tfs.find((t) => !t.offmap);
     UI.selectedTfId = firstTF ? firstTF.id : null;
     UI.selectedHexId = st.scenario.structured.focusHex || (firstTF && firstTF.hexes[0]) || "1708";
     hideBanner();
@@ -3763,17 +3912,12 @@
     $("tallyPill").onclick = openRulesModal;
 
     if ($("btnToggleMode")) {
-      $("btnToggleMode").onclick = () => {
-        if (!ENG.state) return;
-        ENG.state.mode = ENG.state.mode === "solitaire" ? "hotseat" : "solitaire";
-        stopAiAuto();
-        renderAll();
-      };
+      $("btnToggleMode").onclick = () => cyclePlayMode();
     }
     $("btnRestartScenario").onclick = () => {
       if (ENG.state) {
         if (ENG.state.scenarioNum === 0 && window.ChishuiTutorial) window.ChishuiTutorial.start();
-        else loadScenarioUI(ENG.state.scenarioNum);
+        else loadScenarioUI(ENG.state.scenarioNum, ENG.state.mode, ENG.state.playerSide);
       }
     };
 

@@ -173,14 +173,17 @@
       return this.state ? this.state.tfs.find((t) => t.id === id) : null;
     }
 
-    startScenario(num, mode = "solitaire") {
+    startScenario(num, mode = "solitaire", chosenSide = null) {
       const targetNum = num === undefined || num === null ? 1 : Number(num);
       const sc = DATA.scenarios.find((s) => s.num === targetNum) || DATA.scenarios.find((s) => s.num === 1) || DATA.scenarios[0];
       const st = sc.structured;
+      const pSide = sc.num === 0 ? "red" : chosenSide === "red" || chosenSide === "kmt" ? chosenSide : st.defaultSide || st.playerSide || "red";
+      const eSide = pSide === "red" ? "kmt" : "red";
       const tfs = JSON.parse(JSON.stringify(st.tfs)).map((t) => {
-        const isSt = typeof t.isStation === "boolean" ? t.isStation : (!t.offmap && t.hexes.length === 1);
+        const isSt = typeof t.isStation === "boolean" ? t.isStation : !t.offmap && t.hexes.length === 1;
         return {
           ...t,
+          unidentified: false,
           isStation: isSt,
           eliminated: false,
           completed: false,
@@ -203,9 +206,9 @@
         scenarioNum: sc.num,
         scenario: sc,
         mode,
-        playerSide: st.playerSide,
-        enemySide: st.enemySide,
-        initiative: st.initialInitiative,
+        playerSide: pSide,
+        enemySide: eSide,
+        initiative: st.initialInitiative || "red",
         tally: st.initialTally,
         zhaxiDone: Boolean(st.zhaxiDone),
         chuanCipherBroken: sc.num !== 7,
@@ -274,15 +277,38 @@
         logs: [],
       };
 
+      const modeLabel =
+        mode === "hotseat"
+          ? "⚔ 雙人同機對戰"
+          : pSide === "red"
+          ? "🔴 玩家扮紅軍 vs 🔵 國軍智慧 AI"
+          : "🔵 玩家扮國軍 vs 🔴 紅軍智慧 AI";
       this.log(
         "開局",
-        st.playerSide,
-        `載入 <b>劇本 ${String(sc.num).padStart(2, "0")}（${sc.code}）《${sc.title}》</b>｜操控：<b>${
-          st.playerSide === "red" ? "紅方" : "國方"
-        }</b>｜主動權失敗計數：<b>${st.initialTally}</b>`
+        this.state.initiative,
+        `載入 <b>劇本 ${String(sc.num).padStart(2, "0")}（${sc.code}）《${sc.title}》</b>｜模式：<b>${modeLabel}</b>｜先手：<b>${
+          this.state.initiative === "red" ? "紅方" : "國方"
+        }</b>`
       );
       this.emit();
       return this.state;
+    }
+
+    setPlayMode(mode, chosenSide = null) {
+      if (!this.state) return;
+      this.state.mode = mode === "hotseat" ? "hotseat" : "solitaire";
+      if (chosenSide === "red" || chosenSide === "kmt") {
+        this.state.playerSide = chosenSide;
+        this.state.enemySide = chosenSide === "red" ? "kmt" : "red";
+      }
+      const lbl =
+        this.state.mode === "hotseat"
+          ? "⚔ 雙人同機對戰"
+          : this.state.playerSide === "red"
+          ? "🔴 扮紅軍 vs 國軍智慧 AI"
+          : "🔵 扮國軍 vs 紅軍智慧 AI";
+      this.log("切換模式", this.state.initiative, `已即時切換為 <b>${lbl}</b>！`);
+      this.emit();
     }
 
     // -----------------------------------------------------------------
@@ -1733,15 +1759,15 @@
           const entry = hid === "1308" ? "1207" : "1308";
           this.state.tfs.push({
             id: "TF-W4",
-            name: "未辨識西路滇軍",
+            name: "西路滇軍（孫渡）",
             side: "kmt",
             stick: "white",
             hexes: [entry],
             isStation: true,
             offmap: false,
-            unidentified: true,
-            leaders: [],
-            cubes: 0,
+            unidentified: false,
+            leaders: ["孫渡"],
+            cubes: 5,
             evasive: 0,
             contactHex: null,
             intelHexes: [],
@@ -2707,12 +2733,10 @@
     // -----------------------------------------------------------------
     // ACTION 9: COMPLETION / BREAKOUT (9. 戰略突圍 — 對手先 SI，失敗則突圍取消並做時間推移！)
     // -----------------------------------------------------------------
-    actionBreakout(tfId) {
-      const tf = this.getTF(tfId);
+    canAttemptBreakout(tf) {
       if (!tf || tf.offmap || tf.eliminated || tf.completed) return { ok: false, msg: "此縱隊無法突圍" };
       if (this.getStickCount(tf) > 6) return { ok: false, msg: "戰略突圍要求圓柱或場上木條數 ≤ 6 根（請先收短軌跡）" };
       if (tf.intelHexes.length > 0) return { ok: false, msg: "軌跡附有「情報」標記時不可執行戰略突圍（請先藉由時間推移拔除情報段）" };
-
       const st = this.state.scenario.structured;
       const targets = st.breakoutHexes || [];
       const hitHex = tf.hexes.find((h) => targets.includes(h));
@@ -2722,6 +2746,14 @@
       if (st.minRvForBreakout && this.state.markers.rvRemovedCount < st.minRvForBreakout) {
         return { ok: false, msg: `本劇本須先至少啟動 ${st.minRvForBreakout} 處「會合點」後方可突圍！` };
       }
+      return { ok: true, hitHex };
+    }
+
+    actionBreakout(tfId) {
+      const tf = this.getTF(tfId);
+      const chk = this.canAttemptBreakout(tf);
+      if (!chk.ok) return { ok: false, msg: chk.msg };
+      const hitHex = chk.hitHex;
 
       this.state.actionCount++;
       this.log("宣告突圍", tf.side, `<b>${tf.name}</b> 於 <b>${hexLabel(hitHex)}</b> 宣告執行【戰略突圍】！非主動方先進行<b>奪取主動權（SI）</b>攔截檢定！`);
@@ -3999,42 +4031,34 @@
         return { ok: true };
       }
 
-      const at = st.scenario.actionTable;
-      const colIdx = this.getActiveActionTableColumn();
-      let die = d6();
-      if (st.scenarioNum === 1) {
-        const r4 = this.getTF("TF-R4");
-        if (r4 && (r4.contactHex || r4.hasDecoy)) die = Math.min(6, die + 1);
-      } else if (st.scenarioNum === 7) {
-        const clash1505 =
-          st.tfs.some((t) => !t.eliminated && t.side === "red" && t.hexes.includes("1505")) &&
-          st.tfs.some((t) => !t.eliminated && t.side === "kmt" && t.hexes.includes("1505"));
-        if (clash1505) die = Math.max(1, die - 1);
-      } else if (st.scenarioNum === 11) {
-        const kunmingGuarded = st.tfs.some((t) => !t.eliminated && t.side === "kmt" && t.hexes.includes("0515"));
-        const redNear = st.tfs.some((t) => !t.eliminated && t.side === "red" && bfsDistance(t.hexes[t.hexes.length - 1], "0515").dist <= 3);
-        if (!kunmingGuarded && redNear) die = Math.max(1, die - 1);
+      // =====================================================================
+      // v4.0 SMART TACTICAL AI ENGINE (Dual-Playable Red AI & KMT AI — ZERO Weather Dice Tables!)
+      // =====================================================================
+      if (aiSide === "kmt") {
+        this.runSmartKmtAI(aiTFs, plTFs);
+      } else {
+        this.runSmartRedAI(aiTFs, plTFs);
       }
+      this.checkScenarioTriggers();
+      this.emit();
+      return { ok: true };
+    }
 
-      let code = at.rows[die - 1][colIdx + 1];
-      const colName = at.cols[colIdx];
+    runSmartKmtAI(kmtTFs, redTFs) {
+      const st = this.state;
+      const scNum = st.scenarioNum;
+      const keeps = st.aiConsecutiveKeeps || 0;
 
-      // Safeguard against unbounded Keep-Initiative Trajectory chains when board is saturated
-      if ((st.aiConsecutiveKeeps || 0) >= 4 && !["P", "X", "H", "A", "E"].includes(code)) {
-        code = aiSide === "red" ? "P" : "X";
-      }
-
-      this.log("AI 行動表", aiSide, `虛擬對手查<b>《行動表》</b>【${colName}】欄，擲 1d6 = <b>${die}</b> ➔ 執行代碼 <b>【${code}】</b>`);
-
-      const findNearestPair = (preferDecoy = true) => {
+      const nearestPair = (preferDecoy = true) => {
         let best = null;
-        for (const a of aiTFs) {
+        for (const a of kmtTFs) {
           for (const ah of a.hexes) {
-            for (const p of plTFs) {
+            for (const p of redTFs) {
               for (const ph of p.hexes) {
                 let d = bfsDistance(ah, ph).dist;
-                if (preferDecoy && p.hasDecoy) d -= 1.5;
-                if (p.isHQ && aiSide === "kmt" && !p.unidentified) d -= 0.5;
+                if (preferDecoy && p.hasDecoy) d -= 1.2;
+                if (p.isHQ) d -= 1.0;
+                if (this.isStation(p)) d -= 0.7;
                 if (!best || d < best.d) best = { a, p, ph, d };
               }
             }
@@ -4043,205 +4067,330 @@
         return best;
       };
 
-      if (code === "E") {
-        const canEnd =
-          (st.scenarioNum === 1 && st.markers.rvRemovedCount >= 2) ||
-          (st.scenarioNum === 2 && st.markers.boats.size >= 1) ||
-          (st.scenarioNum === 3 && st.markers.rv.size <= 1) ||
-          (st.scenarioNum === 4 && plTFs.some((t) => t.hexes.includes("1708"))) ||
-          (st.scenarioNum === 5 && !plTFs.some((t) => t.hexes.includes("1508"))) ||
-          (st.scenarioNum === 7 && plTFs.some((t) => t.hexes.includes("1206"))) ||
-          st.actionCount >= 14;
-        if (canEnd) {
-          this.endGame("行動表觸發【E】劇本戰略收束結算！");
-          this.emit();
-          return { ok: true };
+      // Priority 0: Scenario-specific urgent defense (protect Guiyang 1610 / Kunming 0515 / burn Jinsha boats / Sc03 east move)
+      if (scNum === 6 || scNum === 12) {
+        const redNearGuiyang = redTFs.some((r) => r.hexes.some((h) => bfsDistance(h, "1610").dist <= 2));
+        const hasGuiyangGuard = kmtTFs.some((k) => this.isStation(k) && k.hexes[0] === "1610");
+        if (redNearGuiyang && !hasGuiyangGuard) {
+          const gMover = [...kmtTFs].sort((a, b) => bfsDistance(a.hexes[0], "1610").dist - bfsDistance(b.hexes[0], "1610").dist)[0];
+          if (gMover && !gMover.hexes.includes("1610") && keeps < 3 && this.aiPlotTrajectoryToward(gMover, "1610", false, 6)) {
+            this.log("國軍 AI 戰術", "kmt", `貴陽行營告急！急調 <b>${gMover.name}</b> 回援 <b>1610 貴陽</b>（保留主動權）！`);
+            st.aiConsecutiveKeeps = keeps + 1;
+            return;
+          }
         }
-        code = aiSide === "red" ? "B" : "X";
+      }
+      if (scNum === 11 || scNum === 2) {
+        // Burn/fortify Jinsha ferry if KMT Station sits on a Jinsha ferry endpoint!
+        for (const k of kmtTFs) {
+          if (!this.isStation(k)) continue;
+          const hid = k.hexes[0];
+          const f = Object.values(FERRIES).find(
+            (x) => x.river.includes("金沙") && x.pair.includes(hid) && !st.markers.kmtFortFerries.has(x.key) && !st.markers.burnedFerries.has(x.key)
+          );
+          if (f && scNum === 11) {
+            this.log("國軍 AI 戰術", "kmt", `<b>${k.name}</b> 搶先於金沙江 <b>★${f.name}</b> 執行毀船封渡！`);
+            this.actionKmtBurnBoatsSc11(k.id);
+            st.aiConsecutiveKeeps = keeps + 1;
+            return;
+          }
+        }
       }
 
-      if (code === "P") {
-        const pair = findNearestPair();
-        this.aiPassLongestTrajectory(aiTFs, pair ? pair.ph : null, "AI 休整收攏完畢");
-      } else if (code === "B" && st.scenarioNum === 2) {
-        const order = [edgeKey("0511", "0611"), edgeKey("0212", "0312"), edgeKey("0411", "0512")];
-        const targetFerry = order.find(
-          (ek) =>
-            !st.markers.boats.has(ek) &&
-            !st.markers.burnedFerries.has(ek) &&
-            !plTFs.some((p) => this.isStation(p) && FERRIES[ek].pair.includes(p.hexes[0]))
-        );
-        if (targetFerry) {
-          st.markers.burnedFerries.add(targetFerry);
-          st.stats.boatsBurnedCount++;
+      // Priority 1: Golden Kill — Engage an exposed Red Station Cylinder if co-located or reachable within 15 sticks!
+      const redStations = redTFs.filter((r) => this.isStation(r));
+      if (redStations.length > 0) {
+        let bestKill = null;
+        for (const rs of redStations) {
+          const rh = rs.hexes[0];
+          for (const k of kmtTFs) {
+            const coLoc = k.hexes.includes(rh);
+            const dist = coLoc ? 0 : Math.min(...k.hexes.map((kh) => bfsDistance(kh, rh).dist));
+            const canReach = coLoc || this.getStickCount(k) + dist <= 15;
+            if (!canReach) continue;
+            const score = (rs.isHQ ? 30 : 12) + (k.cubes - rs.cubes) * 2 - dist * 3;
+            if (!bestKill || score > bestKill.score) bestKill = { k, rs, rh, coLoc, score };
+          }
+        }
+        if (bestKill && (bestKill.coLoc || bestKill.score >= 4)) {
+          if (!bestKill.coLoc) {
+            this.log("國軍 AI 戰術", "kmt", `發現暴露的紅軍圓柱 <b>${bestKill.rs.name}@${hexLabel(bestKill.rh)}</b> ➔ <b>${bestKill.k.name}</b> 立即包抄圍殲！`);
+            this.aiPlotTrajectoryToward(bestKill.k, bestKill.rh, false, 14);
+          }
+          if (bestKill.k.hexes.includes(bestKill.rh)) {
+            this.actionEngage(bestKill.k.id, bestKill.rs.id, bestKill.rh);
+            return;
+          }
+        }
+      }
+
+      // Priority 2: Lock down ANY Red Trajectory currently carrying an Intel marker (4. 情報鎖定)!
+      const spottedReds = redTFs
+        .filter((r) => !this.isStation(r) && r.intelHexes.length > 0)
+        .sort((a, b) => (b.isHQ ? 20 : 0) + b.hexes.length - ((a.isHQ ? 20 : 0) + a.hexes.length));
+      if (spottedReds.length > 0) {
+        const tgt = spottedReds[0];
+        const iHex =
+          tgt.intelHexes.find((h) => kmtTFs.some((k) => k.hexes.includes(h))) || tgt.intelHexes[tgt.intelHexes.length - 1];
+        this.log("國軍 AI 戰術", "kmt", `偵獲紅軍 <b>${tgt.name}</b> 於 <b>${hexLabel(iHex)}</b> 的情報 ➔ 發動【4. 情報鎖定】強制收束為圓柱！`);
+        this.actionSignals(tgt.id, iHex);
+        return;
+      }
+
+      // Priority 3: 5-Airbase Air Strike (on exposed Red Station/HQ) or Air Recon (on unspotted long Red Trajectory <= 3 hexes, non-fog)!
+      let airStrikeTgt = null;
+      let airReconTgt = null;
+      for (const r of redTFs) {
+        for (const rh of r.hexes) {
+          if (HEXES[rh].fog) continue;
+          const airMod = this.getAirSupportMod("kmt", rh);
+          if (airMod <= 0) continue;
+          if (this.isStation(r) && (!airStrikeTgt || airMod > airStrikeTgt.airMod || r.isHQ)) {
+            airStrikeTgt = { r, rh, airMod };
+          } else if (!this.isStation(r) && r.hexes.length >= 3 && r.intelHexes.length === 0 && (!airReconTgt || airMod > airReconTgt.airMod)) {
+            airReconTgt = { r, rh, airMod };
+          }
+        }
+      }
+      if (airStrikeTgt && airStrikeTgt.airMod >= 2) {
+        this.log("國軍 AI 戰術", "kmt", `空軍基地鎖定暴露紅軍 <b>${airStrikeTgt.r.name}@${hexLabel(airStrikeTgt.rh)}</b>（空援 +${airStrikeTgt.airMod}）➔ 發動【7. 空襲轟炸】！`);
+        this.actionAirStrike(airStrikeTgt.r.id, airStrikeTgt.rh);
+        return;
+      }
+      if (airReconTgt) {
+        this.log("國軍 AI 戰術", "kmt", `機場空軍圈發現未暴露紅軍長軌 <b>${airReconTgt.r.name}</b> ➔ 發動【7. 空軍偵察】！`);
+        this.actionAirRecon(airReconTgt.r.id, airReconTgt.rh);
+        return;
+      }
+
+      // Priority 4: Smart On-Board Scout deployment (uncover unspotted Red <= 2 hexes, or free-keep Scout on chokepoint!)
+      if (this.aiDeploySmartScout("kmt", redTFs)) {
+        return;
+      }
+
+      // Priority 5: Sc#03 Sichuan East Push toward 1406 古藺 if close
+      if (scNum === 3) {
+        const eastCand = [...kmtTFs].sort((a, b) => bfsDistance(a.hexes[a.hexes.length - 1], "1406").dist - bfsDistance(b.hexes[b.hexes.length - 1], "1406").dist)[0];
+        if (eastCand && eastCand.hexes.includes("1406") && eastCand.intelHexes.length === 0 && this.getStickCount(eastCand) <= 6) {
           st.actionCount++;
-          this.log("江防焚船令", "kmt", `<b>川康江防軍執行焚船令！★${FERRIES[targetFerry].name} 所有木船遭焚毀永久封閉！</b>非主動方可嘗試奪取主動權（SI）！`);
-          this.promptInitiative("SI", "江防焚船令結尾");
-        } else {
-          this.aiExecuteEngageOrMarch(findNearestPair(), aiTFs, plTFs);
-        }
-      } else if (code === "A" && aiSide === "kmt") {
-        // 1. Check 5 Core Airbases (1602重慶 / 1610貴陽 / 0515昆明 / 1304瀘州 / 1104宜賓, range <= 3, non-fog):
-        //    Prefer Air Recon on un-spotted Red Trajectory (>=3 sticks), else Air Strike on exposed Red TF!
-        let airReconTarget = null;
-        let airStrikeTarget = null;
-        for (const p of plTFs) {
-          for (const ph of p.hexes) {
-            if (HEXES[ph].fog || this.getAirSupportMod("kmt", ph) <= 0) continue;
-            if (!this.isStation(p) && p.hexes.length >= 3 && p.intelHexes.length === 0 && !airReconTarget) {
-              airReconTarget = { p, ph };
-            }
-            if (!airStrikeTarget || this.isStation(p)) {
-              airStrikeTarget = { p, ph };
-            }
-          }
-        }
-        if (airReconTarget) {
-          this.actionAirRecon(airReconTarget.p.id, airReconTarget.ph);
-        } else if (airStrikeTarget) {
-          this.actionAirStrike(airStrikeTarget.p.id, airStrikeTarget.ph);
-        } else if (!this.aiDeploySmartScout("kmt", plTFs)) {
-          if (st.scenarioNum === 7) {
-            const w3 = this.getTF("TF-W3");
-            if (w3 && this.aiPlotTrajectoryToward(w3, "1505", false, 5)) {
-              st.aiConsecutiveKeeps = (st.aiConsecutiveKeeps || 0) + 1;
-            } else {
-              this.aiExecuteEngageOrMarch(findNearestPair(), aiTFs, plTFs);
-            }
-          } else {
-            this.aiExecuteEngageOrMarch(findNearestPair(), aiTFs, plTFs);
-          }
-        }
-      } else if (code === "C" && st.scenarioNum === 3) {
-        const cand = [...aiTFs].sort(
-          (a, b) => bfsDistance(a.hexes[a.hexes.length - 1], "1406").dist - bfsDistance(b.hexes[b.hexes.length - 1], "1406").dist
-        )[0];
-        if (cand) {
-          if (cand.hexes.includes("1406") && cand.intelHexes.length === 0 && this.getStickCount(cand) <= 6) {
-            st.actionCount++;
-            this.log("宣告東調", "kmt", `<b>${cand.name}</b> 進抵 <b>1406 古藺</b> 宣告完成東調黔北！非主動方（紅方）可擲 <b>奪取主動權（SI）</b> 攔截阻止！`);
-            this.promptInitiative("SI", `攔截 ${cand.name} 東調古藺`, {
-              isSichuanEastAttempt: true,
-              completionTfId: cand.id,
-              completionHex: "1406",
-            });
-          } else if (cand.hexes.includes("1406")) {
-            this.autoResolveTimeLapse(cand, "川軍東調前收攏", "1406");
-            this.handoverInitiative("川軍收攏準備東調");
-          } else if (this.aiPlotTrajectoryToward(cand, "1406", false, 6)) {
-            st.aiConsecutiveKeeps = (st.aiConsecutiveKeeps || 0) + 1;
-          } else {
-            this.aiPassLongestTrajectory(aiTFs, "1406", "川軍休整收攏");
-          }
-        }
-      } else if ((code === "W" || code === "D" || code === "L" || code === "S") && aiSide === "kmt") {
-        const off = st.tfs.find((t) => t.offmap && t.side === "kmt");
-        if (off) {
-          off.offmap = false;
-          off.isStation = true;
-          off.hexes = [off.entryHex || "1607"];
-          this.log("敵援進場", "kmt", `國軍增援縱隊 <b>${off.name}</b> 自 <b>${hexLabel(off.hexes[0])}</b> 投入戰場（保留主動權）！`);
-          const pair = findNearestPair();
-          if (pair) this.aiPlotTrajectoryToward(off, pair.ph, false, 5);
-          st.aiConsecutiveKeeps = (st.aiConsecutiveKeeps || 0) + 1;
-        } else if (st.scenarioNum === 5 && code === "D" && !st.tfs.some((t) => t.id === "TF-W4")) {
-          const entry = plTFs.some((p) => p.hexes.includes("1308")) ? "1207" : "1308";
-          const w4 = {
-            id: "TF-W4",
-            name: "未辨識西路滇軍",
-            side: "kmt",
-            stick: "white",
-            hexes: [entry],
-            isStation: true,
-            offmap: false,
-            unidentified: true,
-            leaders: [],
-            cubes: 0,
-            evasive: 0,
-            contactHex: null,
-            intelHexes: [],
-          };
-          st.tfs.push(w4);
-          this.log("滇軍急馳", "kmt", `西路滇軍 <b>TF-W4</b> 於 <b>${hexLabel(entry)}</b> 進場並向打鼓新場鋪設軌跡（保留主動權）！`);
-          this.aiPlotTrajectoryToward(w4, "1508", false, 5);
-          st.aiConsecutiveKeeps = (st.aiConsecutiveKeeps || 0) + 1;
-        } else if (st.scenarioNum === 7 && code === "L") {
-          const w2 = this.getTF("TF-W2");
-          if (w2 && !w2.eliminated && this.aiPlotTrajectoryToward(w2, "1306", false, 5)) {
-            st.aiConsecutiveKeeps = (st.aiConsecutiveKeeps || 0) + 1;
-          } else {
-            this.aiExecuteEngageOrMarch(findNearestPair(), aiTFs, plTFs);
-          }
-        } else if (st.scenarioNum === 8 && code === "S") {
-          const sun = this.getTF("TF-W4");
-          if (sun && !sun.eliminated && sun.cubes >= 6 && !sun.hexes.includes("0808")) {
-            sun.cubes = 4;
-            this.log("輕裝急追", "kmt", `<b>孫渡抽調輕裝精銳急行軍</b>（減為 4 顆白塊 → 4 MP），疾撲昭通堵截（保留主動權）！`);
-            this.aiPlotTrajectoryToward(sun, "0808", false, 6);
-            st.aiConsecutiveKeeps = (st.aiConsecutiveKeeps || 0) + 1;
-          } else {
-            this.aiExecuteEngageOrMarch(findNearestPair(), aiTFs, plTFs);
-          }
-        } else if (st.scenarioNum === 10 && code === "W" && !st.tfs.some((t) => t.id === "TF-B1")) {
-          const zhou = {
-            id: "TF-B1",
-            name: "周渾元追剿重兵",
-            side: "kmt",
-            stick: "blue",
-            hexes: ["1507"],
-            isStation: true,
-            offmap: false,
-            unidentified: false,
-            leaders: ["周渾元"],
-            cubes: 12,
-            evasive: 0,
-            contactHex: null,
-            intelHexes: [],
-          };
-          st.tfs.push(zhou);
-          this.log("周渾元東追", "kmt", `周渾元十二塊重兵（3.6萬人）於 <b>1507 茅台</b> 進場向東鋪軌追擊（保留主動權）！`);
-          const pair = findNearestPair();
-          if (pair) this.aiPlotTrajectoryToward(zhou, pair.ph, false, 5);
-          st.aiConsecutiveKeeps = (st.aiConsecutiveKeeps || 0) + 1;
-        } else {
-          this.aiExecuteEngageOrMarch(findNearestPair(), aiTFs, plTFs);
-        }
-      } else if (aiSide === "red") {
-        this.runRedSolitaireAI(code, aiTFs, plTFs);
-      } else if (code === "X" || code === "H") {
-        this.aiExecuteEngageOrMarch(findNearestPair(), aiTFs, plTFs);
-      } else {
-        // Pure Trajectory Action (T / F / N): Plot Trajectory & KEEP INITIATIVE (do NOT illegally Time Lapse + handover!)
-        const pair = findNearestPair();
-        const goal = pair ? pair.ph : plTFs[0].hexes[0];
-        const plotCandidates = [...aiTFs]
-          .filter((t) => (this.isStation(t) || t.hexes.length < 13) && !t.hexes.includes(goal))
-          .sort((a, b) => this.getStickCount(a) - this.getStickCount(b));
-        const mover = plotCandidates[0] || [...aiTFs].filter((t) => this.isStation(t) || t.hexes.length < 13)[0] || null;
-        const altGoal = mover && mover.hexes.includes(goal) && plTFs.length > 1 ? plTFs[plTFs.length - 1].hexes[0] : goal;
-
-        if (mover && this.aiPlotTrajectoryToward(mover, altGoal, false, 10) && (st.aiConsecutiveKeeps || 0) < 3) {
-          st.aiConsecutiveKeeps = (st.aiConsecutiveKeeps || 0) + 1;
-        } else if (pair && pair.a.hexes.some((h) => pair.p.hexes.includes(h))) {
-          this.aiExecuteEngageOrMarch(pair, aiTFs, plTFs);
-        } else {
-          this.aiPassLongestTrajectory(aiTFs, goal, "AI 休整收攏調整防線");
+          this.log("國軍 AI 戰術", "kmt", `<b>${eastCand.name}</b> 搶抵 <b>1406 古藺</b> 宣告完成東調黔北！紅方可擲 SI 攔截！`);
+          this.promptInitiative("SI", `攔截 ${eastCand.name} 東調古藺`, {
+            isSichuanEastAttempt: true,
+            completionTfId: eastCand.id,
+            completionHex: "1406",
+          });
+          return;
         }
       }
 
-      this.checkScenarioTriggers();
-      this.emit();
-      return { ok: true };
+      // Priority 6: Sweep co-located unspotted Red Trajectory when total trajectory count is favorable!
+      let bestSweep = null;
+      for (const k of kmtTFs) {
+        for (const r of redTFs) {
+          if (this.isStation(r)) continue;
+          const sh = k.hexes.find((h) => r.hexes.includes(h));
+          if (!sh) continue;
+          const totalSticks = this.getStickCount(k) + this.getStickCount(r);
+          const airB = this.getAirSupportMod("kmt", sh);
+          const scoutB = st.markers.scoutsKmt.has(sh) ? 1 : 0;
+          if (totalSticks <= 14 || airB >= 2 || scoutB > 0 || r.contactHex === sh) {
+            const scv = (16 - totalSticks) + airB * 2 + scoutB * 2 + (r.isHQ ? 4 : 0);
+            if (!bestSweep || scv > bestSweep.scv) bestSweep = { k, r, sh, scv };
+          }
+        }
+      }
+      if (bestSweep && (keeps >= 1 || bestSweep.scv >= 4)) {
+        this.log("國軍 AI 戰術", "kmt", `<b>${bestSweep.k.name}</b> 於 <b>${hexLabel(bestSweep.sh)}</b> 與紅軍長軌重疊 ➔ 發動【5. 搜索包抄】壓縮敵蹤！`);
+        this.actionSweep(bestSweep.k.id, bestSweep.r.id, bestSweep.sh);
+        return;
+      }
+
+      // Priority 7: Plot Long Intercept Trajectory (keeps Initiative up to 3 moves!)
+      const pair = nearestPair(true);
+      if (keeps < 3 && pair) {
+        const movers = [...kmtTFs]
+          .filter((k) => this.getStickCount(k) <= 11 && !k.hexes.includes(pair.ph))
+          .sort((a, b) => this.getStickCount(a) - this.getStickCount(b));
+        const mover = movers[0];
+        if (mover && this.aiPlotTrajectoryToward(mover, pair.ph, false, Math.min(7, 15 - this.getStickCount(mover)))) {
+          st.aiConsecutiveKeeps = keeps + 1;
+          return;
+        }
+      }
+
+      // Priority 8: Smart Pass / All-Pass (use Chiang Kai-shek All-Pass if >=3 KMT trails are stretched!)
+      const longTrajs = kmtTFs.filter((k) => !this.isStation(k) && k.hexes.length >= 8);
+      if (longTrajs.length >= 3 && this.canUseSkill("kmt", "蔣介石")) {
+        st.leaderUses["蔣介石"]--;
+        this.log("國軍 AI 戰術", "kmt", `<b>蔣介石【全軍收攏】</b>發動！一次收攏全場 ${kmtTFs.filter((k) => !this.isStation(k)).length} 支國軍長軌並移交主動權！`);
+        for (const kt of kmtTFs.filter((k) => !this.isStation(k))) {
+          this.autoResolveTimeLapse(kt, "蔣介石全軍收攏", pair ? pair.ph : null);
+        }
+        this.handoverInitiative("國軍全軍收攏完畢");
+        return;
+      }
+      this.aiPassLongestTrajectory(kmtTFs, pair ? pair.ph : null, "國軍 AI 休整收攏防線");
     }
 
-    /**
-     * Exact Atlantic Chase Solitaire "Force Battle / Engage (迫使交戰)" ("2:9", "2:18", "3:11"):
-     * 1) If target is a Trajectory with an Intel marker -> perform Signals (ends in SI!).
-     * 2) Else if AI TF is not yet in target's hex -> first perform Trajectory (up to 15 sticks, keeping Initiative);
-     *    if it reaches target's hex, immediately perform Engage (on Station -> VforI!) or Search (on Trajectory -> SI!).
-     * 3) If 15 sticks still cannot reach target's hex -> perform Pass (Time Lapse toward target -> IC).
-     */
-    aiDeploySmartScout(aiSide, plTFs) {
+    runSmartRedAI(redTFs, kmtTFs) {
+      const st = this.state;
+      const scNum = st.scenarioNum;
+      const keeps = st.aiConsecutiveKeeps || 0;
+      const scStruct = st.scenario.structured;
+      const breakouts = scStruct.breakoutHexes || [];
+      const goalCities = scStruct.goalCities || [];
+
+      const pickRedGoalFor = (tf) => {
+        // 1. If baggage HQ needs Zhaxi Reorg
+        if (tf.hasBaggage && !st.zhaxiDone) return "1206";
+        // 2. Active RV hexes (especially Sc#01 / Sc#03 / Sc#05 / Sc#09)
+        if (st.markers.rv.size > 0 && (scNum === 1 || scNum === 3 || scNum === 5 || scNum === 9)) {
+          const rvArr = [...st.markers.rv];
+          rvArr.sort((a, b) => bfsDistance(tf.hexes[tf.hexes.length - 1], a).dist - bfsDistance(tf.hexes[tf.hexes.length - 1], b).dist);
+          if (scNum !== 1 || st.markers.rvRemovedCount < 1) return rvArr[0];
+        }
+        // 3. Sealed breakout ferries if breakout requires crossing Jinsha/Yangtze (Sc#02, Sc#08, Sc#09, Sc#11)
+        if ([2, 8, 9, 11].includes(scNum) && st.markers.boats.size === 0) {
+          const wantRiver = scNum === 9 ? "長江" : "金沙";
+          const candF = Object.values(FERRIES).filter(
+            (f) => f.breakout && f.river.includes(wantRiver) && !st.markers.burnedFerries.has(f.key) && !st.markers.kmtFortFerries.has(f.key)
+          );
+          if (candF.length > 0) {
+            const bestF = candF.sort(
+              (a, b) =>
+                bfsDistance(tf.hexes[tf.hexes.length - 1], a.pair[1]).dist -
+                bfsDistance(tf.hexes[tf.hexes.length - 1], b.pair[1]).dist
+            )[0];
+            // Pick the south/approach side hex of the ferry
+            const d0 = bfsDistance(tf.hexes[tf.hexes.length - 1], bestF.pair[0]).dist;
+            const d1 = bfsDistance(tf.hexes[tf.hexes.length - 1], bestF.pair[1]).dist;
+            return d0 <= d1 ? bestF.pair[0] : bestF.pair[1];
+          }
+        }
+        // 4. Breakout hexes or goal cities
+        const pool = breakouts.length > 0 ? breakouts : goalCities.length > 0 ? goalCities : ["1708"];
+        return [...pool].sort(
+          (a, b) => bfsDistance(tf.hexes[tf.hexes.length - 1], a).dist - bfsDistance(tf.hexes[tf.hexes.length - 1], b).dist
+        )[0];
+      };
+
+      // Priority 1: Execute Immediate Victory / Milestone Actions (Breakout, Zhaxi Reorg, RV, Seize Boats)!
+      for (const r of redTFs) {
+        if (this.canAttemptBreakout(r).ok) {
+          this.log("紅軍 AI 戰術", "red", `<b>${r.name}</b> 已進抵突圍出口且軌跡精簡無情報 ➔ 立即宣告【9. 戰略突圍】！`);
+          this.actionBreakout(r.id);
+          return;
+        }
+        if (this.isStation(r)) {
+          const hid = r.hexes[0];
+          if (r.hasBaggage && !st.zhaxiDone && hid === "1206") {
+            this.actionZhaxiReorg(r.id);
+            st.aiConsecutiveKeeps = keeps + 1;
+            return;
+          }
+          if (st.markers.rv.has(hid)) {
+            this.actionTriggerRV(r.id);
+            if (!st.pendingInitiative) st.aiConsecutiveKeeps = keeps + 1;
+            return;
+          }
+          const sealedF = Object.values(FERRIES).find(
+            (f) => f.breakout && f.pair.includes(hid) && !st.markers.boats.has(f.key) && !st.markers.burnedFerries.has(f.key)
+          );
+          if (sealedF && [2, 8, 9, 11, 12].includes(scNum)) {
+            const useChen = r.leaders.includes("陳賡") && st.leaderUses["陳賡"] > 0;
+            this.actionSeizeBoats(r.id, sealedF.key, useChen);
+            if (st.initiative === "red") st.aiConsecutiveKeeps = keeps + 1;
+            return;
+          }
+        }
+      }
+
+      // Priority 2: Black Guerrilla Ambush or Opportunistic Lin/Peng Strike on weak exposed KMT Station!
+      for (const g of redTFs.filter((r) => r.stick === "black")) {
+        for (const k of kmtTFs) {
+          const sh = g.hexes.find((h) => k.hexes.includes(h) && (this.isStation(k) || k.intelHexes.includes(h) || k.contactHex === h));
+          if (sh) {
+            this.log("紅軍 AI 戰術", "red", `游擊隊 <b>${g.name}</b> 於 <b>${hexLabel(sh)}</b> 逮住破綻 ➔ 發動【8. 游擊伏擊】！`);
+            this.actionGuerrilla(g.id, k.id, sh, "ambush", false);
+            return;
+          }
+        }
+      }
+      // Opportunistic Engage when strong Red Corps (Lin/Peng >= 6 cubes) catches a weak KMT Station (<= 5 cubes) or goal city!
+      const weakKmtSt = kmtTFs.find(
+        (k) => this.isStation(k) && (k.cubes <= 5 || goalCities.includes(k.hexes[0]))
+      );
+      if (weakKmtSt) {
+        const kh = weakKmtSt.hexes[0];
+        const strongRed = redTFs.find((r) => !r.isHQ && r.cubes >= weakKmtSt.cubes && r.hexes.includes(kh));
+        if (strongRed) {
+          this.log("紅軍 AI 戰術", "red", `主力 <b>${strongRed.name}</b> 兵力佔優 ➔ 對暴露守軍 <b>${weakKmtSt.name}@${hexLabel(kh)}</b> 發動【6. 圍殲交戰】！`);
+          this.actionEngage(strongRed.id, weakKmtSt.id, kh);
+          return;
+        }
+      }
+      // Lock spotted KMT trajectory if it's weak or blocking our key city (e.g. Sc#04 / Sc#05)
+      const spottedKmt = kmtTFs.find((k) => !this.isStation(k) && k.intelHexes.length > 0 && (k.cubes <= 6 || scNum === 4 || scNum === 5));
+      if (spottedKmt && keeps >= 1) {
+        const ih = spottedKmt.intelHexes[spottedKmt.intelHexes.length - 1];
+        this.log("紅軍 AI 戰術", "red", `抓準國軍 <b>${spottedKmt.name}</b> 破綻 ➔ 發動【4. 情報鎖定】釘死於 <b>${hexLabel(ih)}</b>！`);
+        this.actionSignals(spottedKmt.id, ih);
+        return;
+      }
+
+      // Priority 3: Red Scout deployment (uncover approaching KMT or free-keep Scout on pass/ferry!)
+      if (this.aiDeploySmartScout("red", kmtTFs)) {
+        return;
+      }
+
+      // Priority 4: If a Red TF is ALREADY standing on its goal hex (RV / ferry / 1206 / breakout) as a long trajectory -> Pass & collapse to Station/<=6 sticks!
+      for (const r of redTFs) {
+        const gHex = pickRedGoalFor(r);
+        if (!this.isStation(r) && gHex && r.hexes.includes(gHex)) {
+          const needsStation =
+            st.markers.rv.has(gHex) ||
+            (r.hasBaggage && gHex === "1206") ||
+            Object.values(FERRIES).some((f) => f.breakout && f.pair.includes(gHex) && !st.markers.boats.has(f.key));
+          if (needsStation || (breakouts.includes(gHex) && (r.hexes.length > 6 || r.intelHexes.length > 0))) {
+            this.log("紅軍 AI 戰術", "red", `<b>${r.name}</b> 已進抵目標 <b>${hexLabel(gHex)}</b> ➔ 收攏舊尾準備執行任務！`);
+            this.autoResolveTimeLapse(r, "紅軍抵目標收攏", gHex);
+            this.handoverInitiative("紅軍收束準備下一步關鍵行動");
+            return;
+          }
+        }
+      }
+
+      // Priority 5: Long-Trajectory Evasive Maneuvering toward active objective (keeps Initiative up to 3 moves!)
+      if (keeps < 3) {
+        const movers = [...redTFs]
+          .filter((r) => this.getStickCount(r) <= 11)
+          .sort((a, b) => (b.isHQ ? 3 : 0) + (a.hexes.length - b.hexes.length));
+        for (const mover of movers) {
+          const gHex = pickRedGoalFor(mover);
+          if (!gHex || mover.hexes.includes(gHex)) continue;
+          if (this.aiPlotTrajectoryToward(mover, gHex, true, Math.min(7, 15 - this.getStickCount(mover)))) {
+            st.aiConsecutiveKeeps = keeps + 1;
+            return;
+          }
+        }
+      }
+
+      // Priority 6: Smart Pass / Zhou Enlai All-Pass & Handover
+      const longReds = redTFs.filter((r) => !this.isStation(r) && r.hexes.length >= 8);
+      if (longReds.length >= 3 && this.canUseSkill("red", "周恩來")) {
+        st.leaderUses["周恩來"]--;
+        this.log("紅軍 AI 戰術", "red", `<b>周恩來【全軍收攏】</b>發動！全軍長軌同步向目標收束並移交主動權！`);
+        for (const rt of redTFs.filter((r) => !this.isStation(r))) {
+          this.autoResolveTimeLapse(rt, "周恩來全軍收攏", pickRedGoalFor(rt));
+        }
+        this.handoverInitiative("紅軍全軍收攏完畢");
+        return;
+      }
+      const longestR = [...redTFs].filter((r) => !this.isStation(r)).sort((a, b) => b.hexes.length - a.hexes.length)[0];
+      this.aiPassLongestTrajectory(redTFs, longestR ? pickRedGoalFor(longestR) : null, "紅軍 AI 休整收攏");
+    }
+
+    aiDeploySmartScout(aiSide, oppTFs) {
       const st = this.state;
       const legal = this.getLegalScoutDeployHexes(aiSide);
       if (legal.length === 0) return false;
@@ -4249,10 +4398,10 @@
       const cap = this.getScoutCap(aiSide);
       let relocateFrom = null;
       if (myScouts.size >= cap) {
-        // Relocate the scout furthest from all player TFs
+        // Relocate the scout furthest from all opponent TFs
         relocateFrom = [...myScouts].sort((a, b) => {
-          const da = Math.min(...plTFs.map((p) => hexGridDistance(a, p.hexes[0])));
-          const db = Math.min(...plTFs.map((p) => hexGridDistance(b, p.hexes[0])));
+          const da = Math.min(...oppTFs.map((p) => hexGridDistance(a, p.hexes[0])));
+          const db = Math.min(...oppTFs.map((p) => hexGridDistance(b, p.hexes[0])));
           return db - da;
         })[0];
       }
@@ -4262,13 +4411,13 @@
         const res = this.actionDeployScout(hitCand.hexId, relocateFrom);
         return Boolean(res && res.ok);
       }
-      // 2. Otherwise plant a Scout on the nearest pass, ferry, or town hex toward player TFs!
-      if (myScouts.size >= cap) return false; // don't churn scouts needlessly when none hit
+      // 2. Otherwise plant a Scout on the nearest pass, ferry, or town hex toward opponent TFs!
+      if (myScouts.size >= cap) return false;
       const scored = [...legal].sort((a, b) => {
         const ha = HEXES[a.hexId];
         const hb = HEXES[b.hexId];
-        const da = Math.min(...plTFs.map((p) => Math.min(...p.hexes.map((ph) => hexGridDistance(a.hexId, ph)))));
-        const db = Math.min(...plTFs.map((p) => Math.min(...p.hexes.map((ph) => hexGridDistance(b.hexId, ph)))));
+        const da = Math.min(...oppTFs.map((p) => Math.min(...p.hexes.map((ph) => hexGridDistance(a.hexId, ph)))));
+        const db = Math.min(...oppTFs.map((p) => Math.min(...p.hexes.map((ph) => hexGridDistance(b.hexId, ph)))));
         const bonusA = (ha.pass ? -1.2 : 0) + (Object.values(FERRIES).some((f) => f.pair.includes(a.hexId)) ? -1.0 : 0) + (ha.name ? -0.4 : 0);
         const bonusB = (hb.pass ? -1.2 : 0) + (Object.values(FERRIES).some((f) => f.pair.includes(b.hexId)) ? -1.0 : 0) + (hb.name ? -0.4 : 0);
         return da + bonusA - (db + bonusB);
@@ -4323,163 +4472,6 @@
       this.handoverInitiative("AI 收攏軌跡逼近");
     }
 
-    runRedSolitaireAI(code, redTFs, kmtTFs) {
-      const st = this.state;
-      if (st.scenarioNum === 6) {
-        const guiyangGuarded = kmtTFs.some((k) => k.hexes.includes("1610"));
-        if (code === "G") {
-          const nearG = [...redTFs].sort(
-            (a, b) => bfsDistance(a.hexes[a.hexes.length - 1], "1610").dist - bfsDistance(b.hexes[b.hexes.length - 1], "1610").dist
-          )[0];
-          const targetG = !guiyangGuarded ? "1610" : "1711";
-          const didPlot = this.aiPlotTrajectoryToward(nearG, targetG, false, 5);
-          if (!guiyangGuarded && nearG.hexes.includes("1610")) {
-            this.identifyTF(nearG);
-            if (!nearG.eliminated) {
-              st.vpAdjust -= 10;
-              this.endGame("紅軍奇襲攻破空虛的貴陽行營（1610），委員長倉皇出逃！");
-              return;
-            }
-          }
-          if (didPlot && (st.aiConsecutiveKeeps || 0) < 3) {
-            st.aiConsecutiveKeeps = (st.aiConsecutiveKeeps || 0) + 1;
-            this.checkGuiyangKunmingPoliticalRules();
-          } else {
-            this.aiPassLongestTrajectory(redTFs, targetG, "紅軍休整收攏");
-          }
-          return;
-        }
-
-        if (code === "F" && !st.tfs.some((t) => t.id === "TF-G2")) {
-          st.tfs.push({
-            id: "TF-G2",
-            name: "黔東游擊支隊",
-            side: "red",
-            stick: "black",
-            hexes: ["1909"],
-            isStation: true,
-            offmap: false,
-            unidentified: false,
-            leaders: ["黔北支隊"],
-            cubes: 2,
-            evasive: 0,
-            contactHex: null,
-            intelHexes: [],
-          });
-          this.log("游擊奇兵", "red", `紅軍於 <b>1909 余慶</b> 建立黑木條游擊支隊騷擾湘黔線（保留主動權）！`);
-          st.aiConsecutiveKeeps = (st.aiConsecutiveKeeps || 0) + 1;
-          return;
-        }
-
-        if (code === "X") {
-          const weakKmt = kmtTFs.find((k) => k.cubes <= 6);
-          if (weakKmt) {
-            const nearR = [...redTFs].sort(
-              (a, b) => bfsDistance(a.hexes[a.hexes.length - 1], weakKmt.hexes[0]).dist - bfsDistance(b.hexes[b.hexes.length - 1], weakKmt.hexes[0]).dist
-            )[0];
-            this.aiExecuteEngageOrMarch({ a: nearR, p: weakKmt, ph: weakKmt.hexes[0] }, redTFs, kmtTFs);
-            return;
-          }
-        }
-
-        const exitHex = kmtTFs.some((k) => k.hexes.includes("1411")) ? "1910" : "1312";
-        const runner = redTFs.find((r) => r.isHQ) || redTFs[0];
-        if (runner.hexes.includes(exitHex)) {
-          if (this.getStickCount(runner) <= 6 && runner.intelHexes.length === 0) {
-            // True Atlantic Chase Completion: KMT Human Player gets an interactive SI roll to INTERCEPT!
-            this.actionBreakout(runner.id);
-            return;
-          }
-          this.autoResolveTimeLapse(runner, "紅軍突圍前收攏", exitHex);
-          this.handoverInitiative("紅軍收短軌跡準備突圍");
-          return;
-        }
-        if (this.aiPlotTrajectoryToward(runner, exitHex, true, 5) && (st.aiConsecutiveKeeps || 0) < 3) {
-          st.aiConsecutiveKeeps = (st.aiConsecutiveKeeps || 0) + 1;
-        } else {
-          this.aiPassLongestTrajectory(redTFs, exitHex, "紅軍穿插收攏");
-        }
-        return;
-      }
-
-      // Scenario 11 (KMT Player vs Red AI)
-      if (code === "K") {
-        const kunmingGuarded = kmtTFs.some((k) => k.hexes.includes("0515"));
-        const nearK = [...redTFs].sort(
-          (a, b) => bfsDistance(a.hexes[a.hexes.length - 1], "0515").dist - bfsDistance(b.hexes[b.hexes.length - 1], "0515").dist
-        )[0];
-        const didPlot = this.aiPlotTrajectoryToward(nearK, kunmingGuarded ? "0614" : "0515", true, 5);
-        if (!kunmingGuarded && nearK.hexes.includes("0515")) {
-          this.endGame("昆明省城空虛遭紅軍奇襲攻占！國方追剿體系崩盤！");
-          return;
-        }
-        if (didPlot && (st.aiConsecutiveKeeps || 0) < 3) {
-          st.aiConsecutiveKeeps = (st.aiConsecutiveKeeps || 0) + 1;
-          this.checkGuiyangKunmingPoliticalRules();
-        } else {
-          this.aiPassLongestTrajectory(redTFs, "0512", "紅軍佯攻後休整收攏");
-        }
-        return;
-      }
-
-      if (code === "R") {
-        const ferryTargets = [
-          { hex: "0512", ek: edgeKey("0411", "0512") },
-          { hex: "0611", ek: edgeKey("0511", "0611") },
-          { hex: "0212", ek: edgeKey("0212", "0312") },
-          { hex: "0609", ek: edgeKey("0608", "0609") },
-        ];
-        const openF =
-          ferryTargets.find((f) => !st.markers.kmtFortFerries.has(f.ek) && !kmtTFs.some((k) => k.hexes.includes(f.hex))) || ferryTargets[0];
-        const nearR = [...redTFs].sort(
-          (a, b) => bfsDistance(a.hexes[a.hexes.length - 1], openF.hex).dist - bfsDistance(b.hexes[b.hexes.length - 1], openF.hex).dist
-        )[0];
-        if (!nearR.hexes.includes(openF.hex)) {
-          if (this.aiPlotTrajectoryToward(nearR, openF.hex, true, 6) && (st.aiConsecutiveKeeps || 0) < 3) {
-            st.aiConsecutiveKeeps = (st.aiConsecutiveKeeps || 0) + 1;
-          } else {
-            this.aiPassLongestTrajectory(redTFs, openF.hex, "紅軍向渡口收攏");
-          }
-          return;
-        }
-        if (!this.isStation(nearR)) {
-          this.autoResolveTimeLapse(nearR, "紅軍抵達江岸收攏為圓柱", openF.hex);
-          this.handoverInitiative("紅軍於江岸收束準備奪船");
-          return;
-        }
-        // Station at ferry -> attempt Seize Boats (success keeps Initiative, failure transfers Initiative!)
-        const need = st.markers.kmtFortFerries.has(openF.ek) ? 12 : 6;
-        const r = roll2d6().sum;
-        if (r >= need || nearR.leaders.includes("陳賡")) {
-          st.markers.boats.add(openF.ek);
-          st.aiConsecutiveKeeps = (st.aiConsecutiveKeeps || 0) + 1;
-          this.log("紅軍奪船成功", "red", `<b>紅軍先鋒於 ★${FERRIES[openF.ek].name} 奪船檢定（${r}）成功！放置「已奪渡船」標記並保留主動權！</b>`);
-        } else {
-          this.log("紅軍奪船受阻", "kmt", `紅軍於 ★${FERRIES[openF.ek].name} 奪船檢定（${r} < ${need}）未過，移交主動權予國方！`);
-          this.handoverInitiative("紅軍奪船檢定未過");
-        }
-        return;
-      }
-
-      const boatEk = [...st.markers.boats][0];
-      const goal = boatEk ? "0410" : "0512";
-      const mover = redTFs.find((r) => r.isHQ) || redTFs[0];
-      if (mover.hexes.includes("0410") || mover.hexes.includes("0406")) {
-        if (this.getStickCount(mover) <= 6 && mover.intelHexes.length === 0) {
-          this.actionBreakout(mover.id);
-          return;
-        }
-        this.autoResolveTimeLapse(mover, "紅軍過江收攏", "0410");
-        this.handoverInitiative("紅軍收短軌跡準備過江突圍");
-        return;
-      }
-      if (this.aiPlotTrajectoryToward(mover, goal, true, 5) && (st.aiConsecutiveKeeps || 0) < 3) {
-        st.aiConsecutiveKeeps = (st.aiConsecutiveKeeps || 0) + 1;
-      } else {
-        this.aiPassLongestTrajectory(redTFs, goal, "紅軍向金沙江收攏");
-      }
-    }
-
     // -----------------------------------------------------------------
     // POLITICAL RULES, END TRIGGERS & LIVE VP DEBRIEFING
     // -----------------------------------------------------------------
@@ -4491,9 +4483,9 @@
         );
         const kmtStationGuiyang = st.tfs.some((t) => !t.eliminated && t.side === "kmt" && this.isStation(t) && t.hexes[0] === "1610");
         if (redAdjGuiyang && !kmtStationGuiyang) {
-          st.vpAdjust -= 2;
+          st.vpAdjust += 2;
           st.stats.panicTriggers++;
-          this.log("委員長驚魂", "red", `<b>【貴陽行營驚魂】</b>紅軍逼近貴陽鄰格而城內無國軍收束點駐防！扣除 <b>2 VP</b>！`);
+          this.log("委員長驚魂", "red", `<b>【貴陽行營驚魂】</b>紅軍逼近貴陽鄰格而城內無國軍收束點駐防！紅方淨分 <b>+2 VP</b>！`);
         }
       } else if (st.scenarioNum === 11) {
         const redNearKunming = st.tfs.some(
@@ -4503,11 +4495,11 @@
           (t) => !t.eliminated && t.side === "kmt" && t.stick === "white" && this.isStation(t) && t.hexes[0] === "0515"
         );
         if (redNearKunming && !yunnanStationKunming) {
-          st.vpAdjust -= 3;
+          st.vpAdjust += 3;
           st.stats.panicTriggers++;
           const mArr = [...st.markers.militia];
           if (mArr.length > 0) st.markers.militia.delete(mArr[mArr.length - 1]);
-          this.log("龍雲驚慌抗命", "red", `<b>【龍雲保省城鐵律】</b>紅軍踏入昆明 2 格內而城內無滇軍收束點！扣除 <b>3 VP</b> 並抽走 1 處江防民團！`);
+          this.log("龍雲驚慌抗命", "red", `<b>【龍雲保省城鐵律】</b>紅軍踏入昆明 2 格內而城內無滇軍收束點！紅方淨分 <b>+3 VP</b> 並抽走 1 處江防民團！`);
         }
       }
     }
@@ -4542,7 +4534,7 @@
 
       const hqDead = st.tfs.some((t) => t.isHQ && t.eliminated);
       if (hqDead) {
-        this.endGame(st.playerSide === "red" ? "中革軍委中樞縱隊兵力歸 0 潰散！" : "成功殲滅紅軍毛澤東中樞縱隊，追剿大獲全勝！");
+        this.endGame("紅軍中革軍委中樞縱隊兵力歸 0 潰散，國軍追剿大獲全勝！");
         return;
       }
 
@@ -4550,7 +4542,7 @@
         const w3 = this.getTF("TF-W3");
         const fought1707 = st.stats.kmtCubesLost > 0 || (w3 && (w3.eliminated || w3.contactHex === "1707"));
         if (fought1707 && !st.marchDraft && redAlive.some((t) => t.hexes.includes("1708"))) {
-          this.endGame("恭喜完成《赤水初啼》v3.0 十步實戰教學！紅軍二渡赤水、以梯隊野戰攻克婁山關並將紅旗插上遵義城頭！");
+          this.endGame("恭喜完成《赤水初啼》v4.0 十步實戰教學！紅軍二渡赤水、以梯隊野戰攻克婁山關並將紅旗插上遵義城頭！");
         }
       } else if (n === 1) {
         const r4 = this.getTF("TF-R4");
@@ -4609,6 +4601,14 @@
           if (baseCities.length >= 3) {
             this.endGame(`達成【出口 D：川滇黔邊根據地】！紅軍穩固控制 ${baseCities.map(hexLabel).join("、")}！`);
           }
+        }
+      }
+
+      // v4.0 Symmetrical Handover-Cycle Limit (10 for #01-#05, 12 for #06-#11, 16 for #12)
+      if (!st.ended && n >= 1) {
+        const cap = n <= 5 ? 10 : n <= 11 ? 12 : 16;
+        if (st.handoverCount >= cap) {
+          this.endGame(`雙方主動權易手累計已達上限（${cap} 次），本戰役進入統一《紅方淨分》終局結算！`);
         }
       }
     }
@@ -4686,15 +4686,17 @@
         add(`打掉國軍木塊 (${st.stats.kmtCubesLost} 顆)`, st.stats.kmtCubesLost + st.stats.kmtEliminated * 2);
         add(`紅方木塊戰損 (${st.stats.redCubesLost} 顆)`, -st.stats.redCubesLost - st.stats.redEliminated * 5);
       } else if (n === 6) {
+        // Unified Red Net VP (+ favors Red, - favors KMT)
         const redTookGuiyang = redOnMap.some((r) => r.hexes.includes("1610")) && !kmtOnMap.some((k) => k.hexes.includes("1610"));
-        if (!redTookGuiyang) add("保住貴陽行營 (1610) 未失守", 4 + (st.stats.panicTriggers === 0 ? 2 : 0));
+        if (redTookGuiyang) add("紅軍奇襲攻破貴陽行營 (1610)", 10);
+        else add("國軍守住貴陽行營 (1610) 未失守", -(4 + (st.stats.panicTriggers === 0 ? 2 : 0)));
         const nonHqHits = st.stats.redCubesLost - st.stats.redHQLost;
-        add(`打掉紅軍主力木塊 (${nonHqHits} 顆)`, nonHqHits);
-        add(`打掉毛澤東軍委中樞木塊 (${st.stats.redHQLost} 顆 ×2)`, st.stats.redHQLost * 2);
+        add(`紅軍主力木塊損失 (${nonHqHits} 顆)`, -nonHqHits);
+        add(`毛澤東軍委中樞受創 (${st.stats.redHQLost} 顆 ×2)`, -st.stats.redHQLost * 2);
         const mao = st.tfs.find((t) => t.isHQ);
-        if (mao && mao.eliminated) add("徹底擊潰毛澤東軍委中樞！", 12);
-        for (const e of st.tfs.filter((t) => t.side === "red" && t.completed)) add(`${e.name} 完成突圍離場`, e.isHQ ? -5 : -3);
-        add(`國方兵力木塊損失 (${st.stats.kmtCubesLost} 顆)`, -st.stats.kmtCubesLost);
+        if (mao && mao.eliminated) add("國軍全殲毛澤東軍委中樞！", -12);
+        for (const e of st.tfs.filter((t) => t.side === "red" && t.completed)) add(`${e.name} 成功突圍離場`, e.isHQ ? 6 : 3);
+        add(`國軍兵力木塊損失 (${st.stats.kmtCubesLost} 顆)`, st.stats.kmtCubesLost);
       } else if (n === 7) {
         if (st.zhaxiDone) add("完成扎西整編 (1206)", 6);
         const westCnt = redOnMap.filter((t) => t.hexes.every((h) => HEXES[h].col <= 14)).length;
@@ -4729,16 +4731,19 @@
         add(`打掉國軍木塊 (${st.stats.kmtCubesLost} 顆)`, st.stats.kmtCubesLost);
         add(`紅方木塊戰損 (${st.stats.redCubesLost} 顆)`, -st.stats.redCubesLost);
       } else if (n === 11) {
-        if (!redOnMap.some((r) => r.hexes.includes("0515"))) add("保住昆明省城 (0515) 未失守", 3);
-        if (!redOnMap.some((r) => r.hexes.includes("0410") || r.hexes.includes("0406"))) add("保住會理與西昌均未陷落", 4);
-        add(`執行金沙江毀船封渡 (${st.stats.kmtFortBoatsCount} 處)`, Math.min(4, st.stats.kmtFortBoatsCount));
+        // Unified Red Net VP (+ favors Red, - favors KMT)
+        const redTookKM = redOnMap.some((r) => r.hexes.includes("0515")) && !kmtOnMap.some((k) => k.hexes.includes("0515"));
+        if (redTookKM) add("紅軍攻陷昆明省城 (0515)", 6);
+        else add("國軍保住昆明省城 (0515) 未失守", -3);
+        if (!redOnMap.some((r) => r.hexes.includes("0410") || r.hexes.includes("0406"))) add("國軍守住會理與西昌未失", -4);
+        add(`國軍金沙江毀船封渡 (${st.stats.kmtFortBoatsCount} 處)`, -Math.min(4, st.stats.kmtFortBoatsCount));
         const nonHq = st.stats.redCubesLost - st.stats.redHQLost;
-        add(`打掉紅軍一般縱隊木塊 (${nonHq} 顆)`, nonHq);
-        add(`打掉毛澤東中樞兵團木塊 (${st.stats.redHQLost} 顆 ×2)`, st.stats.redHQLost * 2);
+        add(`紅軍一般縱隊損失 (${nonHq} 顆)`, -nonHq);
+        add(`毛澤東中樞受創 (${st.stats.redHQLost} 顆 ×2)`, -st.stats.redHQLost * 2);
         const mao = st.tfs.find((t) => t.isHQ);
-        if (mao && mao.eliminated) add("全殲毛澤東中樞兵團！", 15);
-        for (const e of st.tfs.filter((t) => t.side === "red" && t.completed)) add(`${e.name} 渡過金沙江突圍`, e.isHQ ? -8 : -3);
-        add(`國方兵力木塊損失 (${st.stats.kmtCubesLost} 顆)`, -st.stats.kmtCubesLost);
+        if (mao && mao.eliminated) add("國軍全殲毛澤東中樞兵團！", -15);
+        for (const e of st.tfs.filter((t) => t.side === "red" && t.completed)) add(`${e.name} 渡過金沙江突圍`, e.isHQ ? 8 : 3);
+        add(`國軍兵力木塊損失 (${st.stats.kmtCubesLost} 顆)`, st.stats.kmtCubesLost);
       } else if (n === 12) {
         const mao = this.getTF("TF-R3");
         if (mao && mao.completed) add("軍委縱隊達成開放戰略出口突圍會師", 8);
