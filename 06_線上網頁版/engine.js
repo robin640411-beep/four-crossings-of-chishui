@@ -221,6 +221,7 @@
           usedReinforcementVP: 0,
         },
         marchDraft: null,
+        plottedOrder: [],
         activeTimeLapse: null,
         timeLapseQueue: [],
         afterTimeLapse: null,
@@ -418,9 +419,9 @@
     }
 
     // -----------------------------------------------------------------
-    // ACTION 1: TRAJECTORY (1. 行軍佈勢 — 免花 MP、雙端自由延伸至 15 根木條！)
+    // ACTION 1: TRAJECTORY (1. 行軍佈勢 — 選起終點先畫預覽虛線、按住拖動曲線改彎 ≤15 格、確認才鋪木條！)
     // -----------------------------------------------------------------
-    beginMarch(tfId) {
+    beginMarch(tfId, preferredEnd = "auto") {
       if (this.state.activeTimeLapse || this.state.battle || this.state.pendingInitiative) {
         return { ok: false, msg: "請先完成當前結算步驟" };
       }
@@ -430,34 +431,502 @@
         return { ok: false, msg: "此縱隊已達 15 根木條上限！請先透過「2. 休整收攏」或行動時間推移拔除木條。" };
       }
 
-      const origHexes = [...tf.hexes];
-      const origIsStation = tf.isStation;
-      const origIntel = [...tf.intelHexes];
-      const origContact = tf.contactHex;
-      let addedCount = 0;
+      const activeEnd = !tf.isStation && tf.hexes.length >= 2 && preferredEnd === "start" ? "start" : "end";
 
-      // Atlantic Chase p. 44: Converting a Station replaces it in the SAME hex with the 1st wooden stick!
-      if (tf.isStation) {
-        tf.isStation = false;
-        addedCount = 1;
-        this.checkAndAttachIntel(tf, tf.hexes[0], null);
-      }
-
+      // Do NOT place wooden sticks prematurely! Keep board state clean until commitMarch().
       this.state.marchDraft = {
         tfId,
-        origHexes,
-        origIsStation,
-        origIntel,
-        origContact,
-        addedCount,
+        origHexes: [...tf.hexes],
+        origIsStation: tf.isStation,
+        origIntel: [...tf.intelHexes],
+        origContact: tf.contactHex,
+        activeEnd,
+        startExt: [],
+        endExt: [],
+        startWps: [],
+        endWps: [],
+        convertStationOnly: false,
       };
       this.emit();
       return { ok: true };
     }
 
+    getMarchDraftPlannedHexes(draft = this.state && this.state.marchDraft) {
+      if (!draft) return [];
+      return [...draft.startExt].reverse().concat(draft.origHexes, draft.endExt);
+    }
+
+    findShortestLegalSegment(tf, fromHex, toHex, forbiddenSet = new Set(), maxSteps = 15, incomingFromHex = null) {
+      if (!HEXES[fromHex] || !HEXES[toHex]) return { ok: false, reason: "無效的六角格座標" };
+      if (fromHex === toHex) return { ok: true, hexes: [] };
+      if (forbiddenSet.has(toHex)) return { ok: false, reason: "同一支縱隊在每個六角格最多只能放 1 根木條（不可重疊或交叉）" };
+
+      const pFrom = HEXES[fromHex];
+      const pTo = HEXES[toHex];
+      const vx = pTo.x - pFrom.x;
+      const vy = pTo.y - pFrom.y;
+      const vLen = Math.hypot(vx, vy) || 1;
+      const R = DATA.meta.rPx || 238.67;
+
+      // Lexicographic Dijkstra: strictly minimizes hex step count first (steps * 10000),
+      // then minimizes turn-angle zig-zags and geometric cross-track distance!
+      const bestCost = new Map();
+      const bestSteps = new Map();
+      const parent = new Map();
+      const queue = [{ hex: fromHex, steps: 0, cost: 0 }];
+      bestCost.set(fromHex, 0);
+      bestSteps.set(fromHex, 0);
+
+      let lastBlockReason = "";
+
+      while (queue.length > 0) {
+        let bestIdx = 0;
+        for (let i = 1; i < queue.length; i++) {
+          if (queue[i].cost < queue[bestIdx].cost) bestIdx = i;
+        }
+        const cur = queue.splice(bestIdx, 1)[0];
+        if (cur.cost > (bestCost.get(cur.hex) ?? Infinity) + 1e-6) continue;
+        if (cur.hex === toHex) break;
+        if (cur.steps >= 22) continue;
+
+        const hCur = HEXES[cur.hex];
+        if (!hCur) continue;
+        const prevHid = cur.hex === fromHex ? incomingFromHex : parent.get(cur.hex);
+        const hPrev = prevHid ? HEXES[prevHid] : null;
+
+        for (const nb of hCur.nb) {
+          if (nb !== toHex && forbiddenSet.has(nb)) continue;
+          const leg = this.checkStepLegality(tf, cur.hex, nb);
+          if (!leg.ok) {
+            if (cur.steps === 0 && leg.reason) lastBlockReason = leg.reason;
+            continue;
+          }
+          const hNb = HEXES[nb];
+          if (!hNb) continue;
+          const nextSteps = cur.steps + 1;
+          const crossPx = Math.abs((hNb.x - pFrom.x) * vy - (hNb.y - pFrom.y) * vx) / vLen;
+          const alongFrac = ((hNb.x - pFrom.x) * vx + (hNb.y - pFrom.y) * vy) / (vLen * vLen);
+          const overshootPen = alongFrac < -0.05 || alongFrac > 1.05 ? 2.5 : 0;
+          const riverPen = leg.ferry ? 0.35 : 0;
+          let turnPen = 0;
+          if (hPrev) {
+            const ix = hCur.x - hPrev.x;
+            const iy = hCur.y - hPrev.y;
+            const ox = hNb.x - hCur.x;
+            const oy = hNb.y - hCur.y;
+            const cosTurn = (ix * ox + iy * oy) / ((Math.hypot(ix, iy) || 1) * (Math.hypot(ox, oy) || 1));
+            turnPen = (1 - cosTurn) * 2.6;
+          }
+          const stepGeo = (crossPx / R) * 3.2 + turnPen + overshootPen + riverPen;
+          const nextCost = cur.cost + 10000 + stepGeo;
+
+          if (nextCost + 1e-6 < (bestCost.get(nb) ?? Infinity)) {
+            bestCost.set(nb, nextCost);
+            bestSteps.set(nb, nextSteps);
+            parent.set(nb, cur.hex);
+            queue.push({ hex: nb, steps: nextSteps, cost: nextCost });
+          }
+        }
+      }
+
+      if (!bestSteps.has(toHex)) {
+        return {
+          ok: false,
+          reason: lastBlockReason || "受大江或已焚毀／未奪船渡口阻隔，無合法路線可通往該格",
+        };
+      }
+
+      const stepsNeeded = bestSteps.get(toHex);
+      if (stepsNeeded > maxSteps) {
+        return {
+          ok: false,
+          overLimit: true,
+          stepsNeeded,
+          reason: `超過每支縱隊 15 格木條上限（此路線需增加 ${stepsNeeded} 格，剩餘可用上限僅 ${maxSteps} 格）`,
+        };
+      }
+
+      const rev = [];
+      let walk = toHex;
+      while (walk && walk !== fromHex) {
+        rev.push(walk);
+        walk = parent.get(walk);
+      }
+      rev.reverse();
+      return { ok: true, hexes: rev };
+    }
+
+    routeThroughWaypoints(tf, anchor, waypoints, dest, baseForbidden, maxSteps, initialIncomingHex = null) {
+      const cleanWps = [];
+      for (const w of waypoints || []) {
+        if (!w || w === anchor || w === dest) continue;
+        if (cleanWps[cleanWps.length - 1] === w) continue;
+        if (!cleanWps.includes(w)) cleanWps.push(w);
+      }
+
+      const used = new Set(baseForbidden);
+      used.add(anchor);
+      const fullExt = [];
+      let cur = anchor;
+      let prevBeforeCur = initialIncomingHex;
+      let rem = maxSteps;
+      const stops = [...cleanWps, dest];
+
+      for (const stop of stops) {
+        if (stop === cur) continue;
+        if (used.has(stop)) {
+          return { ok: false, reason: "同一支縱隊軌跡不可自我交叉或重疊繞圈" };
+        }
+        const seg = this.findShortestLegalSegment(tf, cur, stop, used, rem, prevBeforeCur);
+        if (!seg.ok) return seg;
+        for (const h of seg.hexes) {
+          prevBeforeCur = cur;
+          fullExt.push(h);
+          used.add(h);
+          cur = h;
+        }
+        rem -= seg.hexes.length;
+      }
+
+      return { ok: true, ext: fullExt, waypoints: cleanWps };
+    }
+
+    setMarchActiveEnd(endTag) {
+      const draft = this.state.marchDraft;
+      if (!draft) return { ok: false };
+      draft.activeEnd = endTag === "start" ? "start" : "end";
+      this.emit();
+      return { ok: true, activeEnd: draft.activeEnd };
+    }
+
+    resetMarchPreview() {
+      const draft = this.state.marchDraft;
+      if (!draft) return { ok: false };
+      draft.startExt = [];
+      draft.endExt = [];
+      draft.startWps = [];
+      draft.endWps = [];
+      draft.convertStationOnly = false;
+      this.emit();
+      return { ok: true };
+    }
+
+    setMarchStationInPlace() {
+      const draft = this.state.marchDraft;
+      if (!draft || !draft.origIsStation) return { ok: false };
+      draft.startExt = [];
+      draft.endExt = [];
+      draft.startWps = [];
+      draft.endWps = [];
+      draft.convertStationOnly = true;
+      return this.commitMarch();
+    }
+
+    beginMarchDragSession(side, grabHex) {
+      const draft = this.state.marchDraft;
+      if (!draft) return null;
+      const useSide = side === "start" ? "start" : "end";
+      const anchor = useSide === "start" ? draft.origHexes[0] : draft.origHexes[draft.origHexes.length - 1];
+      const ext = useSide === "start" ? draft.startExt : draft.endExt;
+      const wps = useSide === "start" ? draft.startWps : draft.endWps;
+
+      if (grabHex === anchor) {
+        return { side: useSide, mode: "fromOrigin", anchor, baseWps: [] };
+      }
+      const idx = ext.indexOf(grabHex);
+      if (idx < 0) return null;
+      if (idx === ext.length - 1) {
+        return { side: useSide, mode: "tip", anchor, baseWps: [...wps] };
+      }
+
+      // Intermediate hex on preview curve -> create or move a bend waypoint while keeping dest fixed!
+      const dest = ext[ext.length - 1];
+      const existingWpIdx = wps.indexOf(grabHex);
+      if (existingWpIdx >= 0) {
+        return {
+          side: useSide,
+          mode: "bend",
+          anchor,
+          dest,
+          baseWps: [...wps],
+          wpSlot: existingWpIdx,
+        };
+      }
+
+      let insertSlot = wps.length;
+      for (let k = 0; k < wps.length; k++) {
+        const pos = ext.indexOf(wps[k]);
+        if (pos > idx) {
+          insertSlot = k;
+          break;
+        }
+      }
+      const nextBaseWps = [...wps.slice(0, insertSlot), grabHex, ...wps.slice(insertSlot)];
+      return {
+        side: useSide,
+        mode: "bend",
+        anchor,
+        dest,
+        baseWps: nextBaseWps,
+        wpSlot: insertSlot,
+      };
+    }
+
+    dragMarchCurve(session, hoverHex) {
+      const draft = this.state.marchDraft;
+      if (!draft || !session || !HEXES[hoverHex]) return { ok: false };
+      const tf = this.getTF(draft.tfId);
+      const side = session.side;
+      const anchor = side === "start" ? draft.origHexes[0] : draft.origHexes[draft.origHexes.length - 1];
+      const otherExt = side === "start" ? draft.endExt : draft.startExt;
+      const extKey = side === "start" ? "startExt" : "endExt";
+      const wpsKey = side === "start" ? "startWps" : "endWps";
+      const currExt = draft[extKey];
+      const maxSteps = 15 - draft.origHexes.length - otherExt.length;
+      const baseForbidden = new Set([...draft.origHexes, ...otherExt]);
+      baseForbidden.delete(anchor);
+
+      if (session.mode === "fromOrigin" || session.mode === "tip") {
+        if (hoverHex === anchor) {
+          draft[extKey] = [];
+          draft[wpsKey] = [];
+          draft.activeEnd = side;
+          this.emit();
+          return { ok: true, sticks: this.getMarchDraftPlannedHexes(draft).length };
+        }
+        if (baseForbidden.has(hoverHex)) {
+          return { ok: false, msg: "同一支縱隊軌跡不可與自身既有木條重疊" };
+        }
+        const existingIdx = currExt.indexOf(hoverHex);
+        if (existingIdx >= 0 && existingIdx < currExt.length - 1) {
+          const trimmed = currExt.slice(0, existingIdx + 1);
+          draft[extKey] = trimmed;
+          draft[wpsKey] = draft[wpsKey].filter((w) => trimmed.slice(0, -1).includes(w));
+          draft.activeEnd = side;
+          this.emit();
+          return { ok: true, sticks: this.getMarchDraftPlannedHexes(draft).length };
+        }
+        let res = this.routeThroughWaypoints(tf, anchor, session.baseWps || [], hoverHex, baseForbidden, maxSteps);
+        if (!res.ok && (session.baseWps || []).length > 0 && !res.overLimit) {
+          res = this.routeThroughWaypoints(tf, anchor, [], hoverHex, baseForbidden, maxSteps);
+        }
+        if (!res.ok) {
+          return { ok: false, overLimit: Boolean(res.overLimit), msg: res.reason };
+        }
+        draft[extKey] = res.ext;
+        draft[wpsKey] = res.waypoints;
+        draft.activeEnd = side;
+        this.emit();
+        return { ok: true, sticks: this.getMarchDraftPlannedHexes(draft).length };
+      }
+
+      // Bend mode: reshape intermediate curve through hoverHex while keeping destination fixed!
+      const dest = session.dest;
+      if (!dest) return { ok: false };
+      if (baseForbidden.has(hoverHex)) {
+        return { ok: false, msg: "同一支縱隊軌跡不可重疊或自我交叉" };
+      }
+
+      const candWps = [...session.baseWps];
+      if (hoverHex === anchor || hoverHex === dest) {
+        candWps.splice(session.wpSlot, 1);
+      } else {
+        const dupIdx = candWps.indexOf(hoverHex);
+        if (dupIdx >= 0 && dupIdx !== session.wpSlot) {
+          const lo = Math.min(dupIdx, session.wpSlot);
+          const hi = Math.max(dupIdx, session.wpSlot);
+          candWps.splice(lo, hi - lo + 1, hoverHex);
+          session.baseWps = [...candWps];
+          session.wpSlot = lo;
+        } else {
+          candWps[session.wpSlot] = hoverHex;
+        }
+      }
+
+      let res = this.routeThroughWaypoints(tf, anchor, candWps, dest, baseForbidden, maxSteps);
+      if (!res.ok && candWps.length > 1 && hoverHex !== anchor && hoverHex !== dest) {
+        // Fallback to single active bend waypoint if multiple old waypoints together would self-block or exceed 15
+        res = this.routeThroughWaypoints(tf, anchor, [hoverHex], dest, baseForbidden, maxSteps);
+      }
+      if (!res.ok) {
+        return { ok: false, overLimit: Boolean(res.overLimit), msg: res.reason };
+      }
+      draft[extKey] = res.ext;
+      draft[wpsKey] = res.waypoints;
+      draft.activeEnd = side;
+      this.emit();
+      return { ok: true, sticks: this.getMarchDraftPlannedHexes(draft).length };
+    }
+
+    setMarchTargetHex(toHex, preferredEnd = null) {
+      const draft = this.state.marchDraft;
+      if (!draft) return { ok: false, msg: "尚未開始鋪設軌跡" };
+      if (!HEXES[toHex]) return { ok: false, msg: "無效的六角格" };
+      const tf = this.getTF(draft.tfId);
+
+      const origA = draft.origHexes[0];
+      const origB = draft.origHexes[draft.origHexes.length - 1];
+
+      // 1. Clicking origin endpoint(s): switch active extension side (or toggle on single-hex Station after drawing 1st side!)
+      if (draft.origHexes.length >= 2) {
+        if (toHex === origA) {
+          if (draft.activeEnd !== "start") {
+            draft.activeEnd = "start";
+            this.emit();
+            return { ok: true, switchedEnd: "start", sticks: this.getMarchDraftPlannedHexes(draft).length };
+          }
+          if (draft.startExt.length > 0) {
+            draft.startExt = [];
+            draft.startWps = [];
+            this.emit();
+            return { ok: true, trimmed: true, sticks: this.getMarchDraftPlannedHexes(draft).length };
+          }
+          return { ok: true, switchedEnd: "start", sticks: this.getMarchDraftPlannedHexes(draft).length };
+        }
+        if (toHex === origB) {
+          if (draft.activeEnd !== "end") {
+            draft.activeEnd = "end";
+            this.emit();
+            return { ok: true, switchedEnd: "end", sticks: this.getMarchDraftPlannedHexes(draft).length };
+          }
+          if (draft.endExt.length > 0) {
+            draft.endExt = [];
+            draft.endWps = [];
+            this.emit();
+            return { ok: true, trimmed: true, sticks: this.getMarchDraftPlannedHexes(draft).length };
+          }
+          return { ok: true, switchedEnd: "end", sticks: this.getMarchDraftPlannedHexes(draft).length };
+        }
+        if (draft.origHexes.includes(toHex)) {
+          return { ok: false, msg: "此格已有本縱隊木條，請先點選軌跡任一端點作為起點，再點選目標終點格" };
+        }
+      } else if (toHex === origA) {
+        // Single-hex origin (Station or 1-stick Trajectory): if one side already has a preview curve, tapping origin switches to extend the opposite end!
+        if (draft.activeEnd === "end" && draft.endExt.length > 0) {
+          draft.activeEnd = "start";
+          this.emit();
+          return { ok: true, switchedEnd: "start", sticks: this.getMarchDraftPlannedHexes(draft).length };
+        }
+        if (draft.activeEnd === "start" && draft.startExt.length === 0 && draft.endExt.length > 0) {
+          draft.activeEnd = "end";
+          this.emit();
+          return { ok: true, switchedEnd: "end", sticks: this.getMarchDraftPlannedHexes(draft).length };
+        }
+        if (draft.activeEnd === "start" && draft.startExt.length > 0) {
+          draft.startExt = [];
+          draft.startWps = [];
+          this.emit();
+          return { ok: true, trimmed: true, sticks: this.getMarchDraftPlannedHexes(draft).length };
+        }
+        return { ok: true, noop: true, sticks: this.getMarchDraftPlannedHexes(draft).length };
+      }
+
+      // 2. Clicking a hex already on endExt or startExt: focus that end or trim back to clicked hex
+      const endIdx = draft.endExt.indexOf(toHex);
+      if (endIdx >= 0) {
+        draft.activeEnd = "end";
+        if (endIdx < draft.endExt.length - 1) {
+          draft.endExt = draft.endExt.slice(0, endIdx + 1);
+          draft.endWps = draft.endWps.filter((w) => draft.endExt.slice(0, -1).includes(w));
+        }
+        this.emit();
+        return { ok: true, trimmed: true, sticks: this.getMarchDraftPlannedHexes(draft).length };
+      }
+      const startIdx = draft.startExt.indexOf(toHex);
+      if (startIdx >= 0) {
+        draft.activeEnd = "start";
+        if (startIdx < draft.startExt.length - 1) {
+          draft.startExt = draft.startExt.slice(0, startIdx + 1);
+          draft.startWps = draft.startWps.filter((w) => draft.startExt.slice(0, -1).includes(w));
+        }
+        this.emit();
+        return { ok: true, trimmed: true, sticks: this.getMarchDraftPlannedHexes(draft).length };
+      }
+
+      // 3. Determine which end to extend from
+      let side = draft.activeEnd;
+      if (preferredEnd === "start" || preferredEnd === "end") {
+        side = preferredEnd;
+      } else if (preferredEnd === "auto") {
+        const tipB = draft.endExt.length > 0 ? draft.endExt[draft.endExt.length - 1] : origB;
+        const tipA = draft.startExt.length > 0 ? draft.startExt[draft.startExt.length - 1] : origA;
+        const legB = this.checkStepLegality(tf, tipB, toHex);
+        const legA = (draft.origHexes.length >= 2 || draft.endExt.length > 0) ? this.checkStepLegality(tf, tipA, toHex) : { ok: false };
+        if (!legB.ok && legA.ok) side = "start";
+        else if (legB.ok) side = "end";
+      }
+
+      const tryPlanSide = (trySide) => {
+        const anchor = trySide === "start" ? origA : origB;
+        const extKey = trySide === "start" ? "startExt" : "endExt";
+        const wpsKey = trySide === "start" ? "startWps" : "endWps";
+        const currExt = draft[extKey];
+        const currWps = draft[wpsKey];
+        const otherExt = trySide === "start" ? draft.endExt : draft.startExt;
+        const maxSteps = 15 - draft.origHexes.length - otherExt.length;
+        if (maxSteps <= 0) {
+          return { ok: false, overLimit: true, msg: "已達每支縱隊 15 根木條上限！" };
+        }
+        const baseForbidden = new Set([...draft.origHexes, ...otherExt]);
+        baseForbidden.delete(anchor);
+
+        // If clicking a direct 1-step legal neighbor of the current preview tip, extend smoothly while preserving bends!
+        if (currExt.length > 0) {
+          const tip = currExt[currExt.length - 1];
+          if (
+            currExt.length + 1 <= maxSteps &&
+            !baseForbidden.has(toHex) &&
+            !currExt.includes(toHex) &&
+            this.checkStepLegality(tf, tip, toHex).ok
+          ) {
+            const nextWps = currWps.length > 0 && !currWps.includes(tip) ? [...currWps, tip] : [...currWps];
+            return { ok: true, side: trySide, ext: [...currExt, toHex], wps: nextWps };
+          }
+        }
+
+        let res = this.routeThroughWaypoints(tf, anchor, currWps, toHex, baseForbidden, maxSteps);
+        if (!res.ok && currWps.length > 0) {
+          res = this.routeThroughWaypoints(tf, anchor, [], toHex, baseForbidden, maxSteps);
+        }
+        if (!res.ok) {
+          return { ok: false, overLimit: Boolean(res.overLimit), msg: res.reason };
+        }
+        return { ok: true, side: trySide, ext: res.ext, wps: res.waypoints };
+      };
+
+      let planned = tryPlanSide(side);
+      // Smart fallback ONLY when neither side has an extension yet on a multi-stick trajectory and activeEnd was blocked
+      if (!planned.ok && !planned.overLimit && draft.origHexes.length >= 2 && draft.startExt.length === 0 && draft.endExt.length === 0) {
+        const altSide = side === "end" ? "start" : "end";
+        const altPlan = tryPlanSide(altSide);
+        if (altPlan.ok) planned = altPlan;
+      }
+
+      if (!planned.ok) {
+        return { ok: false, overLimit: Boolean(planned.overLimit), msg: planned.msg || "無法鋪設至該格" };
+      }
+
+      const extKey = planned.side === "start" ? "startExt" : "endExt";
+      const wpsKey = planned.side === "start" ? "startWps" : "endWps";
+      draft[extKey] = planned.ext;
+      draft[wpsKey] = planned.wps;
+      draft.activeEnd = planned.side;
+      this.emit();
+      return { ok: true, side: planned.side, sticks: this.getMarchDraftPlannedHexes(draft).length };
+    }
+
     getLegalTrajectoryExtensions(tf) {
-      if (!tf || this.isStation(tf) || tf.hexes.length >= 15 || tf.hexes.length === 0) return [];
-      const occupied = new Set(tf.hexes);
+      const draft = this.state.marchDraft;
+      const plannedHexes =
+        draft && draft.tfId === (tf && tf.id)
+          ? this.getMarchDraftPlannedHexes(draft)
+          : tf && !this.isStation(tf)
+          ? tf.hexes
+          : tf
+          ? [...tf.hexes]
+          : [];
+      if (!tf || plannedHexes.length >= 15 || plannedHexes.length === 0) return [];
+      const occupied = new Set(plannedHexes);
       const out = [];
       const seen = new Set();
 
@@ -465,7 +934,7 @@
         const h = HEXES[fromHex];
         if (!h) return;
         for (const nb of h.nb) {
-          if (occupied.has(nb)) continue; // 1 stick per hex, no loops/forks!
+          if (occupied.has(nb)) continue;
           const leg = this.checkStepLegality(tf, fromHex, nb);
           if (!leg.ok) continue;
           const key = `${nb}:${endTag}`;
@@ -476,84 +945,23 @@
         }
       };
 
-      if (tf.hexes.length === 1) {
-        addFromEnd(tf.hexes[0], "end");
+      if (plannedHexes.length === 1) {
+        addFromEnd(plannedHexes[0], "end");
       } else {
-        // Both ends can be extended freely in Atlantic Chase!
-        addFromEnd(tf.hexes[tf.hexes.length - 1], "end");
-        addFromEnd(tf.hexes[0], "start");
+        addFromEnd(plannedHexes[plannedHexes.length - 1], "end");
+        addFromEnd(plannedHexes[0], "start");
       }
       return out;
     }
 
     stepMarch(toHex, preferredEnd = "auto") {
-      const draft = this.state.marchDraft;
-      if (!draft) return { ok: false, msg: "尚未開始鋪設軌跡" };
-      const tf = this.getTF(draft.tfId);
-      if (tf.hexes.length >= 15) {
-        return { ok: false, msg: "已達每支縱隊 15 根木條上限！" };
-      }
-      if (tf.hexes.includes(toHex)) {
-        return { ok: false, msg: "同一支縱隊在每個六角格最多只能放 1 根木條（不可分叉或繞圈重疊）" };
-      }
-
-      const hEndB = tf.hexes[tf.hexes.length - 1];
-      const hEndA = tf.hexes[0];
-      const legB = this.checkStepLegality(tf, hEndB, toHex);
-      const legA = tf.hexes.length >= 2 ? this.checkStepLegality(tf, hEndA, toHex) : { ok: false };
-
-      let attachEnd = null;
-      let fromHex = null;
-      if (preferredEnd === "start" && legA.ok) {
-        attachEnd = "start";
-        fromHex = hEndA;
-      } else if (preferredEnd === "end" && legB.ok) {
-        attachEnd = "end";
-        fromHex = hEndB;
-      } else if (legB.ok) {
-        attachEnd = "end";
-        fromHex = hEndB;
-      } else if (legA.ok) {
-        attachEnd = "start";
-        fromHex = hEndA;
-      } else {
-        const reason = (HEXES[hEndB] && HEXES[hEndB].nb.includes(toHex) && legB.reason) || (legA && legA.reason) || "請點選軌跡任一端相鄰的合法六角格";
-        return { ok: false, msg: reason };
-      }
-
-      if (attachEnd === "start") {
-        tf.hexes.unshift(toHex);
-      } else {
-        tf.hexes.push(toHex);
-      }
-      draft.addedCount += 1;
-      this.checkAndAttachIntel(tf, toHex, fromHex);
-
-      // Scenario 8 Zhaotong 0808 militia encounter check
-      if (this.state.scenarioNum === 8 && tf.side === "red" && toHex === "0808" && this.state.markers.militia.has("0808")) {
-        this.state.markers.militia.delete("0808");
-        const modZ = tf.stick === "black" || tf.leaders.includes("陳賡") ? -2 : 0;
-        const rz = Math.max(1, d6() + modZ);
-        if (rz <= 2) {
-          this.log("昭通開路", "red", `昭通城防閉門不出（擲骰 ${rz}），直接清除民團封鎖！`);
-        } else if (rz <= 4) {
-          if (!tf.intelHexes.includes("0808")) tf.intelHexes.push("0808");
-          this.log("昭通襲擾", "kmt", `滇東北保安團冷槍襲擾（擲骰 ${rz}），清除民團但附著「情報」！`);
-        } else {
-          if (d6() >= 5) this.loseCubes(tf, 1, "昭通彝漢團練阻擊");
-          else tf.contactHex = "0808";
-        }
-      }
-
-      this.emit();
-      return { ok: true, sticks: tf.hexes.length };
+      return this.setMarchTargetHex(toHex, preferredEnd);
     }
 
     undoMarchStep() {
       const draft = this.state.marchDraft;
       if (!draft) return;
-      // Restore cleanly to initial state and let player re-plot if needed, or cancel
-      this.cancelMarch();
+      this.resetMarchPreview();
     }
 
     cancelMarch() {
@@ -570,15 +978,76 @@
       this.emit();
     }
 
+    _resolveMarchStepSideEffects(tf, toHex, fromHex) {
+      this.checkAndAttachIntel(tf, toHex, fromHex);
+      if (this.state.scenarioNum === 8 && tf.side === "red" && toHex === "0808" && this.state.markers.militia.has("0808")) {
+        this.state.markers.militia.delete("0808");
+        const modZ = tf.stick === "black" || tf.leaders.includes("陳賡") ? -2 : 0;
+        const rz = Math.max(1, d6() + modZ);
+        if (rz <= 2) {
+          this.log("昭通開路", "red", `昭通城防閉門不出（擲骰 ${rz}），直接清除民團封鎖！`);
+        } else if (rz <= 4) {
+          if (!tf.intelHexes.includes("0808")) tf.intelHexes.push("0808");
+          this.log("昭通襲擾", "kmt", `滇東北保安團冷槍襲擾（擲骰 ${rz}），清除民團但附著「情報」！`);
+        } else {
+          if (d6() >= 5) this.loseCubes(tf, 1, "昭通彝漢團練阻擊");
+          else tf.contactHex = "0808";
+        }
+      }
+    }
+
     commitMarch() {
       const draft = this.state.marchDraft;
       if (!draft) return { ok: false };
       const tf = this.getTF(draft.tfId);
-      if (draft.addedCount <= 0) {
-        this.cancelMarch();
-        return { ok: false, msg: "未新增任何木條，已取消鋪設" };
+      const extTotal = draft.startExt.length + draft.endExt.length;
+      if (extTotal <= 0 && !draft.convertStationOnly) {
+        return { ok: false, msg: "請先點選地圖上的【終點格】畫出預覽虛線（可按住虛線拖動改彎），再點擊確認鋪設木條！" };
       }
+
+      const plannedHexes = this.getMarchDraftPlannedHexes(draft);
+      if (plannedHexes.length > 15) {
+        return { ok: false, msg: `軌跡總長（${plannedHexes.length} 格）不可超過 15 根木條上限！` };
+      }
+      if (new Set(plannedHexes).size !== plannedHexes.length) {
+        return { ok: false, msg: "同一支縱隊在每個六角格最多只能放 1 根木條！" };
+      }
+
+      // Apply the confirmed route & lay physical wooden sticks all at once!
+      tf.hexes = [...draft.origHexes];
+      tf.isStation = draft.origIsStation;
+      tf.intelHexes = [...draft.origIntel];
+      tf.contactHex = draft.origContact;
+
+      if (draft.origIsStation) {
+        tf.isStation = false;
+        this.checkAndAttachIntel(tf, tf.hexes[0], null);
+      }
+
+      for (const toHex of draft.endExt) {
+        const fromHex = tf.hexes[tf.hexes.length - 1];
+        const leg = this.checkStepLegality(tf, fromHex, toHex);
+        if (!leg.ok) {
+          this.cancelMarch();
+          return { ok: false, msg: leg.reason || "路線含不合法跨河段" };
+        }
+        tf.hexes.push(toHex);
+        this._resolveMarchStepSideEffects(tf, toHex, fromHex);
+      }
+
+      for (const toHex of draft.startExt) {
+        const fromHex = tf.hexes[0];
+        const leg = this.checkStepLegality(tf, fromHex, toHex);
+        if (!leg.ok) {
+          this.cancelMarch();
+          return { ok: false, msg: leg.reason || "路線含不合法跨河段" };
+        }
+        tf.hexes.unshift(toHex);
+        this._resolveMarchStepSideEffects(tf, toHex, fromHex);
+      }
+
       this.state.marchDraft = null;
+      this.state.plottedOrder = [...(this.state.plottedOrder || []).filter((id) => id !== tf.id), tf.id];
       this.state.actionCount++;
       const endDesc =
         tf.hexes.length === 1
@@ -587,7 +1056,7 @@
       this.log("行軍佈勢", tf.side, `<b>${tf.name}</b> 鋪設情報軌跡：${endDesc}，<b>保留主動權</b>。`);
       this.checkScenarioTriggers();
       this.emit();
-      return { ok: true };
+      return { ok: true, sticks: tf.hexes.length };
     }
 
     // -----------------------------------------------------------------
@@ -3136,6 +3605,7 @@
       }
 
       if (added > 0) {
+        this.state.plottedOrder = [...(this.state.plottedOrder || []).filter((id) => id !== aiTF.id), aiTF.id];
         this.state.actionCount++;
         this.log(
           "AI 行軍佈勢",

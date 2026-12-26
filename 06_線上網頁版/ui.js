@@ -37,6 +37,7 @@
     modalKind: null, // 'battle' | 'initiative' | 'user' | null
     battleManeuverDraft: null,
     battleManeuverRoundKey: "",
+    curveDrag: null,
     cam: {
       scale: 0.28,
       x: 40,
@@ -152,78 +153,291 @@
     };
   }
 
-  function computeBoardPieceLayout(st) {
-    const R = DATA.meta.rPx;
-    const activeTFs = st.tfs.filter((t) => !t.offmap && !t.eliminated && !t.completed && t.hexes.length > 0);
-    const hexStations = {};
-    const hexTrajs = {};
+  function buildRelaxedBSpline(centers, R, hw, pinIndex = -1) {
+    const n = centers.length;
+    const basePts = centers.map((c) => ({ x: c.baseX, y: c.baseY }));
 
-    for (const tf of activeTFs) {
-      if (ENG.isStation(tf)) {
-        const hid = tf.hexes[0];
-        if (!hexStations[hid]) hexStations[hid] = [];
-        hexStations[hid].push(tf);
-      } else {
-        const n = tf.hexes.length;
-        for (let i = 0; i < n; i++) {
-          const hid = tf.hexes[i];
-          let tx = 1,
-            ty = 0;
-          if (n >= 2) {
-            const prevH = HEXES[tf.hexes[Math.max(0, i - 1)]];
-            const nextH = HEXES[tf.hexes[Math.min(n - 1, i + 1)]];
-            tx = nextH.x - prevH.x;
-            ty = nextH.y - prevH.y;
+    const turnCosAt = (idx) => {
+      if (idx <= 0 || idx >= n - 1) return 1;
+      const prev = basePts[idx - 1];
+      const cur = basePts[idx];
+      const next = basePts[idx + 1];
+      const v1x = cur.x - prev.x;
+      const v1y = cur.y - prev.y;
+      const v2x = next.x - cur.x;
+      const v2y = next.y - cur.y;
+      return (v1x * v2x + v1y * v2y) / ((Math.hypot(v1x, v1y) || 1) * (Math.hypot(v2x, v2y) || 1));
+    };
+
+    const clampOffset = (px, py, refX, refY, maxD) => {
+      const dx = px - refX;
+      const dy = py - refY;
+      const d = Math.hypot(dx, dy);
+      if (d <= maxD || d === 0) return { x: px, y: py };
+      const k = maxD / d;
+      return { x: refX + dx * k, y: refY + dy * k };
+    };
+
+    // Curvature-adaptive hex-region relaxation:
+    // 1. Start Hex & End Hex shift inward toward their neighbor hex (Start Hex region -> End Hex region, NOT pinned to hex centers!),
+    //    scaling down gently when adjacent to a sharp 120° V-turn so they never crowd the inner-turn shortcut.
+    // 2. Interior 120° V-turns pull 24% into the inner-arc shortcut (matching the approved 1205 turn!), and 60° bends pull 10%.
+    const baseCtrl = basePts.map((cur, i) => {
+      if (i === pinIndex) return { x: cur.x, y: cur.y };
+      if (i === 0) {
+        const adjSharp = n >= 3 && turnCosAt(1) < 0;
+        const pull = adjSharp ? 0.14 : 0.24;
+        const nxt = basePts[1];
+        return clampOffset(cur.x + pull * (nxt.x - cur.x), cur.y + pull * (nxt.y - cur.y), cur.x, cur.y, 0.32 * R);
+      }
+      if (i === n - 1) {
+        const adjSharp = n >= 3 && turnCosAt(n - 2) < 0;
+        const pull = adjSharp ? 0.14 : 0.24;
+        const prv = basePts[n - 2];
+        return clampOffset(cur.x + pull * (prv.x - cur.x), cur.y + pull * (prv.y - cur.y), cur.x, cur.y, 0.32 * R);
+      }
+      const cosT = turnCosAt(i);
+      if (cosT < 0) {
+        const mx = 0.5 * (basePts[i - 1].x + basePts[i + 1].x);
+        const my = 0.5 * (basePts[i - 1].y + basePts[i + 1].y);
+        return { x: cur.x + 0.24 * (mx - cur.x), y: cur.y + 0.24 * (my - cur.y) };
+      }
+      if (cosT < 0.75) {
+        const mx = 0.5 * (basePts[i - 1].x + basePts[i + 1].x);
+        const my = 0.5 * (basePts[i - 1].y + basePts[i + 1].y);
+        return { x: cur.x + 0.10 * (mx - cur.x), y: cur.y + 0.10 * (my - cur.y) };
+      }
+      return { x: cur.x, y: cur.y };
+    });
+
+    const ctrl = baseCtrl.map((bp, i) => {
+      if (i === pinIndex) return { x: centers[i].x, y: centers[i].y };
+      const laneDx = centers[i].x - centers[i].baseX;
+      const laneDy = centers[i].y - centers[i].baseY;
+      return clampOffset(bp.x + laneDx, bp.y + laneDy, centers[i].baseX, centers[i].baseY, 0.56 * R);
+    });
+
+    const ext0 = { x: ctrl[0].x - 0.30 * (ctrl[1].x - ctrl[0].x), y: ctrl[0].y - 0.30 * (ctrl[1].y - ctrl[0].y) };
+    const extN = {
+      x: ctrl[n - 1].x + 0.30 * (ctrl[n - 1].x - ctrl[n - 2].x),
+      y: ctrl[n - 1].y + 0.30 * (ctrl[n - 1].y - ctrl[n - 2].y),
+    };
+    const padded = [ext0, ext0, ...ctrl, extN, extN];
+    const numSpans = padded.length - 3;
+
+    const SAMPLES_PER_SPAN = 24;
+    const samples = [];
+    const arcS = [0];
+
+    for (let sp = 0; sp < numSpans; sp++) {
+      const p0 = padded[sp];
+      const p1 = padded[sp + 1];
+      const p2 = padded[sp + 2];
+      const p3 = padded[sp + 3];
+      const steps = sp === numSpans - 1 ? SAMPLES_PER_SPAN : SAMPLES_PER_SPAN - 1;
+      for (let k = 0; k <= steps; k++) {
+        const u = k / SAMPLES_PER_SPAN;
+        const pt = evalUniformCubicBSpline(p0, p1, p2, p3, u);
+        if (samples.length > 0) {
+          const prev = samples[samples.length - 1];
+          arcS.push(arcS[arcS.length - 1] + Math.hypot(pt.x - prev.x, pt.y - prev.y));
+        }
+        samples.push(pt);
+      }
+    }
+    const totalLen = arcS[arcS.length - 1] || 1;
+
+    const pointAtArc = (sTarget) => {
+      const s = Math.max(0, Math.min(totalLen, sTarget));
+      let lo = 0,
+        hi = arcS.length - 1;
+      while (lo < hi - 1) {
+        const mid = (lo + hi) >> 1;
+        if (arcS[mid] <= s) lo = mid;
+        else hi = mid;
+      }
+      const segL = arcS[hi] - arcS[lo] || 1;
+      const t = (s - arcS[lo]) / segL;
+      return {
+        x: samples[lo].x + t * (samples[hi].x - samples[lo].x),
+        y: samples[lo].y + t * (samples[hi].y - samples[lo].y),
+      };
+    };
+
+    const arcAtParamT = (tKnot) => {
+      const sp = Math.max(0, Math.min(numSpans - 1, Math.floor(tKnot)));
+      const frac = Math.max(0, Math.min(1, tKnot - sp));
+      const idxF = sp * SAMPLES_PER_SPAN + frac * SAMPLES_PER_SPAN;
+      const i0 = Math.max(0, Math.min(arcS.length - 1, Math.floor(idxF)));
+      const i1 = Math.min(arcS.length - 1, i0 + 1);
+      const f = idxF - i0;
+      return arcS[i0] + f * (arcS[i1] - arcS[i0]);
+    };
+
+    const sCenters = new Array(n);
+    for (let i = 0; i < n; i++) {
+      let s0 = arcAtParamT(i + 1);
+      s0 = Math.max(hw + 2, Math.min(totalLen - hw - 2, s0));
+      sCenters[i] = s0;
+    }
+
+    // Monotonic arc-spacing relaxation so consecutive sticks on the SAME trajectory always keep >= 24px dashed gap!
+    const minArcStep = Math.min(STICK_W + 24, (totalLen - 2 * hw - 4) / Math.max(1, n - 1));
+    if (minArcStep > STICK_W + 4) {
+      for (let pass = 0; pass < 6; pass++) {
+        for (let i = 0; i < n - 1; i++) {
+          const gap = sCenters[i + 1] - sCenters[i];
+          if (gap < minArcStep) {
+            const half = 0.5 * (minArcStep - gap);
+            sCenters[i] = Math.max(hw + 2, sCenters[i] - half);
+            sCenters[i + 1] = Math.min(totalLen - hw - 2, sCenters[i + 1] + half);
           }
-          const tl = Math.hypot(tx, ty) || 1;
-          tx /= tl;
-          ty /= tl;
-          if (!hexTrajs[hid]) hexTrajs[hid] = [];
-          hexTrajs[hid].push({
-            tf,
-            segIdx: i,
-            hid,
-            tx,
-            ty,
-            norm: canonicalNormal(tx, ty),
-            laneShift: 0,
-          });
         }
       }
     }
 
-    // 1. Place Station Cylinders first
+    const buildArcSubPath = (sStart, sEnd) => {
+      const s0 = Math.max(0, Math.min(totalLen, sStart));
+      const s1 = Math.max(0, Math.min(totalLen, sEnd));
+      if (s1 - s0 <= 3) return "";
+      const segSteps = Math.max(6, Math.ceil((s1 - s0) / 14));
+      const pStart = pointAtArc(s0);
+      let sub = `M ${pStart.x.toFixed(1)},${pStart.y.toFixed(1)}`;
+      for (let k = 1; k <= segSteps; k++) {
+        const p = pointAtArc(s0 + ((s1 - s0) * k) / segSteps);
+        sub += ` L ${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+      }
+      return sub;
+    };
+
+    return { ctrl, totalLen, pointAtArc, sCenters, buildArcSubPath };
+  }
+
+  function computeBoardPieceLayout(st) {
+    const R = DATA.meta.rPx;
+    const hw = STICK_W / 2;
+    const hh = STICK_H / 2;
+
+    const draft = st.marchDraft || null;
+    const draftTF = draft ? ENG.getTF(draft.tfId) : null;
+    const draftHasPreview = Boolean(draft && draftTF && (draft.startExt.length > 0 || draft.endExt.length > 0));
+    const draftPlannedHexes = draftHasPreview ? ENG.getMarchDraftPlannedHexes(draft) : null;
+
+    const rawActiveTFs = st.tfs.filter((t) => !t.offmap && !t.eliminated && !t.completed && t.hexes.length > 0);
+    const plottedOrder = st.plottedOrder || [];
+
+    // Order trajectories so the currently plotted preview / newest trajectory claims its smooth route FIRST,
+    // while pre-existing sticks in shared hexes dynamically adjust aside in real time!
+    const activeTFs = [...rawActiveTFs].sort((a, b) => {
+      if (draftTF && a.id === draftTF.id) return -1;
+      if (draftTF && b.id === draftTF.id) return 1;
+      const ia = plottedOrder.lastIndexOf(a.id);
+      const ib = plottedOrder.lastIndexOf(b.id);
+      if (ia !== ib) return ib - ia;
+      return 0;
+    });
+
+    const hexStations = {};
+    const hexTrajs = {};
+
+    const registerHexChain = (tf, hexChain, ownStationOriginHex = null) => {
+      const n = hexChain.length;
+      for (let i = 0; i < n; i++) {
+        const hid = hexChain[i];
+        let tx = 1,
+          ty = 0;
+        if (n >= 2) {
+          const prevH = HEXES[hexChain[Math.max(0, i - 1)]];
+          const nextH = HEXES[hexChain[Math.min(n - 1, i + 1)]];
+          tx = nextH.x - prevH.x;
+          ty = nextH.y - prevH.y;
+        }
+        const tl = Math.hypot(tx, ty) || 1;
+        tx /= tl;
+        ty /= tl;
+        if (!hexTrajs[hid]) hexTrajs[hid] = [];
+        hexTrajs[hid].push({
+          tf,
+          segIdx: i,
+          hid,
+          tx,
+          ty,
+          norm: canonicalNormal(tx, ty),
+          laneShift: 0,
+          isOwnStationOrigin: hid === ownStationOriginHex,
+        });
+      }
+    };
+
+    for (const tf of activeTFs) {
+      const isDraftThis = Boolean(draftHasPreview && draftTF && tf.id === draftTF.id);
+      if (ENG.isStation(tf)) {
+        const hid = tf.hexes[0];
+        if (!hexStations[hid]) hexStations[hid] = [];
+        hexStations[hid].push(tf);
+        if (isDraftThis) {
+          registerHexChain(tf, draftPlannedHexes, hid);
+        }
+      } else if (isDraftThis) {
+        registerHexChain(tf, draftPlannedHexes, null);
+      } else {
+        registerHexChain(tf, tf.hexes, null);
+      }
+    }
+
+    // 1. Place Station Cylinders first (automatically shifting aside when another TF's trajectory or live preview passes through!)
     const placedCylinders = [];
+    const cylByTfId = new Map();
     for (const [hid, stList] of Object.entries(hexStations)) {
       const h = HEXES[hid];
-      const trList = hexTrajs[hid] || [];
-      const rHere = stList.length + trList.length >= 3 ? 68 : stList.length + trList.length === 2 ? 74 : CYL_R;
-      if (stList.length === 1 && trList.length === 0) {
-        placedCylinders.push({ tf: stList[0], hid, cx: h.x, cy: h.y - 6, r: rHere });
-      } else if (stList.length === 1 && trList.length >= 1) {
-        const n0 = trList[0].norm;
-        placedCylinders.push({ tf: stList[0], hid, cx: h.x + n0.nx * 92, cy: h.y + n0.ny * 92, r: rHere });
+      const allTrHere = hexTrajs[hid] || [];
+      const foreignTrHere =
+        stList.length === 1 ? allTrHere.filter((e) => !(e.isOwnStationOrigin && e.tf.id === stList[0].id)) : allTrHere;
+      const totalPiecesHere = stList.length + foreignTrHere.length;
+      const rHere = totalPiecesHere >= 3 ? 68 : totalPiecesHere === 2 ? 74 : CYL_R;
+      if (stList.length === 1 && foreignTrHere.length === 0) {
+        const cyl = { tf: stList[0], hid, cx: h.x, cy: h.y - 6, r: rHere };
+        placedCylinders.push(cyl);
+        cylByTfId.set(stList[0].id, cyl);
+      } else if (stList.length === 1 && foreignTrHere.length >= 1) {
+        const n0 = foreignTrHere[0].norm;
+        const cyl = { tf: stList[0], hid, cx: h.x + n0.nx * 92, cy: h.y + n0.ny * 92, r: rHere };
+        placedCylinders.push(cyl);
+        cylByTfId.set(stList[0].id, cyl);
       } else {
-        const rad = trList.length > 0 ? 104 : 90;
+        const rad = foreignTrHere.length > 0 ? 104 : 90;
         stList.forEach((tf, idx) => {
           const ang = -Math.PI / 2 + (idx * 2 * Math.PI) / stList.length;
-          placedCylinders.push({ tf, hid, cx: h.x + rad * Math.cos(ang), cy: h.y + rad * Math.sin(ang), r: rHere });
+          const cyl = { tf, hid, cx: h.x + rad * Math.cos(ang), cy: h.y + rad * Math.sin(ang), r: rHere };
+          placedCylinders.push(cyl);
+          cylByTfId.set(tf.id, cyl);
         });
       }
     }
 
-    // 2. Assign consistent parallel lane shifts per hex for Trajectories
+    // 2. Assign consistent parallel lane shifts per hex for Trajectories (including live preview!)
     for (const [hid, trList] of Object.entries(hexTrajs)) {
-      const stCnt = (hexStations[hid] || []).length;
+      const stList = hexStations[hid] || [];
+      const foreignStCnt =
+        trList.length === 1 && stList.length === 1 && trList[0].isOwnStationOrigin && trList[0].tf.id === stList[0].id
+          ? 0
+          : stList.length;
       const m = trList.length;
-      if (m === 1 && stCnt === 0) {
+      if (m === 1 && foreignStCnt === 0) {
         trList[0].laneShift = 0;
-      } else if (stCnt >= 1) {
-        const refNorm = trList[0].norm;
-        trList.forEach((entry, j) => {
+      } else if (foreignStCnt >= 1) {
+        const refEntry = trList.find((e) => !e.isOwnStationOrigin) || trList[0];
+        const refNorm = refEntry.norm;
+        let foreignIdx = 0;
+        trList.forEach((entry) => {
+          if (entry.isOwnStationOrigin && stList.length === 1 && entry.tf.id === stList[0].id) {
+            entry.laneShift = 0;
+            return;
+          }
           const dotN = entry.norm.nx * refNorm.nx + entry.norm.ny * refNorm.ny;
           const sgn = dotN >= 0 ? 1 : -1;
-          entry.laneShift = -sgn * (54 + j * 54);
+          entry.laneShift = -sgn * (54 + foreignIdx * 54);
+          foreignIdx++;
         });
       } else {
         trList.forEach((entry, j) => {
@@ -239,18 +453,145 @@
       }
     }
 
-    // 3. Build C2 Cubic B-Spline Master Curve & Chord-Inscribe Non-Crossing Sticks
+    // 3. Build Relaxed C2 B-Spline Master Curve & Chord-Inscribe Non-Crossing Sticks + Live Preview Corridor
     const trajectoriesLayout = [];
     const placedSticks = [];
-    const hw = STICK_W / 2;
-    const hh = STICK_H / 2;
+    const collisionBoxes = []; // real sticks + virtual preview stick boxes (hard 0.00px SAT clearance)
+    const curveCorridorBoxes = []; // continuous dashed-line ribbon boxes so older sticks smoothly yield clear passage!
+    let draftPreview = null;
+
+    const reserveSplineCorridor = (spline, sFrom, sTo) => {
+      const s0 = Math.max(8, sFrom);
+      const s1 = Math.min(spline.totalLen - 8, sTo);
+      if (s1 - s0 <= 16) return;
+      const step = 44;
+      for (let s = s0 + 22; s <= s1 - 22; s += step) {
+        const pA = spline.pointAtArc(s - 22);
+        const pB = spline.pointAtArc(s + 22);
+        const dx = pB.x - pA.x;
+        const dy = pB.y - pA.y;
+        const dl = Math.hypot(dx, dy) || 1;
+        curveCorridorBoxes.push({
+          cx: 0.5 * (pA.x + pB.x),
+          cy: 0.5 * (pA.y + pB.y),
+          ux: dx / dl,
+          uy: dy / dl,
+          hw: 24,
+          hh: 12,
+        });
+      }
+    };
+
+    if (draft && draftTF && !draftHasPreview) {
+      draftPreview = {
+        tf: draftTF,
+        hasCurve: false,
+        activeEnd: draft.activeEnd,
+        origA: draft.origHexes[0],
+        origB: draft.origHexes[draft.origHexes.length - 1],
+        origIsStation: draft.origIsStation,
+        totalPlanned: draft.origHexes.length,
+        previewPathD: "",
+        nodes: [],
+      };
+    }
+
+    const solveStickAtChord = (spline, base, sBase, extraIgnoreCylTfId = null) => {
+      const makeChordCandidate = (sMid, latShift) => {
+        const sClamped = Math.max(hw, Math.min(spline.totalLen - hw, sMid));
+        const pL = spline.pointAtArc(sClamped - hw);
+        const pR = spline.pointAtArc(sClamped + hw);
+        const dx = pR.x - pL.x;
+        const dy = pR.y - pL.y;
+        const dl = Math.hypot(dx, dy) || 1;
+        const ux = dx / dl;
+        const uy = dy / dl;
+        const pnx = -uy;
+        const pny = ux;
+        const cx = 0.5 * (pL.x + pR.x) + pnx * latShift;
+        const cy = 0.5 * (pL.y + pR.y) + pny * latShift;
+        const box = { cx, cy, ux, uy, hw, hh };
+        const hexDist = Math.hypot(cx - base.baseX, cy - base.baseY);
+        let hardOv = 0;
+        for (const cb of collisionBoxes) hardOv += obbOverlap(box, cb, CLEAR_PAD);
+        for (const cyl of placedCylinders) {
+          if (extraIgnoreCylTfId && cyl.tf.id === extraIgnoreCylTfId) continue;
+          hardOv += obbCircleOverlap(box, cyl, CLEAR_PAD);
+        }
+        let softCorridorOv = 0;
+        for (const rb of curveCorridorBoxes) softCorridorOv += obbOverlap(box, rb, 4);
+        const ov = hardOv * 100 + softCorridorOv * 0.4;
+        return { cx, cy, ux, uy, box, hexDist, ov, hardOv, sClamped, latShift };
+      };
+
+      let best = makeChordCandidate(sBase, 0);
+      if (best.ov > 0) {
+        for (const ds of [-54, 54, -92, 92, -124, 124]) {
+          const cand = makeChordCandidate(sBase + ds, 0);
+          if (cand.hexDist <= R - 18) {
+            if (cand.ov === 0) {
+              best = cand;
+              break;
+            }
+            if (cand.ov < best.ov) best = cand;
+          }
+        }
+      }
+      if (best.ov > 0) {
+        const lats = [-36, 36, -66, 66, -96, 96, -128, 128, -162, 162, -196, 196];
+        const dss = [0, -56, 56, -98, 98, -132, 132];
+        const opts = [];
+        for (const lat of lats) {
+          for (const ds of dss) {
+            opts.push({ ds, lat, cost: Math.abs(lat) + Math.abs(ds) * 0.65 });
+          }
+        }
+        opts.sort((a, b) => a.cost - b.cost);
+        for (const opt of opts) {
+          const cand = makeChordCandidate(sBase + opt.ds, opt.lat);
+          if (cand.hexDist > R + 8) continue;
+          if (cand.ov === 0) {
+            best = cand;
+            break;
+          }
+          if (cand.ov < best.ov) best = cand;
+        }
+      }
+      return best;
+    };
+
+    const buildConnectorBetweenSticks = (spline, sA, sB) => {
+      const endOff = hw - 2;
+      if (sA.latShift === 0 && sB.latShift === 0 && sB.sClamped - hw > sA.sClamped + hw + 4) {
+        return spline.buildArcSubPath(sA.sClamped + endOff, sB.sClamped - endOff);
+      }
+      const bx = sA.cx + sA.ux * endOff;
+      const by = sA.cy + sA.uy * endOff;
+      const ax = sB.cx - sB.ux * endOff;
+      const ay = sB.cy - sB.uy * endOff;
+      const gx = ax - bx;
+      const gy = ay - by;
+      const gLen = Math.hypot(gx, gy);
+      if (gLen <= 3) return "";
+      const fwdOut = gx * sA.ux + gy * sA.uy;
+      const fwdIn = gx * sB.ux + gy * sB.uy;
+      const hOut = Math.max(10, Math.min(0.38 * gLen, 76, fwdOut > 10 ? 0.65 * fwdOut : 18));
+      const hIn = Math.max(10, Math.min(0.38 * gLen, 76, fwdIn > 10 ? 0.65 * fwdIn : 18));
+      return `M ${bx.toFixed(1)},${by.toFixed(1)} C ${(bx + sA.ux * hOut).toFixed(1)},${(by + sA.uy * hOut).toFixed(1)} ${(
+        ax -
+        sB.ux * hIn
+      ).toFixed(1)},${(ay - sB.uy * hIn).toFixed(1)} ${ax.toFixed(1)},${ay.toFixed(1)}`;
+    };
 
     for (const tf of activeTFs) {
-      if (ENG.isStation(tf)) continue;
-      const n = tf.hexes.length;
+      const isDraftThis = Boolean(draftHasPreview && draftTF && tf.id === draftTF.id);
+      if (ENG.isStation(tf) && !isDraftThis) continue;
+
+      const hexChain = isDraftThis ? draftPlannedHexes : tf.hexes;
+      const n = hexChain.length;
       const centers = [];
       for (let i = 0; i < n; i++) {
-        const hid = tf.hexes[i];
+        const hid = hexChain[i];
         const h = HEXES[hid];
         const meta = segMetaMap.get(`${tf.id}:${i}`);
         centers.push({
@@ -262,7 +603,6 @@
       }
 
       if (n === 1) {
-        // Single-stick trajectory
         const c = centers[0];
         let best = null;
         const cands = [
@@ -282,7 +622,7 @@
           const cy = c.y + dy;
           const box = { cx, cy, ux, uy, hw, hh };
           let ov = 0;
-          for (const ps of placedSticks) ov += obbOverlap(box, ps.box, CLEAR_PAD);
+          for (const cb of collisionBoxes) ov += obbOverlap(box, cb, CLEAR_PAD);
           for (const cyl of placedCylinders) ov += obbCircleOverlap(box, cyl, CLEAR_PAD);
           const item = { cx, cy, ux, uy, angDeg, box, ov };
           if (!best || ov < best.ov) best = item;
@@ -292,7 +632,7 @@
           tf,
           segIdx: 0,
           totalSticks: 1,
-          hid: tf.hexes[0],
+          hid: hexChain[0],
           cx: best.cx,
           cy: best.cy,
           ux: best.ux,
@@ -301,223 +641,175 @@
           box: best.box,
         };
         placedSticks.push(sp);
+        collisionBoxes.push(sp.box);
         trajectoriesLayout.push({ tf, pathD: "", sticks: [sp] });
         continue;
       }
 
-      // Pre-pull sharp 120° V-turn control points slightly toward inner neighbor midpoint so B-spline cuts cleanly through the inner arc
-      const ctrl = centers.map((c, i) => {
-        if (i === 0 || i === n - 1) return { x: c.x, y: c.y };
-        const prev = centers[i - 1];
-        const next = centers[i + 1];
-        const v1x = c.x - prev.x;
-        const v1y = c.y - prev.y;
-        const v2x = next.x - c.x;
-        const v2y = next.y - c.y;
-        const cosTurn = (v1x * v2x + v1y * v2y) / ((Math.hypot(v1x, v1y) || 1) * (Math.hypot(v2x, v2y) || 1));
-        if (cosTurn < 0) {
-          // Sharp 120° V-turn: pull control point 22% toward (prev + next)/2 so B-spline passes right through the inner-arc shortcut!
-          const mx = 0.5 * (prev.x + next.x);
-          const my = 0.5 * (prev.y + next.y);
-          return { x: c.x + 0.22 * (mx - c.x), y: c.y + 0.22 * (my - c.y) };
-        }
-        return { x: c.x, y: c.y };
-      });
-
-      // Clamped Cubic B-spline with phantom end tangents so curve starts cleanly behind C_0 and ends cleanly past C_{n-1}
-      const ext0 = { x: ctrl[0].x - 0.32 * (ctrl[1].x - ctrl[0].x), y: ctrl[0].y - 0.32 * (ctrl[1].y - ctrl[0].y) };
-      const extN = {
-        x: ctrl[n - 1].x + 0.32 * (ctrl[n - 1].x - ctrl[n - 2].x),
-        y: ctrl[n - 1].y + 0.32 * (ctrl[n - 1].y - ctrl[n - 2].y),
-      };
-      const padded = [ext0, ext0, ...ctrl, extN, extN];
-      const numSpans = padded.length - 3; // equals n + 1 spans; hex i corresponds to knot t = i + 0.5 (in [0, numSpans])
-
-      const SAMPLES_PER_SPAN = 24;
-      const samples = [];
-      const arcS = [0];
-      const spanArcAtKnot = new Array(numSpans + 1).fill(0);
-
-      for (let sp = 0; sp < numSpans; sp++) {
-        spanArcAtKnot[sp] = arcS[arcS.length - 1];
-        const p0 = padded[sp];
-        const p1 = padded[sp + 1];
-        const p2 = padded[sp + 2];
-        const p3 = padded[sp + 3];
-        const steps = sp === numSpans - 1 ? SAMPLES_PER_SPAN : SAMPLES_PER_SPAN - 1;
-        for (let k = 0; k <= steps; k++) {
-          const u = k / SAMPLES_PER_SPAN;
-          const pt = evalUniformCubicBSpline(p0, p1, p2, p3, u);
-          if (samples.length > 0) {
-            const prev = samples[samples.length - 1];
-            arcS.push(arcS[arcS.length - 1] + Math.hypot(pt.x - prev.x, pt.y - prev.y));
-          }
-          samples.push(pt);
+      const pinOriginIdx = isDraftThis && draft.origIsStation ? draft.startExt.length : -1;
+      if (pinOriginIdx >= 0) {
+        const ownCyl0 = cylByTfId.get(tf.id);
+        if (ownCyl0) {
+          centers[pinOriginIdx].x = ownCyl0.cx;
+          centers[pinOriginIdx].y = ownCyl0.cy;
         }
       }
-      spanArcAtKnot[numSpans] = arcS[arcS.length - 1];
-      const totalLen = arcS[arcS.length - 1] || 1;
+      const spline = buildRelaxedBSpline(centers, R, hw, pinOriginIdx);
 
-      const pointAtArc = (sTarget) => {
-        const s = Math.max(0, Math.min(totalLen, sTarget));
-        let lo = 0,
-          hi = arcS.length - 1;
-        while (lo < hi - 1) {
-          const mid = (lo + hi) >> 1;
-          if (arcS[mid] <= s) lo = mid;
-          else hi = mid;
+      if (!isDraftThis) {
+        const tfSticks = [];
+        for (let i = 0; i < n; i++) {
+          const best = solveStickAtChord(spline, centers[i], spline.sCenters[i]);
+          const stickPlacement = {
+            tf,
+            segIdx: i,
+            totalSticks: n,
+            hid: hexChain[i],
+            cx: best.cx,
+            cy: best.cy,
+            ux: best.ux,
+            uy: best.uy,
+            angDeg: (Math.atan2(best.uy, best.ux) * 180) / Math.PI,
+            box: best.box,
+            sClamped: best.sClamped,
+            latShift: best.latShift,
+          };
+          placedSticks.push(stickPlacement);
+          collisionBoxes.push(stickPlacement.box);
+          tfSticks.push(stickPlacement);
         }
-        const segL = arcS[hi] - arcS[lo] || 1;
-        const t = (s - arcS[lo]) / segL;
-        return {
-          x: samples[lo].x + t * (samples[hi].x - samples[lo].x),
-          y: samples[lo].y + t * (samples[hi].y - samples[lo].y),
-        };
-      };
 
-      const arcAtParamT = (tKnot) => {
-        const sp = Math.max(0, Math.min(numSpans - 1, Math.floor(tKnot)));
-        const frac = Math.max(0, Math.min(1, tKnot - sp));
-        const idxF = sp * SAMPLES_PER_SPAN + frac * SAMPLES_PER_SPAN;
-        const i0 = Math.max(0, Math.min(arcS.length - 1, Math.floor(idxF)));
-        const i1 = Math.min(arcS.length - 1, i0 + 1);
-        const f = idxF - i0;
-        return arcS[i0] + f * (arcS[i1] - arcS[i0]);
-      };
+        const pathParts = [];
+        for (let i = 0; i < n - 1; i++) {
+          const sub = buildConnectorBetweenSticks(spline, tfSticks[i], tfSticks[i + 1]);
+          if (sub) pathParts.push(sub);
+        }
+        reserveSplineCorridor(spline, tfSticks[0].sClamped, tfSticks[n - 1].sClamped);
+        trajectoriesLayout.push({ tf, pathD: pathParts.join(" "), sticks: tfSticks });
+        continue;
+      }
 
-      // Compute natural arc-center sCenter[i] for each hex i (knot i + 1 in padded B-spline!)
-      const sCenters = new Array(n);
+      // Live Rubber-Band Preview Mode:
+      // Existing committed sticks (if !origIsStation) remain physical sticks;
+      // Newly plotted startExt & endExt reserve virtual collision corridors AND render only as preview dashed curve + draggable handles!
+      const sLen = draft.startExt.length;
+      const origLen = draft.origHexes.length;
+      const eLen = draft.endExt.length;
+
+      const realSticks = [];
+      if (!draft.origIsStation) {
+        for (let k = 0; k < origLen; k++) {
+          const i = sLen + k;
+          const best = solveStickAtChord(spline, centers[i], spline.sCenters[i]);
+          const stickPlacement = {
+            tf,
+            segIdx: k,
+            totalSticks: origLen,
+            hid: hexChain[i],
+            cx: best.cx,
+            cy: best.cy,
+            ux: best.ux,
+            uy: best.uy,
+            angDeg: (Math.atan2(best.uy, best.ux) * 180) / Math.PI,
+            box: best.box,
+            sClamped: best.sClamped,
+            latShift: best.latShift,
+          };
+          placedSticks.push(stickPlacement);
+          collisionBoxes.push(stickPlacement.box);
+          realSticks.push(stickPlacement);
+        }
+        const realParts = [];
+        for (let k = 0; k < realSticks.length - 1; k++) {
+          const sub = buildConnectorBetweenSticks(spline, realSticks[k], realSticks[k + 1]);
+          if (sub) realParts.push(sub);
+        }
+        trajectoriesLayout.push({ tf, pathD: realParts.join(" "), sticks: realSticks });
+      }
+
+      const previewNodes = [];
       for (let i = 0; i < n; i++) {
-        let s0 = arcAtParamT(i + 1);
-        s0 = Math.max(hw + 2, Math.min(totalLen - hw - 2, s0));
-        sCenters[i] = s0;
+        const isStartBranch = i < sLen;
+        const isEndBranch = i >= sLen + origLen;
+        if (!isStartBranch && !isEndBranch) continue;
+
+        const best = solveStickAtChord(spline, centers[i], spline.sCenters[i], draft.origIsStation ? tf.id : null);
+        // Reserve virtual corridor box so existing sticks of OTHER TFs smoothly move out of the preview curve's path!
+        collisionBoxes.push(best.box);
+
+        const pt = spline.pointAtArc(spline.sCenters[i]);
+        const side = isStartBranch ? "start" : "end";
+        const extIdx = isStartBranch ? sLen - 1 - i : i - (sLen + origLen);
+        const branchArr = isStartBranch ? draft.startExt : draft.endExt;
+        const branchWps = isStartBranch ? draft.startWps : draft.endWps;
+        const prevHid = isStartBranch ? hexChain[i + 1] : hexChain[i - 1];
+        const leg = ENG.checkStepLegality(tf, prevHid, hexChain[i]);
+
+        previewNodes.push({
+          hid: hexChain[i],
+          side,
+          extIdx,
+          stepNum: extIdx + 1,
+          isTip: extIdx === branchArr.length - 1,
+          isWaypoint: branchWps.includes(hexChain[i]),
+          x: pt.x,
+          y: pt.y,
+          ferry: leg && leg.ferry ? leg.ferry : null,
+        });
       }
 
-      // Place each stick as a chord [pointAtArc(s - hw), pointAtArc(s + hw)] with 2D SAT zero-crossing guarantee
-      const tfSticks = [];
-      for (let i = 0; i < n; i++) {
-        const base = centers[i];
-        const sBase = sCenters[i];
+      const previewPaths = [];
+      const ownCyl = draft.origIsStation ? cylByTfId.get(tf.id) : null;
+      const cylClearR = ownCyl ? ownCyl.r + 8 : 88;
 
-        const makeChordCandidate = (sMid, latShift) => {
-          const sClamped = Math.max(hw, Math.min(totalLen - hw, sMid));
-          const pL = pointAtArc(sClamped - hw);
-          const pR = pointAtArc(sClamped + hw);
-          const dx = pR.x - pL.x;
-          const dy = pR.y - pL.y;
-          const dl = Math.hypot(dx, dy) || 1;
-          const ux = dx / dl;
-          const uy = dy / dl;
-          const pnx = -uy;
-          const pny = ux;
-          const cx = 0.5 * (pL.x + pR.x) + pnx * latShift;
-          const cy = 0.5 * (pL.y + pR.y) + pny * latShift;
-          const box = { cx, cy, ux, uy, hw, hh };
-          const hexDist = Math.hypot(cx - base.baseX, cy - base.baseY);
-          let ov = 0;
-          for (const ps of placedSticks) ov += obbOverlap(box, ps.box, CLEAR_PAD);
-          for (const cyl of placedCylinders) ov += obbCircleOverlap(box, cyl, CLEAR_PAD);
-          return { cx, cy, ux, uy, box, hexDist, ov, sClamped, latShift };
-        };
-
-        let best = makeChordCandidate(sBase, 0);
-        if (best.ov > 0) {
-          for (const ds of [-54, 54, -92, 92, -124, 124]) {
-            const cand = makeChordCandidate(sBase + ds, 0);
-            if (cand.hexDist <= R - 18) {
-              if (cand.ov === 0) {
-                best = cand;
-                break;
-              }
-              if (cand.ov < best.ov) best = cand;
-            }
+      if (sLen > 0) {
+        const sTip = Math.max(6, spline.sCenters[0] - 12);
+        let sEndAtOrig = spline.sCenters[sLen];
+        if (draft.origIsStation && ownCyl) {
+          while (sEndAtOrig > sTip + 8) {
+            const p = spline.pointAtArc(sEndAtOrig);
+            if (Math.hypot(p.x - ownCyl.cx, p.y - ownCyl.cy) >= cylClearR) break;
+            sEndAtOrig -= 6;
           }
+        } else if (realSticks.length > 0) {
+          sEndAtOrig = Math.max(sTip + 6, realSticks[0].sClamped - (hw - 2));
         }
-        if (best.ov > 0) {
-          const lats = [-36, 36, -66, 66, -96, 96, -128, 128, -162, 162, -196, 196];
-          const dss = [0, -56, 56, -98, 98, -132, 132];
-          const opts = [];
-          for (const lat of lats) {
-            for (const ds of dss) {
-              opts.push({ ds, lat, cost: Math.abs(lat) + Math.abs(ds) * 0.65 });
-            }
-          }
-          opts.sort((a, b) => a.cost - b.cost);
-          for (const opt of opts) {
-            const cand = makeChordCandidate(sBase + opt.ds, opt.lat);
-            if (cand.hexDist > R + 8) continue;
-            if (cand.ov === 0) {
-              best = cand;
-              break;
-            }
-            if (cand.ov < best.ov) best = cand;
-          }
-        }
-
-        const stickPlacement = {
-          tf,
-          segIdx: i,
-          totalSticks: n,
-          hid: tf.hexes[i],
-          cx: best.cx,
-          cy: best.cy,
-          ux: best.ux,
-          uy: best.uy,
-          angDeg: (Math.atan2(best.uy, best.ux) * 180) / Math.PI,
-          box: best.box,
-          sClamped: best.sClamped,
-          latShift: best.latShift,
-        };
-        placedSticks.push(stickPlacement);
-        tfSticks.push(stickPlacement);
+        const subS = spline.buildArcSubPath(sTip, sEndAtOrig);
+        if (subS) previewPaths.push(subS);
+        reserveSplineCorridor(spline, sTip, sEndAtOrig);
       }
 
-      // Build dashed path strictly on open intervals between consecutive stick end-caps!
-      const endOff = hw - 2;
-      const pathParts = [];
-      for (let i = 0; i < n - 1; i++) {
-        const sA = tfSticks[i];
-        const sB = tfSticks[i + 1];
-        if (sA.latShift === 0 && sB.latShift === 0 && sB.sClamped - hw > sA.sClamped + hw + 4) {
-          // Exact C2 B-spline sub-arc from sA's right end-cap directly to sB's left end-cap (0 S-wiggle, 100% curvature-continuous!)
-          const sStart = sA.sClamped + endOff;
-          const sEnd = sB.sClamped - endOff;
-          const segSteps = Math.max(6, Math.ceil((sEnd - sStart) / 14));
-          const pStart = pointAtArc(sStart);
-          let sub = `M ${pStart.x.toFixed(1)},${pStart.y.toFixed(1)}`;
-          for (let k = 1; k <= segSteps; k++) {
-            const p = pointAtArc(sStart + ((sEnd - sStart) * k) / segSteps);
-            sub += ` L ${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+      if (eLen > 0) {
+        const sTip = Math.min(spline.totalLen - 6, spline.sCenters[n - 1] + 12);
+        let sStartAtOrig = spline.sCenters[sLen + origLen - 1];
+        if (draft.origIsStation && ownCyl) {
+          while (sStartAtOrig < sTip - 8) {
+            const p = spline.pointAtArc(sStartAtOrig);
+            if (Math.hypot(p.x - ownCyl.cx, p.y - ownCyl.cy) >= cylClearR) break;
+            sStartAtOrig += 6;
           }
-          pathParts.push(sub);
-        } else {
-          // Smooth Hermite bridge when a stick was laterally nudged for multi-TF collision avoidance
-          const bx = sA.cx + sA.ux * endOff;
-          const by = sA.cy + sA.uy * endOff;
-          const ax = sB.cx - sB.ux * endOff;
-          const ay = sB.cy - sB.uy * endOff;
-          const gx = ax - bx;
-          const gy = ay - by;
-          const gLen = Math.hypot(gx, gy);
-          if (gLen > 3) {
-            const fwdOut = gx * sA.ux + gy * sA.uy;
-            const fwdIn = gx * sB.ux + gy * sB.uy;
-            const hOut = Math.max(10, Math.min(0.38 * gLen, 76, fwdOut > 10 ? 0.65 * fwdOut : 18));
-            const hIn = Math.max(10, Math.min(0.38 * gLen, 76, fwdIn > 10 ? 0.65 * fwdIn : 18));
-            pathParts.push(
-              `M ${bx.toFixed(1)},${by.toFixed(1)} C ${(bx + sA.ux * hOut).toFixed(1)},${(by + sA.uy * hOut).toFixed(1)} ${(
-                ax -
-                sB.ux * hIn
-              ).toFixed(1)},${(ay - sB.uy * hIn).toFixed(1)} ${ax.toFixed(1)},${ay.toFixed(1)}`
-            );
-          }
+        } else if (realSticks.length > 0) {
+          sStartAtOrig = Math.min(sTip - 6, realSticks[realSticks.length - 1].sClamped + (hw - 2));
         }
+        const subE = spline.buildArcSubPath(sStartAtOrig, sTip);
+        if (subE) previewPaths.push(subE);
+        reserveSplineCorridor(spline, sStartAtOrig, sTip);
       }
 
-      trajectoriesLayout.push({ tf, pathD: pathParts.join(" "), sticks: tfSticks });
+      draftPreview = {
+        tf: draftTF,
+        hasCurve: true,
+        activeEnd: draft.activeEnd,
+        origA: draft.origHexes[0],
+        origB: draft.origHexes[draft.origHexes.length - 1],
+        origIsStation: draft.origIsStation,
+        totalPlanned: n,
+        previewPathD: previewPaths.join(" "),
+        nodes: previewNodes,
+      };
     }
 
-    return { cylinders: placedCylinders, trajectories: trajectoriesLayout, allSticks: placedSticks };
+    return { cylinders: placedCylinders, trajectories: trajectoriesLayout, allSticks: placedSticks, draftPreview };
   }
 
   function formatTroops(tf) {
@@ -562,11 +854,77 @@
     applyCamera();
   }
 
+  function clientToHexId(clientX, clientY) {
+    const vp = $("mapViewport");
+    if (!vp) return null;
+    const rect = vp.getBoundingClientRect();
+    const mx = clientX - rect.left;
+    const my = clientY - rect.top;
+    const wx = (mx - UI.cam.x) / UI.cam.scale;
+    const wy = (my - UI.cam.y) / UI.cam.scale;
+    const maxD = DATA.meta.rPx * 1.04;
+    let bestId = null;
+    let bestD = maxD;
+    for (const h of Object.values(HEXES)) {
+      const d = Math.hypot(wx - h.x, wy - h.y);
+      if (d < bestD) {
+        bestD = d;
+        bestId = h.id;
+      }
+    }
+    return bestId;
+  }
+
+  function tryStartMarchCurveDrag(clientX, clientY) {
+    const st = ENG.state;
+    if (!st || !st.marchDraft) return null;
+    const draft = st.marchDraft;
+    const hid = clientToHexId(clientX, clientY);
+    if (!hid) return null;
+
+    if (draft.endExt.includes(hid)) {
+      const session = ENG.beginMarchDragSession("end", hid);
+      if (session) return { session, lastHex: hid, movedHex: false };
+    }
+    if (draft.startExt.includes(hid)) {
+      const session = ENG.beginMarchDragSession("start", hid);
+      if (session) return { session, lastHex: hid, movedHex: false };
+    }
+
+    const origA = draft.origHexes[0];
+    const origB = draft.origHexes[draft.origHexes.length - 1];
+    if (draft.origHexes.length === 1 && hid === origA) {
+      const side = draft.activeEnd === "start" ? "start" : "end";
+      if ((side === "end" && draft.endExt.length === 0) || (side === "start" && draft.startExt.length === 0)) {
+        const session = ENG.beginMarchDragSession(side, hid);
+        if (session) return { session, lastHex: hid, movedHex: false };
+      }
+    } else if (draft.origHexes.length >= 2) {
+      if (hid === origB && draft.endExt.length === 0) {
+        const session = ENG.beginMarchDragSession("end", hid);
+        if (session) return { session, lastHex: hid, movedHex: false };
+      }
+      if (hid === origA && draft.startExt.length === 0) {
+        const session = ENG.beginMarchDragSession("start", hid);
+        if (session) return { session, lastHex: hid, movedHex: false };
+      }
+    }
+    return null;
+  }
+
   function initViewportEvents() {
     const vp = $("mapViewport");
 
     vp.addEventListener("mousedown", (e) => {
       if (e.button !== 0) return;
+      const curveHit = tryStartMarchCurveDrag(e.clientX, e.clientY);
+      if (curveHit) {
+        UI.curveDrag = curveHit;
+        UI.cam.dragging = false;
+        UI.cam.moved = false;
+        vp.classList.add("curve-sculpting");
+        return;
+      }
       UI.cam.dragging = true;
       UI.cam.moved = false;
       UI.cam.startX = e.clientX - UI.cam.x;
@@ -574,6 +932,17 @@
       vp.classList.add("dragging");
     });
     window.addEventListener("mousemove", (e) => {
+      if (UI.curveDrag) {
+        const hoverHex = clientToHexId(e.clientX, e.clientY);
+        if (hoverHex && hoverHex !== UI.curveDrag.lastHex) {
+          UI.curveDrag.lastHex = hoverHex;
+          UI.curveDrag.movedHex = true;
+          const res = ENG.dragMarchCurve(UI.curveDrag.session, hoverHex);
+          if (!res.ok && res.msg) showBanner(res.msg, true);
+          else hideBanner();
+        }
+        return;
+      }
       if (!UI.cam.dragging) return;
       const nx = e.clientX - UI.cam.startX;
       const ny = e.clientY - UI.cam.startY;
@@ -583,6 +952,18 @@
       applyCamera();
     });
     window.addEventListener("mouseup", () => {
+      if (UI.curveDrag) {
+        const didMove = UI.curveDrag.movedHex;
+        UI.curveDrag = null;
+        vp.classList.remove("curve-sculpting");
+        if (didMove) {
+          UI.cam.moved = true;
+          setTimeout(() => {
+            UI.cam.moved = false;
+          }, 60);
+        }
+        return;
+      }
       UI.cam.dragging = false;
       vp.classList.remove("dragging");
     });
@@ -615,6 +996,8 @@
       pinchWorldY = 0;
 
     const beginPinch = (touches) => {
+      UI.curveDrag = null;
+      vp.classList.remove("curve-sculpting");
       const rect = vp.getBoundingClientRect();
       const t0 = touches[0],
         t1 = touches[1];
@@ -634,6 +1017,12 @@
         if (e.touches.length === 1) {
           UI.cam.pinching = false;
           UI.cam.moved = false;
+          const curveHit = tryStartMarchCurveDrag(e.touches[0].clientX, e.touches[0].clientY);
+          if (curveHit) {
+            UI.curveDrag = curveHit;
+            vp.classList.add("curve-sculpting");
+            return;
+          }
           tStartX = e.touches[0].clientX;
           tStartY = e.touches[0].clientY;
           camStartX = UI.cam.x;
@@ -662,6 +1051,16 @@
           UI.cam.x = midX - pinchWorldX * nextS;
           UI.cam.y = midY - pinchWorldY * nextS;
           applyCamera();
+        } else if (e.touches.length === 1 && UI.curveDrag) {
+          e.preventDefault();
+          const hoverHex = clientToHexId(e.touches[0].clientX, e.touches[0].clientY);
+          if (hoverHex && hoverHex !== UI.curveDrag.lastHex) {
+            UI.curveDrag.lastHex = hoverHex;
+            UI.curveDrag.movedHex = true;
+            const res = ENG.dragMarchCurve(UI.curveDrag.session, hoverHex);
+            if (!res.ok && res.msg) showBanner(res.msg, true);
+            else hideBanner();
+          }
         } else if (e.touches.length === 1 && !UI.cam.pinching) {
           const dx = e.touches[0].clientX - tStartX;
           const dy = e.touches[0].clientY - tStartY;
@@ -680,6 +1079,18 @@
     vp.addEventListener(
       "touchend",
       (e) => {
+        if (UI.curveDrag && e.touches.length === 0) {
+          const didMove = UI.curveDrag.movedHex;
+          UI.curveDrag = null;
+          vp.classList.remove("curve-sculpting");
+          if (didMove) {
+            UI.cam.moved = true;
+            setTimeout(() => {
+              UI.cam.moved = false;
+            }, 60);
+          }
+          return;
+        }
         if (e.touches.length === 1 && UI.cam.pinching) {
           UI.cam.pinching = false;
           tStartX = e.touches[0].clientX;
@@ -1219,28 +1630,151 @@
       gHighlights.appendChild(svgEl("polygon", { points: hexVerticesStr(sh.x, sh.y, R - 6), class: "hex-selected" }));
     }
 
-    // A. FREE TWO-ENDED TRAJECTORY PLOTTING HIGHLIGHTS (0 MP cost!)
-    if (st.marchDraft) {
-      const tf = ENG.getTF(st.marchDraft.tfId);
-      const exts = ENG.getLegalTrajectoryExtensions(tf);
-      const drawnHexes = new Set();
-      for (const ext of exts) {
-        if (drawnHexes.has(ext.hexId)) continue;
-        drawnHexes.add(ext.hexId);
-        const nh = HEXES[ext.hexId];
+    // A. INTERACTIVE RUBBER-BAND PREVIEW DASHED CURVE & DRAGGABLE WAYPOINT HANDLES (Confirm to lay wooden sticks!)
+    if (st.marchDraft && layout.draftPreview) {
+      const draft = st.marchDraft;
+      const dp = layout.draftPreview;
+      const tf = dp.tf;
+      const stCol = STICK_STYLES[tf.stick] || STICK_STYLES.red;
+
+      // 1. Highlight Origin Hex(es) (clickable to switch active extension end)
+      if (draft.origHexes.length >= 2) {
+        const activeOrig = draft.activeEnd === "start" ? dp.origA : dp.origB;
+        const altOrig = draft.activeEnd === "start" ? dp.origB : dp.origA;
+        const hAct = HEXES[activeOrig];
+        const hAlt = HEXES[altOrig];
+        if (hAct) {
+          gHighlights.appendChild(svgEl("polygon", { points: hexVerticesStr(hAct.x, hAct.y, R - 10), class: "hex-march-origin-active" }));
+          const hasBranch = draft.activeEnd === "start" ? draft.startExt.length > 0 : draft.endExt.length > 0;
+          if (!hasBranch) {
+            drawSvgBadge(gHighlights, hAct.x, hAct.y - 118, `🚩 起點端 ${activeOrig}`, "#8f6510");
+          }
+        }
+        if (hAlt && dp.totalPlanned < 15) {
+          gHighlights.appendChild(svgEl("polygon", { points: hexVerticesStr(hAlt.x, hAlt.y, R - 14), class: "hex-march-origin-alt" }));
+          const altHasBranch = draft.activeEnd === "start" ? draft.endExt.length > 0 : draft.startExt.length > 0;
+          if (!altHasBranch) {
+            drawSvgBadge(gHighlights, hAlt.x, hAlt.y - 118, `📍 點此改從 ${altOrig} 延伸`, "#165c78");
+          }
+        }
+      } else {
+        const hOrig = HEXES[dp.origA];
+        if (hOrig) {
+          gHighlights.appendChild(svgEl("polygon", { points: hexVerticesStr(hOrig.x, hOrig.y, R - 10), class: "hex-march-origin-active" }));
+          if (!dp.hasCurve) {
+            drawSvgBadge(gHighlights, hOrig.x, hOrig.y - 126, `🚩 起點 ${dp.origA}（點選終點格畫虛線）`, "#8f6510");
+          } else if (draft.activeEnd === "start" && draft.startExt.length === 0 && dp.totalPlanned < 15) {
+            drawSvgBadge(gHighlights, hOrig.x, hOrig.y - 126, `🚩 已選 ${dp.origA} 向另一端延伸`, "#8f6510");
+          } else if (draft.endExt.length > 0 && draft.startExt.length === 0 && dp.totalPlanned < 15) {
+            drawSvgBadge(gHighlights, hOrig.x, hOrig.y - 126, `📍 點 ${dp.origA} 可向另一端延伸`, "#165c78");
+          }
+        }
+      }
+
+      // 2. Render Glowing Preview Dashed Curve (before physical wooden sticks are laid!)
+      if (dp.hasCurve && dp.previewPathD) {
+        gHighlights.appendChild(
+          svgEl("path", {
+            d: dp.previewPathD,
+            fill: "none",
+            stroke: stCol.edge,
+            "stroke-width": 28,
+            "stroke-dasharray": "24,18",
+            "stroke-linecap": "round",
+            opacity: "0.86",
+            "pointer-events": "none",
+          })
+        );
+        gHighlights.appendChild(
+          svgEl("path", {
+            d: dp.previewPathD,
+            fill: "none",
+            stroke: stCol.fill,
+            "stroke-width": 19,
+            "stroke-dasharray": "24,18",
+            "stroke-linecap": "round",
+            opacity: "0.96",
+            "pointer-events": "none",
+          })
+        );
+        gHighlights.appendChild(
+          svgEl("path", {
+            d: dp.previewPathD,
+            fill: "none",
+            stroke: "#ffe27a",
+            "stroke-width": 7.5,
+            "stroke-dasharray": "24,18",
+            "stroke-linecap": "round",
+            opacity: "0.95",
+            "pointer-events": "none",
+          })
+        );
+      }
+
+      // 3. Render Draggable Waypoint Beads & Target Bullseye Handles along the Relaxed Curve
+      for (const node of dp.nodes) {
+        const nh = HEXES[node.hid];
         if (!nh) continue;
-        const isRiver = Boolean(ext.ferry);
-        const poly = svgEl("polygon", {
-          points: hexVerticesStr(nh.x, nh.y, R - 10),
-          class: isRiver ? "hex-step-river" : "hex-step-valid",
-        });
-        poly.addEventListener("click", (ev) => {
-          if (UI.cam.moved) return;
-          ev.stopPropagation();
-          handleMarchStepClick(ext.hexId, ext.end);
-        });
-        gHighlights.appendChild(poly);
-        drawSvgBadge(gHighlights, nh.x, nh.y, isRiver ? `🌉 跨${ext.ferry.name}` : "＋鋪設木條", isRiver ? "#c45c0c" : "#1b6b33");
+        gHighlights.appendChild(
+          svgEl("polygon", {
+            points: hexVerticesStr(nh.x, nh.y, R - 12),
+            class: node.isTip ? "hex-preview-tip" : "hex-preview-route",
+          })
+        );
+
+        if (node.ferry) {
+          drawSvgBadge(gHighlights, node.x, node.y - 68, `🌉 ${node.ferry.name}`, "#c45c0c");
+        }
+
+        const hGrp = svgEl("g", { class: "preview-drag-node", "pointer-events": "none" });
+        if (node.isTip) {
+          hGrp.appendChild(svgEl("circle", { cx: node.x, cy: node.y, r: 44, fill: "rgba(0,0,0,0.42)" }));
+          hGrp.appendChild(
+            svgEl("circle", {
+              cx: node.x,
+              cy: node.y,
+              r: 40,
+              fill: "#1b7537",
+              stroke: "#ffe27a",
+              "stroke-width": 7,
+            })
+          );
+          hGrp.appendChild(
+            svgEl("circle", {
+              cx: node.x,
+              cy: node.y,
+              r: 18,
+              fill: stCol.fill,
+              stroke: "#ffffff",
+              "stroke-width": 5,
+            })
+          );
+          drawSvgBadge(gHighlights, node.x, node.y + 72, `🎯 終點 ${node.hid} (${dp.totalPlanned}/15格)`, "#176630");
+        } else {
+          const rDot = node.isWaypoint ? 33 : 27;
+          hGrp.appendChild(svgEl("circle", { cx: node.x, cy: node.y + 3, r: rDot + 2, fill: "rgba(0,0,0,0.38)" }));
+          hGrp.appendChild(
+            svgEl("circle", {
+              cx: node.x,
+              cy: node.y,
+              r: rDot,
+              fill: node.isWaypoint ? "#9a5b08" : "#261c13",
+              stroke: "#ffe27a",
+              "stroke-width": node.isWaypoint ? 6.5 : 5,
+            })
+          );
+          const lbl = svgEl("text", {
+            x: node.x,
+            y: node.y + 8,
+            "text-anchor": "middle",
+            fill: "#fff8e6",
+            "font-size": node.isWaypoint ? 25 : 22,
+            "font-weight": "900",
+          });
+          lbl.textContent = node.isWaypoint ? "✥" : "⠿";
+          hGrp.appendChild(lbl);
+        }
+        gHighlights.appendChild(hGrp);
       }
     }
 
@@ -1488,15 +2022,14 @@
     }
   }
 
-  function handleMarchStepClick(toHex, preferredEnd = "auto") {
-    const res = ENG.stepMarch(toHex, preferredEnd);
+  function handleMarchStepClick(toHex, preferredEnd = null) {
+    const res = ENG.setMarchTargetHex(toHex, preferredEnd);
     if (!res.ok) {
       if (res.msg) showBanner(res.msg, true);
       return;
     }
     UI.selectedHexId = toHex;
     hideBanner();
-    if (isMobileViewport()) focusHex(toHex, UI.cam.scale);
   }
 
   function onHexOrPieceClicked(hexId, tfId) {
@@ -1846,18 +2379,89 @@
 
     stopAiAuto();
 
-    // 3. FREE TWO-ENDED TRAJECTORY PLOTTING (1. 行軍佈勢 — 免花 MP、跨河鋪設不擲骰！)
+    // 3. INTERACTIVE RUBBER-BAND TRAJECTORY PLANNER (選起終點畫預覽虛線 ➔ 按住拖動改彎 ≤15格 ➔ 確認才鋪木條！)
     if (st.marchDraft) {
       dock.classList.add("dock-wrap-mode");
-      const tf = ENG.getTF(st.marchDraft.tfId);
-      const sticks = ENG.getStickCount(tf);
+      const draft = st.marchDraft;
+      const tf = ENG.getTF(draft.tfId);
+      const plannedHexes = ENG.getMarchDraftPlannedHexes(draft);
+      const plannedCount = plannedHexes.length;
+      const extCount = draft.startExt.length + draft.endExt.length;
+      const origA = draft.origHexes[0];
+      const origB = draft.origHexes[draft.origHexes.length - 1];
+      const activeOrig = draft.activeEnd === "start" ? origA : origB;
+
+      const statusHtml =
+        extCount === 0
+          ? `【1. 行軍佈勢（免花 MP）】起點 <b style="color:#ffd24c;">${activeOrig}</b>：請點選地圖【終點格】（或從起點按住拖曳）先畫預覽虛線（上限 15 格）`
+          : `【預覽虛線：<b style="color:#6df08c;font-size:15px;">${plannedCount} / 15</b> 格】按住虛線任一格可拖動改彎，調整完畢再鋪木條：`;
+
+      let endSwitchHtml = "";
+      if (draft.origHexes.length >= 2) {
+        endSwitchHtml = `
+          <button class="${draft.activeEnd === "start" ? "btn-brass" : "btn-outline"}" id="btnMarchEndStart">🚩 從 ${origA} 端延伸</button>
+          <button class="${draft.activeEnd === "end" ? "btn-brass" : "btn-outline"}" id="btnMarchEndEnd">🚩 從 ${origB} 端延伸</button>
+        `;
+      } else if (extCount > 0 && plannedCount < 15) {
+        const oppActive = draft.activeEnd === "start";
+        endSwitchHtml = `
+          <button class="${oppActive ? "btn-brass" : "btn-outline"}" id="btnMarchToggleOpposite">${
+          oppActive ? `🚩 正在從 ${origA} 向另一端延伸` : `⇄ 從起點 ${origA} 向另一端延伸`
+        }</button>
+        `;
+      }
+
       dock.innerHTML = `
-        <span style="color:#fff5dc;font-size:13px;font-weight:700;">
-          【鋪設情報軌跡（免花 MP）】${tf.id.replace("TF-", "")} ${tf.name}：場上 <b style="color:#6df08c;font-size:15px;">${sticks} / 15</b> 根木條（可從兩端點選綠／橘框格延伸）
-        </span>
-        <button class="btn-brass" id="btnCommitMarch">✓ 確認鋪設（保權）</button>
-        <button class="btn-outline" id="btnCancelMarch">✕ 取消復原</button>
+        <span style="color:#fff5dc;font-size:13px;font-weight:700;">${statusHtml}</span>
+        ${endSwitchHtml}
+        <button class="btn-brass" id="btnCommitMarch" ${extCount === 0 ? "disabled" : ""}>✓ 確認鋪設木條（${
+        extCount > 0 ? `${plannedCount}根・` : ""
+      }保權）</button>
+        ${
+          draft.origIsStation && extCount === 0
+            ? `<button class="btn-outline" id="btnMarchInPlace" title="不延伸至鄰格，直接把原格圓柱轉為 1 根木條">原地轉1根木條</button>`
+            : ""
+        }
+        ${extCount > 0 ? `<button class="btn-outline" id="btnResetMarch">↺ 重畫虛線</button>` : ""}
+        <button class="btn-outline" id="btnCancelMarch">✕ 取消</button>
       `;
+
+      if ($("btnMarchEndStart")) {
+        $("btnMarchEndStart").onclick = () => {
+          ENG.setMarchActiveEnd("start");
+          focusHex(draft.startExt[draft.startExt.length - 1] || origA, UI.cam.scale);
+          hideBanner();
+        };
+      }
+      if ($("btnMarchEndEnd")) {
+        $("btnMarchEndEnd").onclick = () => {
+          ENG.setMarchActiveEnd("end");
+          focusHex(draft.endExt[draft.endExt.length - 1] || origB, UI.cam.scale);
+          hideBanner();
+        };
+      }
+      if ($("btnMarchToggleOpposite")) {
+        $("btnMarchToggleOpposite").onclick = () => {
+          const nextEnd = draft.activeEnd === "start" ? "end" : "start";
+          ENG.setMarchActiveEnd(nextEnd);
+          focusHex(origA, UI.cam.scale);
+          hideBanner();
+        };
+      }
+      if ($("btnMarchInPlace")) {
+        $("btnMarchInPlace").onclick = () => {
+          UI.actionMode = null;
+          const r = ENG.setMarchStationInPlace();
+          if (!r.ok && r.msg) showBanner(r.msg, true);
+          else hideBanner();
+        };
+      }
+      if ($("btnResetMarch")) {
+        $("btnResetMarch").onclick = () => {
+          ENG.resetMarchPreview();
+          hideBanner();
+        };
+      }
       $("btnCommitMarch").onclick = () => {
         UI.actionMode = null;
         const r = ENG.commitMarch();
@@ -1919,8 +2523,12 @@
         fn: () => {
           UI.actionMode = null;
           setMobileDrawer("map");
-          if (selTF && selTF.hexes.length > 0) focusHex(selTF.hexes[selTF.hexes.length - 1], UI.cam.scale);
-          const r = ENG.beginMarch(selTF.id);
+          const prefEnd =
+            selTF && !ENG.isStation(selTF) && selTF.hexes.length >= 2 && UI.selectedHexId === selTF.hexes[0] ? "start" : "end";
+          const focusTarget =
+            selTF && selTF.hexes.length > 0 ? (prefEnd === "start" ? selTF.hexes[0] : selTF.hexes[selTF.hexes.length - 1]) : null;
+          if (focusTarget) focusHex(focusTarget, UI.cam.scale);
+          const r = ENG.beginMarch(selTF.id, prefEnd);
           if (!r.ok) showBanner(r.msg, true);
         },
       },

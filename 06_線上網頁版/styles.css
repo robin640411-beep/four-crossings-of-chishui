@@ -536,6 +536,9 @@ button:disabled {
 .map-viewport.dragging {
   cursor: grabbing;
 }
+.map-viewport.curve-sculpting {
+  cursor: grabbing !important;
+}
 
 .map-stage {
   position: absolute;
@@ -589,6 +592,41 @@ button:disabled {
   stroke: #e07a16;
   stroke-width: 17px;
   cursor: pointer;
+}
+.hex-march-origin-active {
+  fill: rgba(255, 214, 76, 0.22);
+  stroke: #ffd24c;
+  stroke-width: 19px;
+  stroke-dasharray: 28, 12;
+  pointer-events: none;
+}
+.hex-march-origin-alt {
+  fill: rgba(84, 214, 255, 0.14);
+  stroke: #6ce0ff;
+  stroke-width: 15px;
+  stroke-dasharray: 22, 14;
+  pointer-events: none;
+}
+.hex-preview-route {
+  fill: rgba(255, 224, 120, 0.14);
+  stroke: rgba(255, 214, 92, 0.72);
+  stroke-width: 12px;
+  stroke-dasharray: 18, 12;
+  cursor: grab;
+  pointer-events: none;
+}
+.hex-preview-tip {
+  fill: rgba(68, 218, 116, 0.24);
+  stroke: #54ee88;
+  stroke-width: 18px;
+  cursor: grab;
+  pointer-events: none;
+}
+.preview-drag-node {
+  cursor: grab;
+}
+.map-viewport.curve-sculpting .preview-drag-node {
+  cursor: grabbing;
 }
 .hex-target-attack {
   fill: rgba(214, 42, 32, 0.35);

@@ -192,97 +192,83 @@
         };
       }
 
-      const routePlan = [
-        {
-          hex: "1506",
-          title: "東端跨河（第 2/9 根）：點擊【1506 太平渡】免擲骰渡過赤水河！",
-          concept:
-            "原格 <b>1406 古藺</b> 的圓柱已換成<b>第 1 根紅木條</b>。跨河鋪設木條<b>完全不需擲骰、不扣 MP</b>（擲骰是在之後「移除跨河軌跡」收束位置時才發生）！",
-          action: "請點擊橘框高亮的渡口格 <b>【1506 太平渡（🌉 跨太平渡）】</b>！",
-        },
-        {
-          hex: "1606",
-          title: "東端推進（第 3/9 根）：點擊【1606 仁懷】登上赤水東岸！",
-          concept: "不要停在岸邊！既然鋪設軌跡 0 MP，我們要一路向東北部深遠迂迴，包抄婁山關側背！",
-          action: "請點擊綠框 <b>【1606 仁懷（＋鋪設木條）】</b>！",
-        },
-        {
-          hex: "1605",
-          title: "東端北折（第 4/9 根）：延伸至【1605 習水】拉開戰略縱深！",
-          concept: "木條越長，之後敵軍搜索或空襲我們時的<b>「航跡總數」</b>就越大、越容易落空（MISS）！",
-          action: "請點擊北側綠框 <b>【1605 習水】</b>！",
-        },
-        {
-          hex: "1705",
-          title: "遮斷川黔路（第 5/9 根）：延伸至【1705 松坎】切斷北段公路！",
-          concept: "紅一軍團木條已繞過桐梓北翼，直插川黔公路咽喉松坎！",
-          action: "請點擊東側綠框 <b>【1705 松坎】</b>！",
-        },
-        {
-          hex: "1805",
-          title: "翻越婁山東麓（第 6/9 根）：延伸至【1805】大迂迴包抄！",
-          concept: "繼續向東翼展開，讓黔軍完全摸不清紅軍主攻方向！",
-          action: "請點擊東側綠框 <b>【1805】</b>！",
-        },
-        {
-          hex: "1806",
-          title: "進抵婁山關東翼（第 7/9 根）：延伸至【1806 綏陽】完成東路包抄！",
-          concept: "東端已悄然抵近婁山關（1707）東側鄰格綏陽！接下來我們要體驗無方向木條最精妙的<b>「從西端反向延伸」</b>！",
-          action: "請點擊南側綠框 <b>【1806 綏陽】</b>！",
-        },
-        {
-          hex: "1306",
-          title: "★ 雙端延伸驚喜（第 8/9 根）：從西端【1406 古藺】反向鋪往川南【1306 敘永】！",
-          concept:
-            "看鏡頭已移回西端古藺！<b>因為軌跡無方向不分頭尾，您可以同時從西端往四川延伸製造「紅軍西進川南」的假象！</b>敵軍面對這條橫跨兩省的長蛇陣將徹底迷失！",
-          action: "請點擊西側綠框 <b>【1306 敘永（＋鋪設木條）】</b> 從另一端反向延伸！",
-        },
-        {
-          hex: "1206",
-          title: "聲東擊西成形（第 9/9 根）：再從西端延伸至滇北【1206 扎西】！",
-          concept:
-            "一口氣鋪出西起滇北扎西（1206）、中跨赤水太平渡（1506）、東抵黔北綏陽（1806）的 <b>9 根紅木條巨型情報迷霧線</b>——而且消耗了 <b>0 MP</b>！",
-          action: "請點擊西側綠框 <b>【1206 扎西】</b> 完成 9 根木條跨省大迷陣！",
-        },
-      ];
+      const draft = st.marchDraft;
+      const planned = ENG.getMarchDraftPlannedHexes(draft);
 
-      const legalExts = ENG.getLegalTrajectoryExtensions(tfR1);
-      if (tfR1.hexes.length < 9) {
-        const nextStep = routePlan.find((s) => !tfR1.hexes.includes(s.hex) && legalExts.some((e) => e.hexId === s.hex));
-        if (nextStep) {
+      if (draft.endExt.length === 0 && draft.startExt.length === 0) {
+        return {
+          step: 2,
+          focusHex: "1606",
+          hexes: ["1806"],
+          selectors: [],
+          title: "① 選終點畫預覽虛線：直接點擊遠方終點【1806 綏陽】（免花 MP）！",
+          concept:
+            "不需一格一格慢慢點！先點選遠方目標終點格 <b>1806 綏陽</b>，系統會立即從起點 <b>1406 古藺</b> 跨過赤水河畫出一條<b>預覽虛線</b>（場上原本可能擋路的木條與圓柱會即時讓開通道；在您調整完按確認前，還不會放上木條）！",
+          actionHtml: "請直接點擊地圖東側高亮終點格 <b>【1806 綏陽】</b>（或從 1406 按住拖曳至 1806）畫出預覽虛線！",
+        };
+      }
+
+      const bentNorth = planned.includes("1705") || planned.includes("1605");
+      if (planned.length < 8 && draft.endExt.length >= 2 && !bentNorth && draft.startExt.length === 0) {
+        const grabHex = draft.endExt.includes("1706") ? "1706" : draft.endExt[Math.floor(draft.endExt.length / 2)];
+        return {
+          step: 2,
+          focusHex: "1705",
+          hexes: [grabHex, "1705"],
+          selectors: [],
+          title: `② 按住虛線拖動改彎：按住【${grabHex}】圓點往北拖到【1705 松坎】！`,
+          concept:
+            "預覽虛線就像一條有彈性的橡皮筋！<b>按住虛線上任意圓點（⠿）不放並拖動到想經過的格子</b>，就能自由選擇轉彎處、繞過桐梓北翼拉開包抄縱深（系統會即時計算總長是否超過 15 格上限，且 1706 的友軍圓柱也會即時復位）！",
+          actionHtml: `請在地圖上<b>按住虛線上的【${grabHex}】圓點不放，往北拖動到【1705 松坎】（或 1605 習水）</b>改彎！`,
+        };
+      }
+
+      if (planned.length < 8 && draft.startExt.length === 0) {
+        if (draft.activeEnd !== "start") {
           return {
             step: 2,
-            focusHex: nextStep.hex,
-            hexes: [nextStep.hex],
-            selectors: [],
-            title: nextStep.title,
-            concept: nextStep.concept,
-            actionHtml: nextStep.action,
+            focusHex: "1406",
+            hexes: ["1406"],
+            selectors: ["#btnMarchToggleOpposite"],
+            title: "③ 雙端延伸：點選起點【1406 古藺】切換從西端反向拉線！",
+            concept:
+              "東翼大迂迴虛線已塑形完成！因為軌跡無方向不分頭尾，在正式鋪上木條前，您可以<b>點選起點 1406 古藺（或下方「⇄ 從起點 1406 向另一端延伸」按鈕）</b>，同時往川南滇北拉出西翼疑兵虛線！",
+            actionHtml: "請點擊地圖上的起點 <b>【1406 古藺】</b> 或下方按鈕 <b>【⇄ 從起點 1406 向另一端延伸】</b>！",
           };
         }
-        if (tfR1.hexes.length < 8 && legalExts.length > 0) {
-          const fallbackHexes = legalExts.slice(0, 2).map((e) => e.hexId);
-          return {
-            step: 2,
-            focusHex: fallbackHexes[0],
-            hexes: fallbackHexes,
-            selectors: [],
-            title: `繼續延伸長軌跡（目前 ${tfR1.hexes.length}/9 根木條，免花 MP！）`,
-            concept: "請從軌跡兩端任一綠框繼續拉長迷霧線至至少 8～9 根木條！",
-            actionHtml: `請點選高亮綠框格（如 <b>${fallbackHexes.join(" 或 ")}</b>）繼續鋪設木條！`,
-          };
-        }
+        return {
+          step: 2,
+          focusHex: "1306",
+          hexes: ["1206"],
+          selectors: [],
+          title: "④ 拉出西翼疑兵虛線：點擊【1206 扎西】湊齊 9 格跨省迷霧曲線！",
+          concept:
+            "從 1406 向西點選 <b>1206 扎西</b>（或從 1406 按住拖往 1206），即可在單次行動內完成西起滇北扎西、東抵黔北綏陽的 <b>9 / 15 格巨型跨省預覽虛線</b>（消耗 0 MP）！",
+          actionHtml: "請點擊西側高亮終點格 <b>【1206 扎西】</b>！",
+        };
+      }
+
+      if (planned.length < 8) {
+        return {
+          step: 2,
+          focusHex: planned[0] || "1306",
+          hexes: ["1206", "1806"].filter((h) => !planned.includes(h)),
+          selectors: [],
+          title: `繼續拉長預覽虛線（目前 ${planned.length} / 15 格，目標至少 8～9 格！）`,
+          concept: "您可點選更遠的終點格或按住虛線圓點向外拖動改彎，將軌跡拉長至 8～9 格以上以獲得最大迷霧保護！",
+          actionHtml: "請點選或拖動虛線延伸至至少 <b>8 格</b>（如西抵 <b>1206 扎西</b>、東抵 <b>1806 綏陽</b>）！",
+        };
       }
 
       return {
         step: 2,
-        focusHex: "1606",
+        focusHex: "1506",
         hexes: [],
         selectors: ["#btnCommitMarch"],
-        title: `壯觀！已完成 ${tfR1.hexes.length} 根木條跨省雙端大迂迴並保留主動權`,
+        title: `⑤ 調整完畢才鋪木條！點擊確認一次鋪上 ${planned.length} 根紅木條（保權）`,
         concept:
-          `看地圖上橫跨川滇黔的 <b>${tfR1.hexes.length} 根紅木條（${tfR1.hexes[0]} ↔ ${tfR1.hexes[tfR1.hexes.length - 1]}）</b>！不僅東翼已暗抵婁山關側背，龐大的航跡總數更將在稍後保護紅一軍團免遭國軍搜索命中！`,
-        actionHtml: "請點擊下方金色按鈕 <b>【✓ 確認鋪設（保權）】</b> 完成佈勢（紅方繼續保有主動權）！",
+          `看這條從起始格 <b>${planned[0]}</b> 平滑延伸至終點格 <b>${planned[planned.length - 1]}</b> 的 <b>${planned.length} / 15 格</b>預覽虛線（場上既有木條也已自動避讓出平行通道）！現在點擊確認，才會正式將全部 <b>${planned.length} 根雙端編號紅木條</b> 沿曲線鋪上版圖！`,
+        actionHtml: `請點擊下方金色按鈕 <b>【✓ 確認鋪設木條（${planned.length}根・保權）】</b>（紅方繼續保有主動權）！`,
       };
     }
 
@@ -555,19 +541,19 @@
         };
       }
       if (st.marchDraft) {
-        const draftTF = ENG.getTF(st.marchDraft.tfId);
-        const alreadyIn1707 = draftTF && draftTF.hexes.includes("1707");
+        const planned = ENG.getMarchDraftPlannedHexes(st.marchDraft);
+        const alreadyIn1707 = planned.includes("1707");
         return {
           step: 8,
           focusHex: "1707",
           hexes: alreadyIn1707 ? [] : ["1707"],
           selectors: alreadyIn1707 ? ["#btnCommitMarch"] : [],
-          title: alreadyIn1707 ? "已踏入 1707 婁山關！確認鋪設木條" : "點擊綠框【1707 婁山關】踏入敵方圓柱同格",
+          title: alreadyIn1707 ? "預覽虛線已踏入 1707 婁山關！確認鋪上木條" : "點擊終點【1707 婁山關】畫出延伸預覽虛線",
           concept:
-            "把木條鋪進含<b>敵方收束點（圓柱）</b>的格子時，我方木條會自動掛上「情報」標記，同時構成同格決戰態勢！（若再把另一支友軍也鋪進 1707，還可自選<b>友軍協同 +2</b>！）",
+            "對既有軌跡發動【1. 行軍佈勢】時，可任選兩端之一延伸（目前東端 1806 已作為起點端）！把軌跡延伸進含<b>敵方收束點（圓柱）</b>的格子時，敵方圓柱會即時讓開通道，確認鋪設後我方木條自動掛上「情報」並構成同格決戰態勢！",
           actionHtml: alreadyIn1707
-            ? "請點擊下方 <b>【✓ 確認鋪設（保權）】</b> 完成合圍部署！"
-            : "請點擊地圖上的綠框 <b>【1707 婁山關（＋鋪設木條）】</b>！",
+            ? "請點擊下方 <b>【✓ 確認鋪設木條】</b> 正式鋪入第 10 根紅木條完成合圍！"
+            : "請點擊地圖上的高亮目標格 <b>【1707 婁山關】</b> 畫出預覽虛線！",
         };
       }
       const selTF = ENG.getTF(uiSt.selectedTfId);
@@ -745,18 +731,18 @@
         };
       }
       if (st.marchDraft) {
-        const draftTF = ENG.getTF(st.marchDraft.tfId);
-        const reached1708 = draftTF && draftTF.hexes.includes("1708");
+        const planned = ENG.getMarchDraftPlannedHexes(st.marchDraft);
+        const reached1708 = planned.includes("1708");
         return {
           step: 10,
           focusHex: "1708",
           hexes: reached1708 ? [] : ["1708"],
           selectors: reached1708 ? ["#btnCommitMarch"] : [],
-          title: reached1708 ? "紅旗插上遵義城！確認鋪設完成教學" : "鋪設木條南下進占【1708 遵義】",
-          concept: "由 1707 婁山關南下 <b>1708 遵義</b> 免花 MP 直接鋪設木條即可！",
+          title: reached1708 ? "預覽虛線直指遵義城！確認鋪上木條完成教學" : "點選終點【1708 遵義】畫出南下預覽虛線",
+          concept: "由 1707 婁山關南下 <b>1708 遵義</b> 免花 MP，點選終點畫出虛線並確認才鋪上木條！",
           actionHtml: reached1708
-            ? "請點擊下方 <b>【✓ 確認鋪設（保權）】</b> 完成《赤水初啼》最終勝利目標！"
-            : "請點擊地圖南側綠框名城 <b>【1708 遵義（＋鋪設木條）】</b>！",
+            ? "請點擊下方 <b>【✓ 確認鋪設木條】</b> 完成《赤水初啼》最終勝利目標！"
+            : "請點擊地圖南側高亮名城 <b>【1708 遵義】</b>！",
         };
       }
       const selTF = ENG.getTF(uiSt.selectedTfId);
