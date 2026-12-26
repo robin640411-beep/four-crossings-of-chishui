@@ -353,8 +353,8 @@ LOCKED_LANDMARKS = [
     ("1406", "古藺", {}),
     ("1306", "敘永", {}),
     ("1206", "扎西", {}),
-    ("1104", "宜賓", {"city": True}),
-    ("1304", "瀘州", {"city": True}),
+    ("1104", "宜賓", {"city": True, "air": True}),
+    ("1304", "瀘州", {"city": True, "air": True}),
     ("1403", "合江", {}),
     ("1503", "江津", {}),
     ("1103", "自貢", {}),
@@ -375,7 +375,7 @@ LOCKED_LANDMARKS = [
     ("2407", "銅仁", {"city": True}),
     ("2305", "秀山", {}),
     ("2204", "酉陽", {}),
-    ("2508", "芷江(湘西)", {"air": True}),
+    ("2508", "芷江(湘西)", {}),
     ("1207", "鎮雄", {}),
     ("1308", "畢節", {}),
     ("1408", "大定(大方)", {}),
@@ -1342,6 +1342,77 @@ def draw_town_icon(d, cx, cy, s, is_walled_city=False):
         w1, h1 = s * 0.75, s * 0.56
         d.rectangle([cx - w1, cy - h1, cx + w1 * 0.3, cy + h1 * 0.4], fill=(138, 56, 38), outline=(54, 22, 13), width=max(1, int(s * 0.18)))
         d.rectangle([cx + w1 * 0.45, cy - h1 * 0.2, cx + w1 * 1.25, cy + h1 * 0.75], fill=(122, 54, 38), outline=(54, 22, 13), width=max(1, int(s * 0.16)))
+
+
+_AIR_STAMP_CACHE = {}
+
+
+def paste_airbase_symbol(im, cx, cy, r=35):
+    """4x-supersampled vintage 1935 KMT Airfield medallion with crisp top-down reconnaissance biplane silhouette."""
+    ri = int(round(r))
+    if ri not in _AIR_STAMP_CACHE:
+        SS = 4
+        pad = 6
+        box = (ri * 2 + pad * 2) * SS
+        st = Image.new("RGBA", (box, box), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(st, "RGBA")
+        mc = box / 2.0
+        R = ri * SS
+
+        # Warm parchment outer halo + subtle drop shadow + deep Air Force navy roundel + brass inner ring
+        sd.ellipse([mc - R - 4 * SS + 3 * SS, mc - R - 4 * SS + 5 * SS, mc + R + 4 * SS + 3 * SS, mc + R + 4 * SS + 5 * SS], fill=(24, 16, 10, 85))
+        sd.ellipse([mc - R - 4 * SS, mc - R - 4 * SS, mc + R + 4 * SS, mc + R + 4 * SS], fill=(250, 246, 235, 248), outline=(56, 42, 28, 220), width=max(2, int(1.6 * SS)))
+        sd.ellipse([mc - R, mc - R, mc + R, mc + R], fill=(24, 68, 128, 255), outline=(238, 206, 132, 245), width=max(3, int(2.4 * SS)))
+        r_in = R * 0.85
+        sd.ellipse([mc - r_in, mc - r_in, mc + r_in, mc + r_in], outline=(238, 206, 132, 135), width=max(2, int(1.2 * SS)))
+
+        # Rotated (-36 deg, climbing NE!) top-down 1935 Corsair reconnaissance aircraft silhouette
+        ang = math.radians(-36.0)
+        ca_a, sa_a = math.cos(ang), math.sin(ang)
+
+        def rot(lx, ly):
+            # Local: nose points UP (0, -1), wings along X (-1..+1)
+            sx = lx * R
+            sy = ly * R
+            return (mc + sx * ca_a - sy * sa_a, mc + sx * sa_a + sy * ca_a)
+
+        ivory = (255, 252, 244, 255)
+        gold_c = (242, 210, 134, 255)
+
+        # Swept main wing
+        wing = [
+            rot(-0.74, -0.18), rot(-0.68, -0.32), rot(-0.12, -0.30),
+            rot(0.12, -0.30), rot(0.68, -0.32), rot(0.74, -0.18),
+            rot(0.68, -0.06), rot(0.12, -0.04), rot(-0.12, -0.04), rot(-0.68, -0.06),
+        ]
+        sd.polygon(wing, fill=ivory)
+
+        # Horizontal tailplane
+        tail = [
+            rot(-0.34, 0.44), rot(-0.28, 0.34), rot(0.28, 0.34),
+            rot(0.34, 0.44), rot(0.28, 0.54), rot(-0.28, 0.54),
+        ]
+        sd.polygon(tail, fill=ivory)
+
+        # Tapered fuselage + nose cowling
+        fuse = [
+            rot(0.0, -0.68), rot(0.13, -0.52), rot(0.14, -0.10),
+            rot(0.08, 0.56), rot(0.0, 0.66), rot(-0.08, 0.56),
+            rot(-0.14, -0.10), rot(-0.13, -0.52),
+        ]
+        sd.polygon(fuse, fill=ivory)
+
+        # Brass propeller disc bar at nose + cockpit accent
+        sd.line([rot(-0.28, -0.66), rot(0.28, -0.66)], fill=gold_c, width=max(3, int(2.6 * SS)))
+        sd.polygon([rot(0.0, -0.06), rot(0.06, 0.08), rot(0.0, 0.18), rot(-0.06, 0.08)], fill=(24, 68, 128, 255))
+
+        out_sz = ri * 2 + pad * 2
+        _AIR_STAMP_CACHE[ri] = st.resize((out_sz, out_sz), Image.Resampling.LANCZOS)
+
+    stamp = _AIR_STAMP_CACHE[ri]
+    px = int(round(cx - stamp.width / 2.0))
+    py = int(round(cy - stamp.height / 2.0))
+    im.paste(stamp, (px, py), stamp)
 
 
 def draw_tapered_river(d, pts, is_major, out_scale):

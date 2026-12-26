@@ -31,6 +31,7 @@
     selectedTfId: null,
     selectedHexId: "1808",
     actionMode: null,
+    relocateScoutFromHex: null,
     aiTimer: null,
     mobileTab: "map", // 'map' | 'tfs' | 'hex' | 'log'
     seenLogSeq: 0,
@@ -1361,6 +1362,18 @@
       const h = HEXES[hid];
       if (h) gMarkers.appendChild(svgEl("image", { href: "assets/markers/militia.png", x: h.x + 16, y: h.y - 130, width: 120, height: 120 }));
     }
+    for (const hid of st.markers.scoutsRed || []) {
+      const h = HEXES[hid];
+      if (!h) continue;
+      const sy = st.markers.rv.has(hid) ? h.y + 8 : h.y - 132;
+      gMarkers.appendChild(svgEl("image", { href: "assets/markers/scout_red.png", x: h.x - 148, y: sy, width: 122, height: 122 }));
+    }
+    for (const hid of st.markers.scoutsKmt || []) {
+      const h = HEXES[hid];
+      if (!h) continue;
+      const sy = st.markers.militia.has(hid) ? h.y + 8 : h.y - 132;
+      gMarkers.appendChild(svgEl("image", { href: "assets/markers/scout_kmt.png", x: h.x + 28, y: sy, width: 122, height: 122 }));
+    }
 
     const layout = computeBoardPieceLayout(st);
 
@@ -1827,18 +1840,31 @@
       }
     }
 
-    // C. TARGET ACTION CANDIDATES (Signals / Sweep / Engage / Air / Guerrilla)
+    // C. TARGET ACTION CANDIDATES (Signals / Sweep / Engage / Air / Scout / Guerrilla)
     const targetCandidates = getActionCandidates(st);
+    const seenCandHex = new Set();
     for (const cand of targetCandidates) {
+      if (seenCandHex.has(`${cand.mode}:${cand.hexId}`)) continue;
+      seenCandHex.add(`${cand.mode}:${cand.hexId}`);
       const ch = HEXES[cand.hexId];
       if (!ch) continue;
-      const poly = svgEl("polygon", { points: hexVerticesStr(ch.x, ch.y, R - 10), class: "hex-target-attack" });
+      let polyCls = "hex-target-attack";
+      if (cand.mode === "scout_pick") polyCls = "hex-scout-pick";
+      else if (cand.mode === "scout_deploy") polyCls = cand.hasEnemyTraj ? "hex-scout-hit" : "hex-scout-deploy";
+
+      const poly = svgEl("polygon", { points: hexVerticesStr(ch.x, ch.y, R - 10), class: polyCls });
       poly.addEventListener("click", (ev) => {
         if (UI.cam.moved) return;
         ev.stopPropagation();
         executeCandidateAction(cand);
       });
       gHighlights.appendChild(poly);
+
+      if (cand.mode === "scout_pick") {
+        drawSvgBadge(gHighlights, ch.x, ch.y, `🔭 拔起移防`, "#195a8a");
+      } else if (cand.mode === "scout_deploy" && cand.hasEnemyTraj) {
+        drawSvgBadge(gHighlights, ch.x, ch.y, `🔭 偵破敵軌(掛情報)`, "#b86b0b");
+      }
     }
 
     // D. TUTORIAL SPOTLIGHT RINGS
@@ -1925,6 +1951,18 @@
           if (!HEXES[h].fog && ENG.getAirSupportMod("kmt", h) > 0) list.push({ mode: "air", targetTf: e, hexId: h });
         }
       }
+    } else if (UI.actionMode === "scout") {
+      const myScouts = ENG.getScoutSet(side);
+      const cap = ENG.getScoutCap(side);
+      if (myScouts.size >= cap && !UI.relocateScoutFromHex) {
+        for (const sh of myScouts) {
+          list.push({ mode: "scout_pick", hexId: sh });
+        }
+      } else {
+        for (const item of ENG.getLegalScoutDeployHexes(side)) {
+          list.push({ mode: "scout_deploy", hexId: item.hexId, hasEnemyTraj: item.hasEnemyTraj });
+        }
+      }
     } else if (UI.actionMode === "guerrilla" && selTF && selTF.side === side) {
       for (const h of selTF.hexes) {
         for (const e of st.tfs) {
@@ -1985,7 +2023,46 @@
     } else if (cand.mode === "engage") {
       ENG.actionEngage(cand.activeTf.id, cand.targetTf.id, cand.hexId);
     } else if (cand.mode === "air") {
-      ENG.actionAirStrike(cand.targetTf.id, cand.hexId);
+      const airInfo = ENG.getNearestActiveAirbase(cand.hexId);
+      const airCity = airInfo ? `${airInfo.airHex} ${HEXES[airInfo.airHex].name || ""}機場（距 ${airInfo.dist} 格，+${airInfo.mod}）` : "國軍機場";
+      const isSt = ENG.isStation(cand.targetTf);
+      openModal(
+        `
+        <div class="modal-hdr">
+          <h2>🛩️ 國軍空軍出擊 — ${cand.hexId} ${HEXES[cand.hexId].name || ""}</h2>
+          <button class="btn-outline" id="mClose">取消</button>
+        </div>
+        <div class="modal-body" style="display:flex;flex-direction:column;gap:10px;">
+          <p style="margin:0;font-size:13.5px;color:#3b2d1f;">起飛基地：<b>${airCity}</b>｜目標：<b>${cand.targetTf.name}</b>（${
+          isSt ? "收束點圓柱" : `${cand.targetTf.hexes.length} 根木條軌跡`
+        }）</p>
+          <button class="btn-brass" id="airBtnRecon" style="padding:12px;font-size:14.5px;">🛩️ 執行【空軍偵察】（擲 2d6+${
+            airInfo ? airInfo.mod : 1
+          }${HEXES[cand.hexId].lv === 0 ? "+1盆地" : ""} ≥ 7 掛上「${isSt ? "接觸" : "情報"}」標記，結尾 SI）</button>
+          <button class="btn-crimson" id="airBtnStrike" style="padding:12px;font-size:14.5px;">💣 執行【空襲轟炸】（依航跡總數查《空襲表》轟炸兵力木塊，結尾 VforI）</button>
+        </div>
+      `,
+        "user"
+      );
+      $("mClose").onclick = closeModal;
+      $("airBtnRecon").onclick = () => {
+        closeModal();
+        ENG.actionAirRecon(cand.targetTf.id, cand.hexId);
+      };
+      $("airBtnStrike").onclick = () => {
+        closeModal();
+        ENG.actionAirStrike(cand.targetTf.id, cand.hexId);
+      };
+    } else if (cand.mode === "scout_pick") {
+      UI.actionMode = "scout";
+      UI.relocateScoutFromHex = cand.hexId;
+      showBanner(`已拔起 ${cand.hexId} 偵察兵，請點選綠／橘框目標格（距己方縱隊 ≤ 2 格）重新部署！`, false);
+      renderAll();
+    } else if (cand.mode === "scout_deploy") {
+      const fromHex = UI.relocateScoutFromHex;
+      UI.relocateScoutFromHex = null;
+      const r = ENG.actionDeployScout(cand.hexId, fromHex);
+      if (!r.ok && r.msg) showBanner(r.msg, true);
     } else if (cand.mode === "guerrilla") {
       const canAmbush =
         ENG.isStation(cand.targetTf) || cand.targetTf.intelHexes.includes(cand.hexId) || cand.targetTf.contactHex === cand.hexId;
@@ -2076,7 +2153,13 @@
     const buildSection = (side, title) => {
       const hdr = document.createElement("div");
       hdr.className = "side-section-lbl";
-      hdr.innerHTML = `<span>${title}</span>`;
+      const sSet = ENG.getScoutSet(side);
+      const sRem = ENG.getScoutPoolRemaining(side);
+      const sCap = ENG.getScoutCap(side);
+      const sList = [...sSet];
+      hdr.innerHTML = `<span>${title}</span><span style="font-size:11px;color:#ffe08a;">🔭 偵察兵 預備${sRem}/${sCap}${
+        sList.length > 0 ? ` (@${sList.join(",")})` : ""
+      }</span>`;
       box.appendChild(hdr);
 
       const hqL = st.hqLeaders[side] || [];
@@ -2499,6 +2582,9 @@
     const hasAir =
       side === "kmt" &&
       st.tfs.some((e) => !e.offmap && !e.eliminated && e.side === "red" && e.hexes.some((h) => !HEXES[h].fog && ENG.getAirSupportMod("kmt", h) > 0));
+    const scoutRem = ENG.getScoutPoolRemaining(side);
+    const scoutCap = ENG.getScoutCap(side);
+    const canDeployScout = ENG.getLegalScoutDeployHexes(side).length > 0;
     const hasGuerrilla = Boolean(
       selTF && selTF.stick === "black" && selTF.hexes.some((h) => st.tfs.some((e) => !e.offmap && !e.eliminated && e.side === opp && e.hexes.includes(h)))
     );
@@ -2595,24 +2681,64 @@
       },
       {
         id: "air",
-        name: "7. 空襲轟炸",
-        sub: "基地≤2格",
+        name: "7. 空偵／空襲",
+        sub: "5機場≤3格",
         enabled: hasAir,
-        tip: "航空基地對 2 格內非山霧紅軍空襲。",
+        tip: "國軍 5 座史實機場（重慶／貴陽／昆明／瀘州／宜賓）對 ≤ 3 格非山霧紅軍發動【空軍偵察（≥7掛情報）】或【空襲轟炸】！",
         fn: () => {
           setMobileDrawer("map");
-          toggleTargetMode("air", "請點選紅框紅軍格發動【空襲轟炸】！");
+          toggleTargetMode("air", "請點選紅框紅軍格（5 機場 ≤ 3 格內）選擇【空軍偵察】或【空襲轟炸】！");
         },
       },
       {
-        id: "guerrilla",
-        name: "8. 游擊／偵察",
-        sub: "掛情報或伏擊",
-        enabled: hasGuerrilla,
-        tip: "黑木條游擊隊對同格敵軌跡掛上情報，或對敵圓柱／帶情報敵木條發動高山伏擊（+2）。",
+        id: "scout",
+        name: hasGuerrilla ? "8. 偵察兵／游擊" : "8. 派出偵察兵",
+        sub: hasGuerrilla ? `斥候${scoutRem}/${scoutCap}・伏擊` : scoutRem > 0 ? `預備${scoutRem}/${scoutCap}枚(≤2格)` : `移防場上${scoutCap}枚`,
+        enabled: canDeployScout || hasGuerrilla,
+        tip: "於距己方縱隊 ≤ 2 格處放置或移防【偵察兵】算子：放入敵木條格或敵鋪軌經過立即掛上「情報」標記，同格搜索／圍殲 +1！（空地首派保留主動權；黑木條同格亦可發動游擊伏擊）",
         fn: () => {
           setMobileDrawer("map");
-          toggleTargetMode("guerrilla", "請點選紅框同格敵軍執行【游擊偵察／伏擊】！");
+          UI.relocateScoutFromHex = null;
+          if (hasGuerrilla && canDeployScout) {
+            openModal(
+              `
+              <div class="modal-hdr">
+                <h2>🔭 偵察兵部署 ＆ 黑木條游擊戰術</h2>
+                <button class="btn-outline" id="mClose">取消</button>
+              </div>
+              <div class="modal-body" style="display:flex;flex-direction:column;gap:10px;">
+                <button class="btn-brass" id="scBtnDeploy" style="padding:12px;font-size:14.5px;">🔭 放置／移防【圖板偵察兵】（預備 ${scoutRem}/${scoutCap} 枚，距己隊 ≤ 2 格佈哨掛情報）</button>
+                <button class="btn-crimson" id="scBtnGuerrilla" style="padding:12px;font-size:14.5px;">🌲 發動黑木條【游擊伏擊／偵察】（攻擊或偵察同格敵軍）</button>
+              </div>
+            `,
+              "user"
+            );
+            $("mClose").onclick = closeModal;
+            $("scBtnDeploy").onclick = () => {
+              closeModal();
+              toggleTargetMode(
+                "scout",
+                scoutRem > 0
+                  ? "請點選綠／橘框格（距己方縱隊 ≤ 2 格）放置【偵察兵】（橘框可當場偵破敵軌掛情報）！"
+                  : "場上偵察兵已滿，請先點選藍框舊偵察兵將其拔起移防！"
+              );
+            };
+            $("scBtnGuerrilla").onclick = () => {
+              closeModal();
+              toggleTargetMode("guerrilla", "請點選紅框同格敵軍執行【游擊偵察／伏擊】！");
+            };
+            return;
+          }
+          if (canDeployScout) {
+            toggleTargetMode(
+              "scout",
+              scoutRem > 0
+                ? "請點選綠／橘框格（距己方縱隊 ≤ 2 格）放置【偵察兵】（橘框可當場偵破敵軌掛情報）！"
+                : "場上偵察兵已滿，請先點選藍框舊偵察兵將其拔起移防！"
+            );
+          } else {
+            toggleTargetMode("guerrilla", "請點選紅框同格敵軍執行【游擊偵察／伏擊】！");
+          }
         },
       },
       {
@@ -2643,11 +2769,12 @@
   function toggleTargetMode(mode, msg) {
     if (UI.actionMode === mode) {
       UI.actionMode = null;
+      UI.relocateScoutFromHex = null;
       hideBanner();
     } else {
       UI.actionMode = mode;
       const cands = getActionCandidates(ENG.state);
-      if (cands.length === 1) {
+      if (cands.length === 1 && mode !== "scout") {
         executeCandidateAction(cands[0]);
         return;
       }
@@ -2709,9 +2836,29 @@
             : "標準山地（時間推移無公路拔往高處 2 MP，平地/下山/公路 1 MP）"
         }
         ${h.pass ? "<br/>▪ <b>雄關隘口 )(</b>：非奇襲山地野戰第 1 輪守軍各梯隊自動掩護 (-1)" : ""}
-        ${h.air ? "<br/>▪ <b>航空基地 ✚</b>：紅軍木條進入掛情報；國軍 2 格內常態空襲與空援" : ""}
+        ${
+          h.air
+            ? "<br/>▪ <b style='color:#1b4f9c;'>✈ 國軍常設機場</b>：紅軍木條進入本格自動掛情報；國軍對 <b>≤ 3 格</b>非山霧格可發動【7. 空偵／空襲】及空援加成（同格+3／1格+2／2-3格+1）"
+            : !h.fog && ENG.getNearestActiveAirbase(h.id)
+            ? `<br/>▪ <span style='color:#1e539e;'>✈ 位於 <b>${
+                HEXES[ENG.getNearestActiveAirbase(h.id).airHex].name
+              }機場</b> 空軍圈內（距 ${ENG.getNearestActiveAirbase(h.id).dist} 格，國軍空偵／空援 <b>+${
+                ENG.getNearestActiveAirbase(h.id).mod
+              }</b>）</span>`
+            : ""
+        }
         ${st.markers.rv.has(h.id) ? "<br/>▪ <b style='color:#286634;'>【會合點標記】</b>：收束點圓柱停駐時按「3.整編／會合」啟動！" : ""}
         ${st.markers.militia.has(h.id) ? "<br/>▪ <b style='color:#9c261c;'>【民團封鎖】</b>：紅軍木條進入掛情報，★渡口奪船 -1" : ""}
+        ${
+          st.markers.scoutsRed && st.markers.scoutsRed.has(h.id)
+            ? "<br/>▪ <b style='color:#b02219;'>🔭【紅軍偵察兵駐哨】</b>：國軍木條進入／經過自動掛情報；紅軍同格搜索／圍殲 +1（國軍圓柱落腳即驅逐）"
+            : ""
+        }
+        ${
+          st.markers.scoutsKmt && st.markers.scoutsKmt.has(h.id)
+            ? "<br/>▪ <b style='color:#1b4f9c;'>🔭【國軍偵察兵駐哨】</b>：紅軍木條進入／經過自動掛情報；國軍同格搜索／圍殲 +1（紅軍圓柱落腳即驅逐）"
+            : ""
+        }
       </div>
     `;
 
@@ -3345,24 +3492,26 @@
     openModal(
       `
       <div class="modal-hdr">
-        <h2>《四渡赤水》v3.1 核心規則與觸控速查</h2>
+        <h2>《四渡赤水》v3.3 核心規則與觸控速查</h2>
         <button class="btn-outline" id="mClose">關閉</button>
       </div>
       <div class="modal-body" style="line-height:1.62;font-size:13.5px;">
         <h3 style="color:#8c1d15;margin-bottom:5px;">零、主動權（非輪流制連續行動・奪權 SI・爭權 VforI・失敗計數）</h3>
         <p style="margin-bottom:10px;">▪ <b>非輪流制連續行動</b>：本作<b>不是</b>「你走一步、我走一步」的回合制！誰持有<b>【主動權】</b>，誰就能連續執行一個又一個行動（在單人模式中，虛擬對手 AI 執行行軍佈勢或進場後同樣<b>保留主動權並再次擲骰查《行動表》</b>），直到某個行動導致主動權易手。<br/>
-        ▪ <b>三種結尾機制</b>：① <b>移交（IC）</b>：僅【2. 休整收攏】或整編失敗直接把主動權交給對手（失敗計數歸 0）；② <b>奪取主動權（SI）</b>：情報鎖定、搜索包抄、游擊或宣告突圍時，非主動方可選擇<b>擲 2d6 + 失敗計數 + 可選迴避 ≥ 9 奪權</b>（失敗則計數 +1），或<b>放棄奪權改拿 1 枚迴避機動</b>（計數不加）；③ <b>爭奪主動權（VforI）</b>：圍殲／山地野戰、空襲或行動中斷時，雙方各擲 <b>1d6</b>（非主動方加失敗計數與可選迴避，<b>平手由原主動方保權</b>；非主動方未贏則計數 +1）。</p>
+        ▪ <b>三種結尾機制</b>：① <b>移交（IC）</b>：僅【2. 休整收攏】或整編失敗直接把主動權交給對手（失敗計數歸 0）；② <b>奪取主動權（SI）</b>：情報鎖定、搜索包抄、空軍偵察、偵察破敵或宣告突圍時，非主動方可選擇<b>擲 2d6 + 失敗計數 + 可選迴避 ≥ 9 奪權</b>（失敗則計數 +1），或<b>放棄奪權改拿 1 枚迴避機動</b>（計數不加）；③ <b>爭奪主動權（VforI）</b>：圍殲／山地野戰、空襲轟炸或行動中斷時，雙方各擲 <b>1d6</b>（非主動方加失敗計數與可選迴避，<b>平手由原主動方保權</b>；非主動方未贏則計數 +1）。</p>
 
-        <h3 style="color:#a6221a;margin-bottom:5px;">一、鋪設軌跡（1. 行軍佈勢）＝ 畫出情報迷霧線，完全不花 MP！</h3>
-        <p style="margin-bottom:10px;">▪ <b>收束點（圓柱，算 0 段）</b>代表位置完全確定的部隊；<b>行軍軌跡（1～15 根無方向木條，不分頭尾）</b>代表敵我情報不確定的可能行蹤線。<br/>
-        ▪ 執行<b>【1. 行軍佈勢】</b>時：若從圓柱出發，先把原格圓柱換成第 1 根木條，接著可從軌跡<b>任一端或兩端</b>自由延伸（上限 15 根），<b>完全不消耗 MP、跨河鋪設也不擲骰</b>，結束後保留主動權！</p>
+        <h3 style="color:#a6221a;margin-bottom:5px;">一、鋪設軌跡（1. 行軍佈勢）＝ 橡皮筋預覽虛線、拖動改彎（≤15格），免花 MP！</h3>
+        <p style="margin-bottom:10px;">▪ <b>收束點（圓柱，算 0 段）</b>代表位置完全確定的部隊；<b>行軍軌跡（1～15 根無方向雙端編號木條）</b>代表敵我情報不確定的可能行蹤線。<br/>
+        ▪ 執行<b>【1. 行軍佈勢】</b>時：先點選終點格畫出<b>預覽虛線</b>（場上既有木條與圓柱會即時讓道），可<b>按住虛線任一格拖動改彎</b>或切換另一端同時延伸（上限 15 格），點擊確認才正式鋪上木條，<b>完全不消耗 MP、跨河鋪設也不擲骰</b>，結束後保留主動權！</p>
 
-        <h3 style="color:#1a4888;margin-bottom:5px;">二、移動力（MP）＝ 時間推移（移除軌跡木條）的預算！</h3>
-        <p style="margin-bottom:10px;">▪ 在<b>【2. 休整收攏】</b>或搜索／圍殲後執行<b>時間推移（移除軌跡）</b>時，才花費 MP 從<b>任意一端（或兩端交替）</b>拔除木條（無公路上山 <b>2 MP</b>；平地／下山／公路／黑木條 <b>1 MP</b>）。<br/>
-        ▪ <b>未跨河軌跡</b>使用四色木塊固定 MP；<b>只要當前軌跡橫跨河流渡口</b>，就不使用公式 MP，<b>一律改擲純 1d6（1～6 MP）</b>決定本次可拔除多少木條！<br/>
-        ▪ 若木條全數拔光（剩 0 根），可將<b>收束點（圓柱）放於本次剛被拔除木條的任意一格</b>！</p>
+        <h3 style="color:#1a4888;margin-bottom:5px;">二、國軍五城機場（✈ 空偵／空襲 ≤3格）＆ 雙方圖板【偵察兵（🔭 斥候）】</h3>
+        <p style="margin-bottom:10px;">▪ <b>國軍 5 座常設機場</b>（<b>1602 重慶、1610 貴陽、0515 昆明、1304 瀘州、1104 宜賓</b>，印有飛機圓章）：未被紅軍圓柱單獨占領時，國軍可對 <b>≤ 3 格</b>非山霧紅軍執行<b>【7. 空偵／空襲】</b>——選<b>空軍偵察</b>（2d6+機場修正 ≥ 7 掛情報，結尾 SI）或<b>空襲轟炸</b>（查《空襲表》，結尾 VforI），並提供同格+3／1格+2／2-3格+1 空援。<br/>
+        ▪ <b>雙方圖板偵察兵（8. 派出偵察兵）</b>：紅方配 3～4 枚、國方配 2～3 枚。可放於距己方縱隊 <b>≤ 2 格</b>（無敵圓柱）之格位：<b>放入敵木條格或敵鋪軌經過立即掛上「情報」標記</b>，且我方於同格搜索／圍殲 <b>+1</b>！（每波主動權首次派往空地佈哨<b>保留主動權</b>；當場偵破敵軌或連派則觸發 SI；敵方收束點圓柱落腳該格即驅逐回預備區可再次派遣）。</p>
 
-        <h3 style="color:#8c1d15;margin-bottom:5px;">三、四色 10mm 木塊真實兵力規模與【梯隊分堆制】山地野戰</h3>
+        <h3 style="color:#1a4888;margin-bottom:5px;">三、移動力（MP）＝ 時間推移（移除軌跡木條）的預算！</h3>
+        <p style="margin-bottom:10px;">▪ 在<b>【2. 休整收攏】</b>或搜索／圍殲後執行<b>時間推移（移除軌跡）</b>時，才花費 MP 從<b>任意一端（或兩端交替）</b>拔除木條（無公路上山 <b>2 MP</b>；平地／下山／公路／黑木條 <b>1 MP</b>）。未跨河用四色木塊固定 MP；<b>跨河一律改擲純 1d6（1～6 MP）</b>！拔光剩 0 根時可自選任一剛拔除格放置收束點圓柱。</p>
+
+        <h3 style="color:#8c1d15;margin-bottom:5px;">四、四色 10mm 木塊真實兵力規模與【梯隊分堆制】山地野戰</h3>
         <p style="margin-bottom:10px;">▪ <b>黑木塊＝300人/顆</b>（游擊隊，1–2塊7MP／3–4塊6MP）｜<b>紅木塊＝1,000人/顆</b>（主力團，1–2塊7MP／3–4塊6MP／5–6塊5MP／7–9塊4MP／10–12塊3MP）｜<b>白木塊＝2,500人/顆</b>（軍閥，1–2塊5MP／3–4塊4MP／5–9塊3MP／10–12塊2MP）｜<b>藍木塊＝3,000人/顆</b>（中央軍，1–4塊4MP／5–6塊3MP／7–12塊2MP，極遠/遠距火力+1）。<br/>
         ▪ 進入<b>三區山地野戰板</b>時，每支縱隊按 <b>每 3 顆木塊一組（餘 1–2 顆自成一組）</b> 分為多個<b>「戰鬥梯隊」</b>，木塊數直接等於該梯隊火力加值（+1～+3）；每輪依序結算<b>① 開火射擊（9–11拔1塊、≥12拔2塊）➔ ② 近戰穿插 ➔ ③ 慢速先動／快速後動機動 ➔ ④ 2d6≥9 脫離戰鬥</b>！</p>
 
@@ -3509,6 +3658,7 @@
   function loadScenarioUI(num) {
     stopAiAuto();
     UI.actionMode = null;
+    UI.relocateScoutFromHex = null;
     UI.battleManeuverDraft = null;
     if (UI.modalKind === "battle" || UI.modalKind === "initiative") {
       closeModal();

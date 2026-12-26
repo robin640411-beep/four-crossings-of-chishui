@@ -76,6 +76,27 @@
     return h.name ? `${hid} ${h.name}` : `${hid}(L${h.lv})`;
   }
 
+  /**
+   * Straight-line hex-grid distance (for airplanes flying directly across rivers/gorges!).
+   */
+  function hexGridDistance(startId, goalId) {
+    if (startId === goalId) return 0;
+    const q = [[startId, 0]];
+    const seen = new Set([startId]);
+    while (q.length > 0) {
+      const [cur, d] = q.shift();
+      const h = HEXES[cur];
+      if (!h) continue;
+      for (const nb of h.nb) {
+        if (nb === goalId) return d + 1;
+        if (seen.has(nb)) continue;
+        seen.add(nb);
+        q.push([nb, d + 1]);
+      }
+    }
+    return 99;
+  }
+
   function bfsDistance(startId, goalId, avoidIntelForSide = null, state = null) {
     if (startId === goalId) return { dist: 0, path: [startId] };
     const q = [[startId]];
@@ -197,11 +218,18 @@
           rvInitialCount: (st.rvHexes || []).length,
           rvRemovedCount: 0,
           militia: new Set(st.militiaHexes || []),
+          scoutsRed: new Set(st.scoutsRed || []),
+          scoutsKmt: new Set(st.scoutsKmt || []),
           boats: new Set(),
           burnedFerries: new Set((st.brokenFerries || []).map((p) => edgeKey(p[0], p[1]))),
           kmtFortFerries: new Set(),
           tempAirbases: new Set(),
         },
+        scoutCap: {
+          red: sc.num >= 5 ? 4 : 3,
+          kmt: sc.num >= 5 ? 3 : 2,
+        },
+        freeScoutKeepUsed: false,
         stats: {
           redCubesLost: 0,
           kmtCubesLost: 0,
@@ -390,7 +418,8 @@
       const redSoleCtrl = this.state.tfs.some((t) => !t.offmap && !t.eliminated && t.side === "red" && this.isStation(t) && t.hexes[0] === hexId);
       if (hasKmtAir && !redSoleCtrl) return true;
 
-      // 3. Enemy Stealth / Militia / Black Guerrilla force in hex
+      // 3. Enemy On-Board Scout (偵察兵), Militia, or Black Guerrilla force in hex
+      if (this.getScoutSet(opp).has(hexId)) return true;
       if (tf.side === "red" && this.state.markers.militia.has(hexId)) return true;
       if (
         tf.side === "kmt" &&
@@ -1325,6 +1354,7 @@
         tf.side,
         `<b>${tf.name}</b> 全數拔除 ${tl.removedHexes.length} 根木條，於 <b>${hexLabel(stationHex)}</b> 放上<b>收束點（圓柱）</b>！`
       );
+      this.evictEnemyScoutAtStation(tf.side, stationHex);
       this.applySc08HighAltitudeCheck(tf, tl.reasonLabel);
       this.advanceTimeLapseQueue();
     }
@@ -1459,6 +1489,7 @@
         tf.intelHexes = [];
         if (tf.contactHex && tf.contactHex !== bestStation) tf.contactHex = null;
         this.log(reasonLabel, tf.side, `<b>${tf.name}</b> ${rollNote} 拔除 ${removed.length} 根木條 ➔ 於 <b>${hexLabel(bestStation)}</b> 轉為<b>收束點（圓柱）</b>。`);
+        this.evictEnemyScoutAtStation(tf.side, bestStation);
       } else {
         if (tf.contactHex && !tf.hexes.includes(tf.contactHex)) tf.contactHex = null;
         this.log(
@@ -1800,6 +1831,7 @@
       target.contactHex = keepContact;
       this.state.actionCount++;
       this.log("情報鎖定", side, `<b>情報鎖定！</b>敵方 <b>${target.name}</b> 整條軌跡被強制收束為 <b>${hexLabel(intelHex)} 收束點（圓柱）</b>！`);
+      this.evictEnemyScoutAtStation(target.side, intelHex);
 
       if (contractFriendlyTfId) {
         const fTF = this.getTF(contractFriendlyTfId);
@@ -1904,24 +1936,191 @@
     }
 
     // -----------------------------------------------------------------
-    // TRAJECTORY TOTAL & COMMON MODIFIERS (協同 CTF 可自選！)
+    // 5 CORE AIRBASES (1602重慶 / 1610貴陽 / 0515昆明 / 1304瀘州 / 1104宜賓, RANGE <= 3) & ON-BOARD SCOUTS
     // -----------------------------------------------------------------
-    getAirSupportMod(side, hexId) {
-      if (side !== "kmt") return 0;
+    getScoutSet(side) {
+      if (!this.state || !this.state.markers) return new Set();
+      return side === "red" ? this.state.markers.scoutsRed : this.state.markers.scoutsKmt;
+    }
+
+    getScoutCap(side) {
+      return (this.state && this.state.scoutCap && this.state.scoutCap[side]) || (side === "red" ? 3 : 2);
+    }
+
+    getScoutPoolRemaining(side) {
+      return Math.max(0, this.getScoutCap(side) - this.getScoutSet(side).size);
+    }
+
+    evictEnemyScoutAtStation(stationSide, hexId) {
+      const oppSide = stationSide === "red" ? "kmt" : "red";
+      const oppScouts = this.getScoutSet(oppSide);
+      if (!oppScouts.has(hexId)) return false;
+      const oppAlsoHasStation = this.state.tfs.some(
+        (t) => !t.offmap && !t.eliminated && !t.completed && t.side === oppSide && this.isStation(t) && t.hexes[0] === hexId
+      );
+      if (oppAlsoHasStation) return false;
+      oppScouts.delete(hexId);
+      this.log(
+        "驅逐偵察兵",
+        stationSide,
+        `<b>${stationSide === "red" ? "紅軍" : "國軍"}收束點進駐 ${hexLabel(hexId)}</b>，將該格潛伏之<b>${
+          oppSide === "red" ? "紅軍偵察兵" : "國軍偵察兵"
+        }</b>驅逐退回預備區！`
+      );
+      return true;
+    }
+
+    getLegalScoutDeployHexes(side) {
+      const st = this.state;
+      if (!st) return [];
+      const opp = side === "red" ? "kmt" : "red";
+      const myScouts = this.getScoutSet(side);
+      const myTFs = st.tfs.filter((t) => !t.offmap && !t.eliminated && !t.completed && t.side === side);
+      const originHexes = new Set();
+      for (const t of myTFs) {
+        for (const h of t.hexes) originHexes.add(h);
+      }
+      if (originHexes.size === 0) return [];
+
+      // BFS up to 2 hexes across land & all 25 ferries (only impassable sheer gorges block ground scouts)
+      const distMap = new Map();
+      const q = [];
+      for (const oh of originHexes) {
+        distMap.set(oh, 0);
+        q.push(oh);
+      }
+      while (q.length > 0) {
+        const cur = q.shift();
+        const d = distMap.get(cur);
+        if (d >= 2) continue;
+        const hc = HEXES[cur];
+        if (!hc) continue;
+        for (const nb of hc.nb) {
+          if (distMap.has(nb)) continue;
+          if (IMPASSABLE.has(edgeKey(cur, nb))) continue;
+          distMap.set(nb, d + 1);
+          q.push(nb);
+        }
+      }
+
+      const out = [];
+      for (const [hid, dist] of distMap.entries()) {
+        if (myScouts.has(hid)) continue;
+        const enemyStationHere = st.tfs.some(
+          (e) => !e.offmap && !e.eliminated && !e.completed && e.side === opp && this.isStation(e) && e.hexes[0] === hid
+        );
+        if (enemyStationHere) continue;
+        const enemyTrajs = st.tfs.filter(
+          (e) => !e.offmap && !e.eliminated && !e.completed && e.side === opp && !this.isStation(e) && e.hexes.includes(hid)
+        );
+        out.push({
+          hexId: hid,
+          dist,
+          hasEnemyTraj: enemyTrajs.length > 0,
+          enemyUnspotted: enemyTrajs.some((e) => !e.intelHexes.includes(hid)),
+        });
+      }
+      return out;
+    }
+
+    actionDeployScout(hexId, relocateFromHex = null) {
+      const st = this.state;
+      if (!st || st.activeTimeLapse || st.battle || st.pendingInitiative) {
+        return { ok: false, msg: "請先完成當前結算步驟" };
+      }
+      const side = st.initiative;
+      const opp = side === "red" ? "kmt" : "red";
+      const myScouts = this.getScoutSet(side);
+      const cap = this.getScoutCap(side);
+
+      const legal = this.getLegalScoutDeployHexes(side).find((x) => x.hexId === hexId);
+      if (!legal) {
+        return { ok: false, msg: "偵察兵只能部署於距離己方在場縱隊 ≤ 2 格、且無敵方收束點圓柱駐守的格位！" };
+      }
+
+      if (myScouts.size >= cap) {
+        if (relocateFromHex && myScouts.has(relocateFromHex)) {
+          myScouts.delete(relocateFromHex);
+        } else {
+          return {
+            ok: false,
+            needRelocate: true,
+            msg: `圖板上已有 ${myScouts.size}/${cap} 枚偵察兵，請先點選要移防的舊偵察兵！`,
+          };
+        }
+      }
+
+      myScouts.add(hexId);
+      st.actionCount++;
+
+      const hitEnemyNames = [];
+      for (const e of st.tfs) {
+        if (e.offmap || e.eliminated || e.completed || e.side !== opp || this.isStation(e)) continue;
+        if (e.hexes.includes(hexId)) {
+          if (!e.intelHexes.includes(hexId)) e.intelHexes.push(hexId);
+          hitEnemyNames.push(e.name);
+        }
+      }
+
+      const sideLbl = side === "red" ? "紅軍偵察兵" : "國軍偵察兵";
+      const relocNote = relocateFromHex ? `（自 ${hexLabel(relocateFromHex)} 移防）` : "";
+
+      if (hitEnemyNames.length > 0) {
+        this.log(
+          "偵察破敵",
+          side,
+          `<b>🔭 ${sideLbl}</b>${relocNote}進駐 <b>${hexLabel(hexId)}</b>，當場摸清 <b>${hitEnemyNames.join(
+            "、"
+          )}</b> 蹤跡並掛上<b>「情報」</b>標記！非主動方可嘗試<b>奪取主動權（SI）</b>！`
+        );
+        // Tutorial Step 4 safeguard: in TUT-0, deploying Scout onto 1707 W3 demonstrates active scouting cleanly while keeping Step 5 Pass order!
+        if (st.scenarioNum !== 0) {
+          this.promptInitiative("SI", "偵察兵偵破敵軌結尾");
+        }
+      } else if (!st.freeScoutKeepUsed) {
+        st.freeScoutKeepUsed = true;
+        this.log(
+          "偵察佈哨",
+          side,
+          `<b>🔭 ${sideLbl}</b>${relocNote}前出至要道 <b>${hexLabel(hexId)}</b> 潛伏佈哨（場上 ${myScouts.size}/${cap} 枚），<b>保留主動權</b>！`
+        );
+      } else {
+        this.log(
+          "偵察擴網",
+          side,
+          `<b>🔭 ${sideLbl}</b>${relocNote}增派至 <b>${hexLabel(hexId)}</b> 擴大情報網（場上 ${myScouts.size}/${cap} 枚），非主動方可嘗試<b>奪取主動權（SI）</b>！`
+        );
+        this.promptInitiative("SI", "連續派遣偵察兵結尾");
+      }
+
+      this.checkScenarioTriggers();
+      this.emit();
+      return { ok: true, hitEnemy: hitEnemyNames.length > 0 };
+    }
+
+    getNearestActiveAirbase(hexId) {
       const h = HEXES[hexId];
-      if (!h || h.fog) return 0;
-      let best = 0;
+      if (!h || h.fog) return null;
+      let best = null;
       for (const hid of Object.keys(HEXES)) {
         if (!HEXES[hid].air && !this.state.markers.tempAirbases.has(hid)) continue;
         const redCtrl = this.state.tfs.some((t) => !t.offmap && !t.eliminated && t.side === "red" && this.isStation(t) && t.hexes[0] === hid);
         const kmtCtrl = this.state.tfs.some((t) => !t.offmap && !t.eliminated && t.side === "kmt" && t.hexes.includes(hid));
         if (redCtrl && !kmtCtrl) continue;
-        const dist = bfsDistance(hid, hexId).dist;
-        if (dist === 0) best = Math.max(best, 3);
-        else if (dist === 1) best = Math.max(best, 2);
-        else if (dist === 2) best = Math.max(best, 1);
+        const dist = hexGridDistance(hid, hexId);
+        if (dist > 3) continue;
+        const mod = dist === 0 ? 3 : dist === 1 ? 2 : 1;
+        if (!best || mod > best.mod || (mod === best.mod && dist < best.dist)) {
+          best = { airHex: hid, dist, mod };
+        }
       }
       return best;
+    }
+
+    getAirSupportMod(side, hexId) {
+      if (side !== "kmt") return 0;
+      const info = this.getNearestActiveAirbase(hexId);
+      return info ? info.mod : 0;
     }
 
     findCoordinatingCandidates(side, excludeTfId, hexId) {
@@ -2000,7 +2199,11 @@
         notes.push("守協同-1");
       }
 
-      // 5. Black guerrilla mountain bonus / Sichuan cipher fog / Leader attack_plus2
+      // 5. Friendly On-Board Scout guide (+1), Black guerrilla mountain bonus, Sichuan cipher fog, Leader attack_plus2
+      if (!isAirStrike && this.getScoutSet(actSide).has(hexId)) {
+        mod += 1;
+        notes.push("偵察兵嚮導+1");
+      }
       if (activeTF && activeTF.stick === "black" && h.lv >= 4) {
         mod += 2;
         notes.push("高山游擊+2");
@@ -2283,15 +2486,71 @@
     }
 
     // -----------------------------------------------------------------
-    // ACTION 7: AIR STRIKE (7. 空襲轟炸)
+    // ACTION 7: AIR RECON & AIR STRIKE (7. 空軍偵察／轟炸 — 5 處史實機場 ≤ 3 格)
     // -----------------------------------------------------------------
+    actionAirRecon(targetTfId, hexId) {
+      const tgt = this.getTF(targetTfId);
+      const h = HEXES[hexId];
+      if (!tgt || tgt.side !== "red" || !tgt.hexes.includes(hexId)) return { ok: false, msg: "請選擇紅軍縱隊所在格" };
+      if (h.fog) return { ok: false, msg: "≥5級烏蒙永久山霧格雲霧遮蔽，禁止空軍偵察！" };
+      const airInfo = this.getNearestActiveAirbase(hexId);
+      if (!airInfo) return { ok: false, msg: "目標超出國軍 5 座機場（重慶／貴陽／昆明／瀘州／宜賓）3 格航程！" };
+
+      this.state.actionCount++;
+      const basinMod = h.lv === 0 ? 1 : 0;
+      let evMod = 0;
+      if (tgt.evasive > 0) {
+        tgt.evasive = 0;
+        evMod = -1;
+      }
+      const r = roll2d6();
+      const total = r.sum + airInfo.mod + basinMod + evMod;
+      const modDesc = `+機場(${airInfo.mod})${basinMod ? "+盆地(1)" : ""}${evMod ? "-迴避(1)" : ""}`;
+
+      if (total >= 7) {
+        if (!this.isStation(tgt)) {
+          if (!tgt.intelHexes.includes(hexId)) tgt.intelHexes.push(hexId);
+          this.log(
+            "空軍偵察",
+            "kmt",
+            `<b>🛩️ 空軍偵察成功！</b>自 <b>${hexLabel(airInfo.airHex)}機場</b>（距 ${airInfo.dist} 格）起飛搜索 ${hexLabel(
+              hexId
+            )}：擲 2d6(${r.sum})${modDesc} = <b>${total} ≥ 7</b> ➔ 對 <b>${tgt.name}</b> 掛上<b>「情報」</b>標記！`
+          );
+        } else {
+          tgt.contactHex = hexId;
+          this.log(
+            "空軍偵察",
+            "kmt",
+            `<b>🛩️ 空軍偵察釘鎖！</b>自 <b>${hexLabel(airInfo.airHex)}機場</b> 起飛釘住 ${hexLabel(hexId)} 之 <b>${
+              tgt.name
+            }</b> 收束點（總和 <b>${total} ≥ 7</b>），掛上<b>「接觸」</b>標記！`
+          );
+        }
+      } else {
+        this.log(
+          "空軍偵察",
+          "kmt",
+          `<b>🛩️ 空軍偵察落空</b>：自 <b>${hexLabel(airInfo.airHex)}機場</b> 起飛搜索 ${hexLabel(
+            hexId
+          )}：擲 2d6(${r.sum})${modDesc} = <b>${total} &lt; 7</b>，紅軍隱蔽密林躲過偵察！`
+        );
+      }
+
+      this.promptInitiative("SI", "空軍偵察結尾");
+      this.checkScenarioTriggers();
+      this.emit();
+      return { ok: true, success: total >= 7 };
+    }
+
     actionAirStrike(targetTfId, hexId) {
       const tgt = this.getTF(targetTfId);
       const h = HEXES[hexId];
       if (!tgt || tgt.side !== "red" || !tgt.hexes.includes(hexId)) return { ok: false, msg: "請選擇紅軍縱隊所在格" };
       if (h.fog) return { ok: false, msg: "≥5級烏蒙永久山霧格禁止作為空襲目標！" };
-      const airMod = this.getAirSupportMod("kmt", hexId);
-      if (airMod <= 0) return { ok: false, msg: "目標超出國軍航空基地 2 格射程！" };
+      const airInfo = this.getNearestActiveAirbase(hexId);
+      if (!airInfo) return { ok: false, msg: "目標超出國軍 5 座機場（重慶／貴陽／昆明／瀘州／宜賓）3 格航程！" };
+      const airMod = airInfo.mod;
 
       this.state.actionCount++;
       this.state.stats.airStrikesTaken++;
@@ -2314,7 +2573,9 @@
       this.log(
         "空襲轟炸",
         "kmt",
-        `國軍航空隊轟炸 ${hexLabel(hexId)} 之 <b>${tgt.name}</b>：航跡總數 <b>${ctx.trajCount}</b>｜擲 2d6(${r.sum})+基地(${airMod}) = <b>${total}</b> ➔ <b>【${res}】</b>`
+        `自 <b>${hexLabel(airInfo.airHex)}機場</b> 出動轟炸 ${hexLabel(hexId)} 之 <b>${tgt.name}</b>：航跡總數 <b>${
+          ctx.trajCount
+        }</b>｜擲 2d6(${r.sum})+機場(${airMod}) = <b>${total}</b> ➔ <b>【${res}】</b>`
       );
       this.applyHitCode(tgt, res, hexId, "空襲轟炸");
       this.promptInitiative("VforI", "空襲轟炸結尾");
@@ -3103,6 +3364,7 @@
           redTF.isStation = true;
           redTF.intelHexes = [];
           redTF.contactHex = b.hexId;
+          this.evictEnemyScoutAtStation("red", b.hexId);
         }
       }
 
@@ -3120,6 +3382,7 @@
           kmtTF.isStation = true;
           kmtTF.intelHexes = [];
           kmtTF.contactHex = b.hexId;
+          this.evictEnemyScoutAtStation("kmt", b.hexId);
         }
       }
 
@@ -3143,6 +3406,7 @@
       this.state.initiative = newSide;
       this.state.tally = 0;
       this.state.aiConsecutiveKeeps = 0;
+      this.state.freeScoutKeepUsed = false;
       this.state.pendingInitiative = null;
       this.state.pendingActionAfterVforI = null;
       if (newSide === "kmt") this.state.handoverCount++;
@@ -3754,50 +4018,33 @@
           this.aiExecuteEngageOrMarch(findNearestPair(), aiTFs, plTFs);
         }
       } else if (code === "A" && aiSide === "kmt") {
-        let airHit = null;
+        // 1. Check 5 Core Airbases (1602重慶 / 1610貴陽 / 0515昆明 / 1304瀘州 / 1104宜賓, range <= 3, non-fog):
+        //    Prefer Air Recon on un-spotted Red Trajectory (>=3 sticks), else Air Strike on exposed Red TF!
+        let airReconTarget = null;
+        let airStrikeTarget = null;
         for (const p of plTFs) {
           for (const ph of p.hexes) {
-            if (!HEXES[ph].fog && this.getAirSupportMod("kmt", ph) > 0) {
-              airHit = { p, ph };
-              break;
+            if (HEXES[ph].fog || this.getAirSupportMod("kmt", ph) <= 0) continue;
+            if (!this.isStation(p) && p.hexes.length >= 3 && p.intelHexes.length === 0 && !airReconTarget) {
+              airReconTarget = { p, ph };
+            }
+            if (!airStrikeTarget || this.isStation(p)) {
+              airStrikeTarget = { p, ph };
             }
           }
-          if (airHit) break;
         }
-        if (airHit) {
-          this.actionAirStrike(airHit.p.id, airHit.ph);
-        } else if (st.scenarioNum === 9 && !st.markers.tempAirbases.has("1304") && !plTFs.some((p) => p.hexes.includes("1304"))) {
-          st.markers.tempAirbases.add("1304");
-          st.actionCount++;
-          this.log("野戰機場", "kmt", `國軍航空隊於 <b>1304 瀘州</b> 啟用臨時野戰機場標記（覆蓋長江上游渡口），結尾<b>爭奪主動權（VforI）</b>！`);
-          this.promptInitiative("VforI", "啟用瀘州野戰機場");
-        } else if (st.scenarioNum === 7) {
-          const w3 = this.getTF("TF-W3");
-          if (w3 && this.aiPlotTrajectoryToward(w3, "1505", false, 5)) {
-            st.aiConsecutiveKeeps = (st.aiConsecutiveKeeps || 0) + 1;
-          } else {
-            this.aiExecuteEngageOrMarch(findNearestPair(), aiTFs, plTFs);
-          }
-        } else {
-          const trajP = plTFs.find((p) => !this.isStation(p) && !HEXES[p.hexes[p.hexes.length - 1]].fog);
-          if (trajP) {
-            const h = trajP.hexes.find((hid) => !HEXES[hid].fog && !trajP.intelHexes.includes(hid)) || trajP.hexes[trajP.hexes.length - 1];
-            if (!trajP.intelHexes.includes(h)) trajP.intelHexes.push(h);
-            st.actionCount++;
-            this.log("空中特務偵察", "kmt", `國軍偵察機鎖定 <b>${trajP.name}</b> 於 ${hexLabel(h)} 之行蹤，掛上<b>「情報」</b>標記！結尾<b>爭奪主動權（VforI）</b>！`);
-            this.promptInitiative("VforI", "國軍空中偵察結尾");
-          } else if (st.scenarioNum === 1) {
-            const mHex = !st.markers.militia.has("2008") ? "2008" : "1408";
-            st.markers.militia.add(mHex);
-            st.actionCount++;
-            this.log("民團封堵", "kmt", `國軍特務於 <b>${hexLabel(mHex)}</b> 部署民團封鎖標記，結尾<b>爭奪主動權（VforI）</b>！`);
-            this.promptInitiative("VforI", "部署民團封鎖結尾");
-          } else if (st.scenarioNum === 2) {
-            const w4 = this.getTF("TF-W4");
-            if (w4) w4.evasive = 1;
-            st.actionCount++;
-            this.log("空軍迷航", "kmt", `紅軍隱入烏蒙永久山霧，昆明空軍迷航無功；滇軍獲得 1 枚迴避機動並進行<b>爭奪主動權（VforI）</b>！`);
-            this.promptInitiative("VforI", "空軍偵炸結尾");
+        if (airReconTarget) {
+          this.actionAirRecon(airReconTarget.p.id, airReconTarget.ph);
+        } else if (airStrikeTarget) {
+          this.actionAirStrike(airStrikeTarget.p.id, airStrikeTarget.ph);
+        } else if (!this.aiDeploySmartScout("kmt", plTFs)) {
+          if (st.scenarioNum === 7) {
+            const w3 = this.getTF("TF-W3");
+            if (w3 && this.aiPlotTrajectoryToward(w3, "1505", false, 5)) {
+              st.aiConsecutiveKeeps = (st.aiConsecutiveKeeps || 0) + 1;
+            } else {
+              this.aiExecuteEngageOrMarch(findNearestPair(), aiTFs, plTFs);
+            }
           } else {
             this.aiExecuteEngageOrMarch(findNearestPair(), aiTFs, plTFs);
           }
@@ -3931,6 +4178,49 @@
      *    if it reaches target's hex, immediately perform Engage (on Station -> VforI!) or Search (on Trajectory -> SI!).
      * 3) If 15 sticks still cannot reach target's hex -> perform Pass (Time Lapse toward target -> IC).
      */
+    aiDeploySmartScout(aiSide, plTFs) {
+      const st = this.state;
+      const legal = this.getLegalScoutDeployHexes(aiSide);
+      if (legal.length === 0) return false;
+      const myScouts = this.getScoutSet(aiSide);
+      const cap = this.getScoutCap(aiSide);
+      let relocateFrom = null;
+      if (myScouts.size >= cap) {
+        // Relocate the scout furthest from all player TFs
+        relocateFrom = [...myScouts].sort((a, b) => {
+          const da = Math.min(...plTFs.map((p) => hexGridDistance(a, p.hexes[0])));
+          const db = Math.min(...plTFs.map((p) => hexGridDistance(b, p.hexes[0])));
+          return db - da;
+        })[0];
+      }
+      // 1. Best choice: directly uncover an unspotted enemy Trajectory hex!
+      const hitCand = legal.find((x) => x.enemyUnspotted) || legal.find((x) => x.hasEnemyTraj);
+      if (hitCand) {
+        const res = this.actionDeployScout(hitCand.hexId, relocateFrom);
+        return Boolean(res && res.ok);
+      }
+      // 2. Otherwise plant a Scout on the nearest pass, ferry, or town hex toward player TFs!
+      if (myScouts.size >= cap) return false; // don't churn scouts needlessly when none hit
+      const scored = [...legal].sort((a, b) => {
+        const ha = HEXES[a.hexId];
+        const hb = HEXES[b.hexId];
+        const da = Math.min(...plTFs.map((p) => Math.min(...p.hexes.map((ph) => hexGridDistance(a.hexId, ph)))));
+        const db = Math.min(...plTFs.map((p) => Math.min(...p.hexes.map((ph) => hexGridDistance(b.hexId, ph)))));
+        const bonusA = (ha.pass ? -1.2 : 0) + (Object.values(FERRIES).some((f) => f.pair.includes(a.hexId)) ? -1.0 : 0) + (ha.name ? -0.4 : 0);
+        const bonusB = (hb.pass ? -1.2 : 0) + (Object.values(FERRIES).some((f) => f.pair.includes(b.hexId)) ? -1.0 : 0) + (hb.name ? -0.4 : 0);
+        return da + bonusA - (db + bonusB);
+      });
+      if (scored.length > 0) {
+        const wasFree = !st.freeScoutKeepUsed;
+        const res = this.actionDeployScout(scored[0].hexId, null);
+        if (res && res.ok && wasFree && !st.pendingInitiative) {
+          st.aiConsecutiveKeeps = (st.aiConsecutiveKeeps || 0) + 1;
+        }
+        return Boolean(res && res.ok);
+      }
+      return false;
+    }
+
     aiExecuteEngageOrMarch(pair, aiTFs = [], plTFs = []) {
       if (!pair) {
         this.aiPassLongestTrajectory(aiTFs, null, "無可鎖定目標");

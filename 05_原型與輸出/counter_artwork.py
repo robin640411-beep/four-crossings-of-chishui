@@ -557,6 +557,51 @@ def _draw_icon_artwork_4x(base_im: Image.Image, kind: str, S: int, bg_rgb):
         d.arc([cx - 84, cy - 2, cx + 44, cy + 78], 0, 180, fill=GOLD_LIGHT, width=20)
         d.rounded_rectangle([cx - 142, cy - 22, cx - 106, cy + 18], radius=8, fill=(255, 248, 232), outline=(46, 26, 10), width=7)
 
+    elif kind in ("scout_red", "scout_kmt"):
+        # Field Reconnaissance Binoculars (雙筒望遠鏡) + Tactical Crosshair Reticle + Faction Star/Sun!
+        is_red = kind == "scout_red"
+        # Outer compass reticle ticks around medallion
+        for deg in range(0, 360, 45):
+            rad_a = math.radians(deg)
+            r_a = 198 if deg % 90 == 0 else 208
+            d.line(
+                [(cx + r_a * math.cos(rad_a), cy + r_a * math.sin(rad_a)), (cx + 226 * math.cos(rad_a), cy + 226 * math.sin(rad_a))],
+                fill=(255, 236, 178, 195),
+                width=10 if deg % 90 == 0 else 6,
+            )
+        # Upper hinge bridge & central focus wheel
+        d.rounded_rectangle([cx - 108, cy - 92, cx + 108, cy - 42], radius=16, fill=(76, 66, 52), outline=GOLD_LIGHT, width=8)
+        d.rounded_rectangle([cx - 28, cy - 134, cx + 28, cy - 30], radius=12, fill=GOLD_LIGHT, outline=(42, 28, 14), width=7)
+        # Left & Right tapered binocular barrels + objective lens rims
+        for side in (-1, 1):
+            bx = cx + side * 116
+            barrel = [
+                (bx - side * 52, cy - 122),
+                (bx + side * 42, cy - 122),
+                (bx + side * 78, cy + 56),
+                (bx - side * 74, cy + 56),
+            ]
+            d.polygon(barrel, fill=(52, 48, 44), outline=GOLD_LIGHT, width=9)
+            # Eyepiece at top
+            d.rounded_rectangle([bx - 38, cy - 154, bx + 38, cy - 118], radius=10, fill=(36, 32, 28), outline=GOLD_LIGHT, width=7)
+            # Large glowing front objective lens with sky-cyan reflection & reticle
+            lr = 78
+            ly_lens = cy + 66
+            d.ellipse([bx - lr - 8, ly_lens - lr - 8, bx + lr + 8, ly_lens + lr + 8], fill=(32, 26, 20), outline=GOLD_LIGHT, width=10)
+            lens_fill = (44, 134, 168) if is_red else (56, 146, 192)
+            d.ellipse([bx - lr + 6, ly_lens - lr + 6, bx + lr - 6, ly_lens + lr - 6], fill=lens_fill)
+            # Specular crescent highlight & fine crosshair inside lens
+            d.arc([bx - lr + 22, ly_lens - lr + 22, bx + lr - 22, ly_lens + lr - 22], 200, 315, fill=(224, 248, 255), width=14)
+            d.line([(bx - 42, ly_lens), (bx + 42, ly_lens)], fill=(255, 244, 196, 190), width=5)
+            d.line([(bx, ly_lens - 42), (bx, ly_lens + 42)], fill=(255, 244, 196, 190), width=5)
+        # Faction insignia badge centered above hinge
+        if is_red:
+            st_pts = regular_star(cx, cy - 72, 54, 22)
+            d.polygon(st_pts, fill=(228, 42, 30), outline=(255, 246, 214), width=7)
+        else:
+            d.ellipse([cx - 50, cy - 122, cx + 50, cy - 22], fill=(20, 62, 128), outline=(255, 255, 255), width=6)
+            draw_kmt_sun(d, cx, cy - 72, 38)
+
     return Image.alpha_composite(base_im, ov)
 
 

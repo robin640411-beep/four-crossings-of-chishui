@@ -55,7 +55,7 @@
           190
         ],
         "label": "1級 河谷淺丘",
-        "effect": "標準地形"
+        "effect": "上山2MP/下山1MP"
       },
       {
         "level": 2,
@@ -66,7 +66,7 @@
           151
         ],
         "label": "2級 高原一層",
-        "effect": "標準地形"
+        "effect": "上山2MP/下山1MP"
       },
       {
         "level": 3,
@@ -77,7 +77,7 @@
           115
         ],
         "label": "3級 高原二層",
-        "effect": "標準地形"
+        "effect": "上山2MP/下山1MP"
       },
       {
         "level": 4,
@@ -88,7 +88,7 @@
           87
         ],
         "label": "4級 高山峻嶺",
-        "effect": "國軍無公路降速"
+        "effect": "上山2MP/游擊+2"
       },
       {
         "level": 5,
@@ -99,7 +99,7 @@
           65
         ],
         "label": "5級 烏蒙高嶺",
-        "effect": "永久山霧／降速"
+        "effect": "永久山霧(禁空襲)"
       },
       {
         "level": 6,
@@ -110,7 +110,7 @@
           48
         ],
         "label": "6級 烏蒙高峰",
-        "effect": "永久山霧／降速"
+        "effect": "永久山霧(禁空襲)"
       },
       {
         "level": 7,
@@ -121,7 +121,7 @@
           34
         ],
         "label": "7級 西康極峰",
-        "effect": "永久山霧／降速"
+        "effect": "永久山霧(禁空襲)"
       }
     ]
   },
@@ -3744,7 +3744,7 @@
       "highway": true,
       "basin_exposed": false,
       "kmt_offroad_slow": false,
-      "permanent_fog": true,
+      "permanent_fog": false,
       "strategic_tag": "kmt_hq_kunming",
       "neighbors": [
         "0414",
@@ -6085,7 +6085,7 @@
       "name": "宜賓",
       "province": "四川",
       "city_box": true,
-      "airbase": false,
+      "airbase": true,
       "is_pass": false,
       "highway": true,
       "basin_exposed": true,
@@ -6977,7 +6977,7 @@
       "name": "瀘州",
       "province": "四川",
       "city_box": true,
-      "airbase": false,
+      "airbase": true,
       "is_pass": false,
       "highway": true,
       "basin_exposed": true,
@@ -12436,7 +12436,7 @@
       "name": "芷江(湘西)",
       "province": "湖南",
       "city_box": false,
-      "airbase": true,
+      "airbase": false,
       "is_pass": false,
       "highway": true,
       "basin_exposed": true,

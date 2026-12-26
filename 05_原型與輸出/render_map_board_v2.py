@@ -48,7 +48,7 @@ def draw_compass_rose(d, cx, cy, r):
     base.draw_bold(d, (cx, cy - r - 20), "北", base.f_song(28), base.INK, anchor="mm")
 
 
-def draw_corner_cartouche(d, mx1, my1):
+def draw_corner_cartouche(im, d, mx1, my1):
     """Draw compact, heirloom Title Cartouche in open SE corner (Cols 21-25, Rows 14-15 — zero landmarks/roads obscured)
     including 8-level key, symbol key, and exact 1:1 physical 25.0mm stick / 35.0mm hex calibration ruler!"""
     cw_box, ch_box = 2040, 620
@@ -66,13 +66,13 @@ def draw_corner_cartouche(d, mx1, my1):
     base.draw_bold(d, (x0 + 38, y0 + 58), "四渡赤水｜川黔滇湘戰略地形全圖", base.f_song(54), base.INK, anchor="lm")
     d.text(
         (x0 + 40, y0 + 114),
-        "1935年1月—5月｜橫式 ISO A1（841×594 mm）｜25×15＝375 格（約 38.7 km）｜MP＝max(2, 7−木塊數)｜跨河擲 1d6 MP",
+        "1935年1月—5月｜橫式 ISO A1（841×594 mm）｜25×15＝375 格（約 38.7 km）｜四色木塊決定移除軌跡 MP｜跨河移除擲 1d6 MP",
         font=base.f_hei(22), fill=base.MUTED, anchor="lm",
     )
     d.line([(x0 + 34, y0 + 148), (x1 - 184, y0 + 148)], fill=(176, 156, 126), width=2)
 
     # 8-Level Elevation Bar
-    base.draw_bold(d, (x0 + 38, y0 + 180), "八級高程與移動消耗（平地／下山 1 MP，無公路上山 2 MP）：", base.f_song(26), base.INK, anchor="lm")
+    base.draw_bold(d, (x0 + 38, y0 + 180), "八級高程與時間推移消耗（平地／下山 1 MP，無公路上山 2 MP）：", base.f_song(26), base.INK, anchor="lm")
     bx = x0 + 38
     by = y0 + 206
     sw_w, sw_h = 236, 48
@@ -93,7 +93,7 @@ def draw_corner_cartouche(d, mx1, my1):
     d.line(r_pts, fill=base.RIVER_BANK, width=20, joint="curve")
     d.line(r_pts, fill=base.RIVER_CORE, width=12, joint="curve")
     d.rectangle([x0 + 82, ly + 4, x0 + 114, ly + 36], fill=base.BRIDGE_FILL, outline=base.BRIDGE_EDGE, width=3)
-    d.text((x0 + 172, ly + 20), "格邊河川與渡口木橋（跨河鋪設／收尾須擲 1d6 MP；★須先奪船）", font=base.f_hei(21), fill=base.INK, anchor="lm")
+    d.text((x0 + 172, ly + 20), "格邊河川與渡口木橋（鋪設跨河免擲骰；時間推移跨河擲 1d6 MP；★須先奪船）", font=base.f_hei(21), fill=base.INK, anchor="lm")
 
     # Highway, City, Pass, Airbase sample
     ly2 = ly + 64
@@ -105,11 +105,8 @@ def draw_corner_cartouche(d, mx1, my1):
 
     base.draw_town_icon(d, x0 + 536, ly2 + 16, 15, is_walled_city=True)
     base.draw_pass_saddle_rotated(d, x0 + 592, ly2 + 16, 19, 0.0, (124, 30, 18), 4)
-    acx, acy, ar = x0 + 648, ly2 + 16, 18
-    d.ellipse([acx - ar, acy - ar, acx + ar, acy + ar], fill=base.BLUE, outline=(250, 246, 236), width=2)
-    d.line([(acx - 10, acy), (acx + 10, acy)], fill=(250, 246, 236), width=3)
-    d.line([(acx, acy - 10), (acx, acy + 10)], fill=(250, 246, 236), width=3)
-    d.text((x0 + 678, ly2 + 16), "重鎮城池 ／ 關隘(首輪掩護-1) ／ 航空基地", font=base.f_hei(21), fill=base.INK, anchor="lm")
+    base.paste_airbase_symbol(im, x0 + 648, ly2 + 16, r=21)
+    d.text((x0 + 680, ly2 + 16), "重鎮城池 ／ 關隘(首輪掩護-1) ／ 國軍機場(空偵・空襲≤3格)", font=base.f_hei(20), fill=base.INK, anchor="lm")
 
     # Provincial border sample
     ly3 = ly2 + 56
@@ -218,7 +215,7 @@ def main():
         im = Image.open(master_png).convert("RGB")
         d = ImageDraw.Draw(im)
         mx0, my0, mx1, my1 = base.MAP_BOX
-        draw_corner_cartouche(d, mx1, my1)
+        draw_corner_cartouche(im, d, mx1, my1)
         im.save(master_png, optimize=False)
         im.resize((2600, int(round(2600 * H / W))), Image.Resampling.LANCZOS).save(preview_png, optimize=True)
         export_pdfs(im, master_png)
@@ -299,10 +296,7 @@ def main():
         )
 
         if h["air"]:
-            acx, acy, ar = cx + 112, cy - 108, 22
-            d.ellipse([acx - ar, acy - ar, acx + ar, acy + ar], fill=base.BLUE, outline=(250, 246, 236), width=3)
-            d.line([(acx - 12, acy), (acx + 12, acy)], fill=(250, 246, 236), width=3)
-            d.line([(acx, acy - 12), (acx, acy + 12)], fill=(250, 246, 236), width=3)
+            base.paste_airbase_symbol(im, cx + 94, cy + 82, r=34)
 
         if h["pass"]:
             if hid in pass_road_pose:
@@ -365,7 +359,7 @@ def main():
         d.text(((58 + mx0) // 2, ry), f"{r:02d}", font=base.f_num(38), fill=base.INK, anchor="mm")
         d.text(((mx1 + W - 58) // 2, ry), f"{r:02d}", font=base.f_num(38), fill=base.INK, anchor="mm")
 
-    draw_corner_cartouche(d, mx1, my1)
+    draw_corner_cartouche(im, d, mx1, my1)
 
     print("4/5 Saving 300 DPI Master A1 PNG, Preview PNG & Chishui Core Crop PNG...")
     im.save(master_png, optimize=False)

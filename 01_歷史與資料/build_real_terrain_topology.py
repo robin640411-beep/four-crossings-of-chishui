@@ -234,7 +234,7 @@ def main():
                 "highway": hid in hw_hex_set,
                 "basin_exposed": lv == 0,
                 "kmt_offroad_slow": (lv >= 4) and (hid not in hw_hex_set),
-                "permanent_fog": lv >= 5,
+                "permanent_fog": (lv >= 5) and (not bool(h["air"])),
                 "strategic_tag": STRATEGIC_TAGS.get(hid, ""),
                 "neighbors": sorted(h["neighbors"]),
             })

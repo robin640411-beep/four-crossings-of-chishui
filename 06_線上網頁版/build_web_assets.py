@@ -386,12 +386,13 @@ def parse_tf_entry(tf_raw: dict, side: str, sc_num: int) -> dict:
 
 
 def export_images():
-    if not (ASSETS_DIR / "map_board.webp").exists():
+    webp_p = ASSETS_DIR / "map_board.webp"
+    if not webp_p.exists() or MAP_PNG.stat().st_mtime > webp_p.stat().st_mtime:
         print("1/3 Exporting high-res WebP map board (4966 x 3508)...")
         im = Image.open(MAP_PNG).convert("RGB")
         mw, mh = im.size
         half_im = im.resize((mw // 2, mh // 2), Image.Resampling.LANCZOS)
-        half_im.save(ASSETS_DIR / "map_board.webp", "WEBP", quality=86, method=4)
+        half_im.save(webp_p, "WEBP", quality=86, method=4)
 
     print("2/3 Exporting 22 vintage leader portraits & 18 illustrated marker icons...")
     for p in sorted(PORTRAITS_SRC.glob("*.png")):
@@ -407,7 +408,9 @@ def export_images():
         ("boats", "已奪渡船", "★渡口過江", (178, 126, 32), "rect"),
         ("decoy", "假主力", "空城疑兵", (164, 32, 26), "rect"),
         ("militia", "民團封鎖", "渡口/關隘", (68, 86, 98), "rect"),
-        ("air_recon", "空中特務", "偵察掛情報", (54, 72, 108), "rect"),
+        ("scout_red", "紅軍偵察", "觸軌掛情報", (158, 30, 24), "round"),
+        ("scout_kmt", "國軍偵察", "觸軌掛情報", (26, 66, 124), "round"),
+        ("air_recon", "空中偵察", "5機場≤3格", (54, 72, 108), "rect"),
         ("fort", "築碉 -2", "碉堡/毀船", (62, 74, 92), "rect"),
         ("cover", "掩護 -1", "野戰掩護", (88, 96, 84), "rect"),
         ("rv", "會合點", "宿營/籌糧", (52, 98, 58), "round"),
