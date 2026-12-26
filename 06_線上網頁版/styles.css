@@ -2238,3 +2238,61 @@ body.tut-modal-open .modal-card {
   color: #fff3db;
   border: 1px solid #f0b15a;
 }
+
+/* =====================================================================
+   v5.1 DUAL-SIDE INDEPENDENT AI BRAIN CARDS & PRESETS
+   ===================================================================== */
+.preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.preset-chip {
+  color: #2c1e12 !important;
+  background: #fbf3e1 !important;
+  border-color: #c29b53 !important;
+  font-size: 11.8px !important;
+  padding: 5px 9px !important;
+}
+.preset-chip:hover {
+  background: #ffe9b8 !important;
+}
+.dual-brain-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.brain-card {
+  border-radius: 9px;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.brain-red {
+  background: #fdf2ef;
+  border: 2px solid #c13b2c;
+}
+.brain-kmt {
+  background: #eef4fc;
+  border: 2px solid #265ea8;
+}
+.brain-card-hdr {
+  font-size: 14px;
+  font-weight: 900;
+  color: #241910;
+  padding-bottom: 4px;
+  border-bottom: 1px dashed rgba(60, 40, 20, 0.25);
+}
+.spec-brain-pill {
+  font-size: 10.8px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(235, 208, 150, 0.16);
+  border: 1px solid rgba(235, 208, 150, 0.45);
+  color: #f9e4b4;
+  white-space: nowrap;
+}

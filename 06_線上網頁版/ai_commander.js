@@ -12,13 +12,34 @@
 (function () {
   "use strict";
 
-  const STORAGE_KEY = "chishui_commander_cfg_v1";
+  const STORAGE_KEY = "chishui_commander_cfg_v2";
+
+  const STYLE_LABELS = {
+    red: {
+      maneuver: "穿插游擊派",
+      aggressive: "銳進猛攻派",
+      elusive: "幽靈迷霧派",
+    },
+    kmt: {
+      fortress: "碉堡圍剿派",
+      blitz: "中央急進派",
+      cautious: "穩守保境派",
+    },
+  };
 
   const DEFAULT_CFG = {
-    tier: "heuristic", // "heuristic" | "mcts" | "hybrid"
+    tier: "asymmetric", // "heuristic" | "mcts" | "hybrid" | "asymmetric"
+    redTier: "mcts", // Default asymmetric clash: Red Tree Search vs KMT Heuristic Fortress!
+    kmtTier: "heuristic",
+    redStyle: "maneuver", // "maneuver" | "aggressive" | "elusive"
+    kmtStyle: "fortress", // "fortress" | "blitz" | "cautious"
+    redProvider: "gemini",
+    kmtProvider: "gemini",
+    redModel: "gemini-4-hydrogen",
+    kmtModel: "gemini-3.8-flash",
     mctsRollouts: 24, // Rollouts per strategic decision in MCTS / Hybrid mode
     mctsDepth: 6, // Forward simulation beats per rollout
-    provider: "gemini", // "gemini" | "custom"
+    provider: "gemini", // Shared / fallback provider: "gemini" | "custom"
     geminiModel: "gemini-4-hydrogen",
     apiKey: "",
     customEndpoint: "http://localhost:11434/v1/chat/completions",
@@ -26,23 +47,37 @@
     customKey: "",
   };
 
+  function normalizeConfig(raw) {
+    const merged = { ...DEFAULT_CFG, ...(raw || {}) };
+    if (merged.geminiModel === "gemini-helium") merged.geminiModel = "gemini-4-hydrogen";
+    if (merged.redModel === "gemini-helium") merged.redModel = "gemini-4-hydrogen";
+    if (merged.kmtModel === "gemini-helium") merged.kmtModel = "gemini-3.8-flash";
+    if (!["heuristic", "mcts", "hybrid"].includes(merged.redTier)) merged.redTier = "mcts";
+    if (!["heuristic", "mcts", "hybrid"].includes(merged.kmtTier)) merged.kmtTier = "heuristic";
+    if (!STYLE_LABELS.red[merged.redStyle]) merged.redStyle = "maneuver";
+    if (!STYLE_LABELS.kmt[merged.kmtStyle]) merged.kmtStyle = "fortress";
+    merged.tier = merged.redTier === merged.kmtTier ? merged.redTier : "asymmetric";
+    return merged;
+  }
+
   function loadConfig() {
     try {
       if (typeof localStorage !== "undefined") {
-        const raw = localStorage.getItem(STORAGE_KEY);
+        const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("chishui_commander_cfg_v1");
         if (raw) {
           const parsed = JSON.parse(raw);
-          const merged = { ...DEFAULT_CFG, ...parsed };
-          if (merged.geminiModel === "gemini-helium") {
-            merged.geminiModel = "gemini-4-hydrogen";
+          // Migrate legacy v1 apiKey cleanly while activating v2 asymmetric defaults if redTier absent
+          if (!parsed.redTier && parsed.tier && ["heuristic", "mcts", "hybrid"].includes(parsed.tier)) {
+            parsed.redTier = parsed.tier;
+            parsed.kmtTier = parsed.tier;
           }
-          return merged;
+          return normalizeConfig(parsed);
         }
       }
     } catch (_e) {
       // ignore storage errors
     }
-    return { ...DEFAULT_CFG };
+    return normalizeConfig(DEFAULT_CFG);
   }
 
   function saveConfig(cfg) {
@@ -765,7 +800,7 @@
       }
     }
 
-    if (side === "red" && st.markers.pontoonBridges && st.markers.pontoonBridges.size < 2) {
+    if (side === "red" && st.markers.pontoonBridges && st.markers.pontoonBridges.size < 3) {
       for (const r of myTFs) {
         if (!eng.isStation(r)) continue;
         const adj = eng.getAdjacentUnbridgedEdges(r.hexes[0]);
@@ -804,7 +839,7 @@
     }
 
     // Town Recruit (擴紅籌糧 / 保安團整補)
-    const recruitTF = myTFs.find((t) => eng.canRecruitAtTown(t).ok && t.cubes <= 7);
+    const recruitTF = myTFs.find((t) => eng.canRecruitAtTown(t).ok && t.cubes <= 8);
     if (recruitTF) {
       const hid = recruitTF.hexes[0];
       cands.push({
@@ -819,26 +854,34 @@
       });
     }
 
-    // True Split & Merge at Station (keeps Initiative when keeps < 2; guard against same-cycle split/merge oscillation!)
+    // True Split & Merge at Station (Freer v5.1: up to 8 columns, NO length <= 4 hardlock!)
     if (keeps < 2) {
-      const splitTF = myTFs.length <= 4 ? myTFs.find((t) => !t.isHQ && !t.splitDone && t.cubes >= 7 && eng.canSplitTF(t).ok) : null;
+      const sideSplits = side === "red" ? st.stats.redSplitsDone || 0 : st.stats.kmtSplitsDone || 0;
+      const minSp = side === "red" ? 5 : 6;
+      const splitTF =
+        sideSplits < 3
+          ? myTFs
+              .filter((t) => !t.isHQ && t.cubes >= minSp && t.splitTurnHandover !== st.handoverCount && eng.canSplitTF(t).ok)
+              .sort((a, b) => b.cubes - a.cubes)[0]
+          : null;
       if (splitTF) {
+        const spAmt = splitTF.cubes >= 10 ? 4 : splitTF.cubes >= 7 ? 3 : 2;
         cands.push({
           id: `split_${splitTF.id}`,
           kind: "split",
           side,
           category: "整編分兵",
-          label: `令【${splitTF.name}】（${splitTF.cubes} 塊）於 ${hexLabel(splitTF.hexes[0])} 分遣出 3 塊輕快支隊（保權）`,
+          label: `令【${splitTF.name}】（${splitTF.cubes} 塊）於 ${hexLabel(splitTF.hexes[0])} 分遣出 ${spAmt} 塊輕快支隊（保權）`,
           purpose: `化重兵為雙路機動力，同時執行佯攻牽制、分頭包抄或加速搶占關鍵渡口。`,
           focusHex: splitTF.hexes[0],
           exec: (e) => {
-            e.actionSplitTF(splitTF.id, 3);
+            e.actionSplitTF(splitTF.id, spAmt);
             e.state.aiConsecutiveKeeps = (e.state.aiConsecutiveKeeps || 0) + 1;
           },
         });
       }
       for (const a of myTFs) {
-        if (!eng.isStation(a) || a.cubes > 2 || a.splitTurnHandover === st.handoverCount) continue;
+        if (!eng.isStation(a) || a.cubes > 3 || a.splitTurnHandover === st.handoverCount) continue;
         const b = myTFs.find((x) => x.id !== a.id && x.splitTurnHandover !== st.handoverCount && eng.canMergeTF(a.id, x.id).ok);
         if (b) {
           cands.push({
@@ -1068,7 +1111,7 @@
       });
     }
 
-    return cands.slice(0, 12);
+    return cands.slice(0, 14);
   }
 
   // =========================================================================
@@ -1173,7 +1216,7 @@
   // =========================================================================
   // 5. LLM STRATEGIC COMMANDER BRIDGE (Gemini v1/interactions + Local OpenAI-compat)
   // =========================================================================
-  function buildSituationBriefing(eng, side, rankedTop) {
+  function buildSituationBriefing(eng, side, rankedTop, sideStyle = null) {
     const st = eng.state;
     const sc = st.scenario;
     const score = eng.computeScenarioScore();
@@ -1213,7 +1256,23 @@
       .map((l) => `・${l.tag}：${String(l.html || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 80)}`)
       .join("\n");
 
-    const roleName = side === "red" ? "紅軍最高戰略總參謀（追求紅方淨分越高越好、保護軍委中樞、善用聲東擊西與長軌迷霧）" : "國軍追剿總部總參謀長（追求紅方淨分越低越好、善用機場空偵空襲與情報鎖定圍殲）";
+    const styleDesc =
+      side === "red"
+        ? sideStyle === "aggressive"
+          ? "【銳進猛攻派】果斷圍殲孤立敵軍、大膽衝擊突圍與奪權"
+          : sideStyle === "elusive"
+          ? "【幽靈迷霧派】極致保護軍委中樞、善用長軌佯攻、甩脫情報與城鎮擴紅"
+          : "【穿插游擊派】善於分兵聲東擊西、架設工兵浮橋、活用二局破密與穿插迂迴"
+        : sideStyle === "blitz"
+        ? "【中央急進派】多路急追包抄、分兵夾擊、果斷圍殲暴露紅軍"
+        : sideStyle === "cautious"
+        ? "【穩守保境派】嚴守省城重鎮、提前築碉堡與徵調保安團整補、滴水不漏"
+        : "【碉堡圍剿派】於要隘重鎮構築碉堡網、結合空偵與情報鎖定步步壓縮紅軍";
+
+    const roleName =
+      side === "red"
+        ? `紅軍最高戰略總參謀（${styleDesc}；追求紅方淨分越高越好）`
+        : `國軍追剿總部總參謀長（${styleDesc}；追求紅方淨分越低越好）`;
 
     const weatherTags = [];
     if (st.weather && st.weather.airGrounded) weatherTags.push("🌧 黔北濃霧停飛（國軍五大機場全面停飛至下次易手）");
@@ -1542,43 +1601,107 @@ ${candLines}
     }
 
     updateConfig(partial) {
-      this.config = { ...this.config, ...partial };
+      const next = { ...this.config, ...(partial || {}) };
+      // Backward compatibility: if caller explicitly updates unified `tier` without side tiers, sync both sides!
+      if (partial && partial.tier && partial.tier !== "asymmetric" && !partial.redTier && !partial.kmtTier) {
+        next.redTier = partial.tier;
+        next.kmtTier = partial.tier;
+      }
+      if (partial && partial.geminiModel && !partial.redModel && !partial.kmtModel) {
+        next.redModel = partial.geminiModel;
+        next.kmtModel = partial.geminiModel;
+      }
+      if (partial && partial.provider && !partial.redProvider && !partial.kmtProvider) {
+        next.redProvider = partial.provider;
+        next.kmtProvider = partial.provider;
+      }
+      this.config = normalizeConfig(next);
       saveConfig(this.config);
       return this.getConfig();
     }
 
-    hasLiveModelConfigured() {
-      if (this.config.provider === "custom") {
-        return Boolean(this.config.customEndpoint && this.config.customEndpoint.trim());
+    getSideTier(side) {
+      return side === "red" ? this.config.redTier : this.config.kmtTier;
+    }
+
+    getSideStyle(side) {
+      return side === "red" ? this.config.redStyle : this.config.kmtStyle;
+    }
+
+    getSideStyleLabel(side) {
+      const s = this.getSideStyle(side);
+      return (STYLE_LABELS[side] && STYLE_LABELS[side][s]) || (side === "red" ? "穿插游擊派" : "碉堡圍剿派");
+    }
+
+    getSideModelCfg(side) {
+      const prov = (side === "red" ? this.config.redProvider : this.config.kmtProvider) || this.config.provider || "gemini";
+      const mod = (side === "red" ? this.config.redModel : this.config.kmtModel) || this.config.geminiModel || "gemini-4-hydrogen";
+      return {
+        ...this.config,
+        provider: prov,
+        geminiModel: mod,
+      };
+    }
+
+    hasLiveModelConfigured(side = null) {
+      const c = side ? this.getSideModelCfg(side) : this.config;
+      if (c.provider === "custom") {
+        return Boolean(c.customEndpoint && c.customEndpoint.trim());
       }
-      return Boolean(this.config.apiKey && this.config.apiKey.trim().length >= 10);
+      return Boolean(c.apiKey && c.apiKey.trim().length >= 10);
+    }
+
+    getSideBrainBadge(side) {
+      const t = this.getSideTier(side);
+      const tZh = t === "hybrid" ? (this.hasLiveModelConfigured(side) ? "雙核總參謀" : "雙核・樹搜索") : t === "mcts" ? "樹搜索" : "規則戰術";
+      return `${tZh}・${this.getSideStyleLabel(side)}`;
     }
 
     getTierLabel(compact = false) {
-      const t = this.config.tier;
-      if (t === "hybrid") {
-        const live = this.hasLiveModelConfigured();
-        if (compact) return live ? "✨ 雙核總參謀" : "✨ 雙核(待填金鑰)";
-        return live ? "✨ 雙核總參謀（樹搜索＋語言模型兵法）" : "✨ 雙核總參謀（未填金鑰時自動使用樹搜索）";
+      const rt = this.config.redTier;
+      const kt = this.config.kmtTier;
+      const shortOf = (t) => (t === "hybrid" ? "雙核" : t === "mcts" ? "樹搜索" : "規則");
+      if (rt !== kt) {
+        if (compact) return `⚔ 紅${shortOf(rt)}／國${shortOf(kt)}`;
+        return `⚔ 異質雙腦對決：🔴 紅軍【${this.getSideBrainBadge("red")}】對 🔵 國軍【${this.getSideBrainBadge("kmt")}】`;
       }
-      if (t === "mcts") {
-        return compact ? "🧠 樹搜索推演" : "🧠 樹搜索推演（純本地多步前瞻・免金鑰）";
+      if (rt === "hybrid") {
+        const live = this.hasLiveModelConfigured("red") || this.hasLiveModelConfigured("kmt");
+        if (compact) return live ? "✨ 雙邊雙核" : "✨ 雙核(待填金鑰)";
+        return live
+          ? `✨ 雙邊雙核總參謀（紅：${this.getSideStyleLabel("red")}／國：${this.getSideStyleLabel("kmt")}）`
+          : "✨ 雙核總參謀（未填金鑰時自動使用樹搜索）";
       }
-      return compact ? "⚡ 規則戰術" : "⚡ 規則戰術（極速啟發式核心）";
+      if (rt === "mcts") {
+        return compact ? "🧠 雙邊樹搜索" : `🧠 雙邊樹搜索推演（紅：${this.getSideStyleLabel("red")}／國：${this.getSideStyleLabel("kmt")}）`;
+      }
+      return compact ? "⚡ 雙邊自由規則" : `⚡ 自由權重戰術（紅：${this.getSideStyleLabel("red")}／國：${this.getSideStyleLabel("kmt")}）`;
     }
 
     /**
-     * Execute ONE tactical beat using the active intelligence tier (Heuristic / MCTS / Dual-Core LLM).
-     * Always resolves cleanly and populates structured commentary + candidate evaluations + strategic plan!
+     * Execute ONE tactical beat using the ACTING SIDE's independent intelligence core & doctrine!
+     * Red and KMT can run completely different brains (e.g. Red Tree Search vs KMT Heuristic, or two different LLMs)!
      */
     async executeSmartStep(eng) {
       const st = eng.state;
       if (!st || st.ended) return { ok: true, ended: true, commentary: st ? st.lastCommentary : null };
       if (this.busy) return { ok: false, busy: true };
 
+      const actingSide = st.pendingInitiative
+        ? st.pendingInitiative.challenger
+        : st.battle
+        ? st.battle.attackerSide
+        : st.initiative;
+      const activeTier = this.getSideTier(actingSide);
+      const activeStyle = this.getSideStyle(actingSide);
+
       // Heuristic fast path or Tutorial Scenario 00
-      if (this.config.tier === "heuristic" || st.scenarioNum === 0) {
-        return eng.runAutoTurnStep();
+      if (activeTier === "heuristic" || st.scenarioNum === 0) {
+        const res = eng.runAutoTurnStep();
+        if (res && res.commentary) {
+          res.commentary.engineSource = `規則戰術核心（${this.getSideStyleLabel(actingSide)}）`;
+        }
+        return res;
       }
 
       this.busy = true;
@@ -1592,7 +1715,11 @@ ${candLines}
 
         // Mountain Battle beats run directly via battle stepper
         if (st.battle) {
-          return eng.runAutoTurnStep();
+          const bRes = eng.runAutoTurnStep();
+          if (bRes && bRes.commentary) {
+            bRes.commentary.engineSource = this.getSideBrainBadge(actingSide);
+          }
+          return bRes;
         }
 
         const cands = enumerateCandidates(eng);
@@ -1601,6 +1728,19 @@ ${candLines}
         }
 
         const side = cands[0].side;
+        const sideTier = this.getSideTier(side);
+        const sideStyle = this.getSideStyle(side);
+        const sideStyleLbl = this.getSideStyleLabel(side);
+        const sideModelCfg = this.getSideModelCfg(side);
+
+        if (sideTier === "heuristic") {
+          const hRes = eng.runAutoTurnStep();
+          if (hRes && hRes.commentary) {
+            hRes.commentary.engineSource = `規則戰術核心（${sideStyleLbl}）`;
+          }
+          return hRes;
+        }
+
         const ranked = runMCTSEvaluation(
           eng,
           cands,
@@ -1616,25 +1756,25 @@ ${candLines}
         let customPurpose = "";
         let strategicPlan = "";
 
-        // Hybrid Mode: Consult LLM Strategic Commander over the MCTS-ranked legal candidates!
-        if (this.config.tier === "hybrid" && topList.length >= 2 && this.hasLiveModelConfigured()) {
+        // Hybrid Mode: Consult THIS SIDE's configured LLM Strategic Commander over the MCTS-ranked legal candidates!
+        if (sideTier === "hybrid" && topList.length >= 2 && this.hasLiveModelConfigured(side)) {
           try {
-            const briefing = buildSituationBriefing(eng, side, topList);
+            const briefing = buildSituationBriefing(eng, side, topList, sideStyle);
             const llmRes =
-              this.config.provider === "custom"
-                ? await callCustomOpenAICompatCommander(this.config, briefing, topList.length - 1)
-                : await callGeminiCommander(this.config, briefing, topList.length - 1);
+              sideModelCfg.provider === "custom"
+                ? await callCustomOpenAICompatCommander(sideModelCfg, briefing, topList.length - 1)
+                : await callGeminiCommander(sideModelCfg, briefing, topList.length - 1);
             chosenIdx = llmRes.choiceIndex;
             customChoice = sanitizePureChinese(llmRes.actionChoice);
             customPurpose = sanitizePureChinese(llmRes.actionPurpose);
             strategicPlan = sanitizePureChinese(llmRes.strategicPlan);
             llmUsed = true;
-            this.lastStatusNote = "雲端總參謀已連線拍板";
+            this.lastStatusNote = `${side === "red" ? "紅方" : "國方"}雲端總參謀已連線拍板`;
           } catch (err) {
             llmFallbackNote = `（雲端總參謀暫時無法連線：${sanitizePureChinese(err.message || "連線逾時")}，已自動由樹搜索冠軍代為拍板）`;
             this.lastStatusNote = llmFallbackNote;
           }
-        } else if (this.config.tier === "hybrid" && !this.hasLiveModelConfigured()) {
+        } else if (sideTier === "hybrid" && !this.hasLiveModelConfigured(side)) {
           llmFallbackNote = "（尚未設定語言模型金鑰，目前以本地樹搜索核心運作；可於「智慧核心設定」填入金鑰啟用雙核總參謀）";
         }
 
@@ -1645,12 +1785,11 @@ ${candLines}
         st._pendingCommentary = null;
         const prevLogSeq = st.logSeq;
 
-        // Set rich commentary BEFORE executing (unless exec internally overrides with richer detail; we preserve our MCTS/LLM overlay!)
         cand.exec(eng);
         if (st.activeTimeLapse) eng.autoFinishTimeLapse();
         eng.checkScenarioTriggers();
 
-        const coreTag = llmUsed ? "雙核總參謀" : "樹搜索推演";
+        const coreTag = llmUsed ? `雙核總參謀・${sideStyleLbl}` : `樹搜索推演・${sideStyleLbl}`;
         const mctsNote = `［${coreTag}：共推演 ${ranked.reduce((s, r) => s + r.visits, 0)} 局，本方案推演期望淨分 ${
           winner.avgNetVP >= 0 ? "＋" : ""
         }${winner.avgNetVP.toFixed(1)} 分、優勢率 ${winner.winPct}%］`;
@@ -1665,7 +1804,7 @@ ${candLines}
 
         const commentary = eng.finalizeStepCommentary(prevLogSeq, side);
         if (commentary) {
-          commentary.engineSource = llmUsed ? "雙核總參謀（樹搜索＋語言模型）" : "樹搜索推演核心（本地多步前瞻）";
+          commentary.engineSource = llmUsed ? `雙核總參謀（${sideStyleLbl}）` : `樹搜索推演核心（${sideStyleLbl}）`;
           commentary.strategicPlan = strategicPlan || "";
           commentary.candidateEval = topList.slice(0, 4).map((r, i) => ({
             label: r.cand.label,

@@ -375,6 +375,8 @@
           burnedBaggage: false,
           usedReinforcementVP: 0,
           splitsDone: 0,
+          redSplitsDone: 0,
+          kmtSplitsDone: 0,
           mergesDone: 0,
           pontoonsBuilt: 0,
           pillboxesBuilt: 0,
@@ -2093,7 +2095,7 @@
     getSplitSlotFor(side, stick) {
       const prefix = side === "red" ? (stick === "black" ? "TF-G" : "TF-R") : stick === "blue" ? "TF-B" : "TF-W";
       const used = new Set(this.state.tfs.map((t) => t.id));
-      for (let i = 1; i <= 15; i++) {
+      for (let i = 1; i <= 24; i++) {
         const cand = `${prefix}${i}`;
         if (!used.has(cand)) return cand;
       }
@@ -2105,7 +2107,7 @@
       const minCubes = tf.isHQ ? 5 : 4;
       if (tf.cubes < minCubes) return { ok: false, reason: `兵力須達 ${minCubes} 顆木塊以上方可分兵分遣` };
       const activeCount = this.state.tfs.filter((t) => !t.offmap && !t.eliminated && !t.completed && t.side === tf.side).length;
-      if (activeCount >= 6) return { ok: false, reason: "己方在場縱隊數已達 6 支上限" };
+      if (activeCount >= 8) return { ok: false, reason: "己方在場縱隊數已達 8 支上限" };
       const slot = this.getSplitSlotFor(tf.side, tf.stick);
       if (!slot) return { ok: false, reason: "已無空餘木條編制番號可分配" };
       return { ok: true, slot, defaultSplit: Math.min(3, Math.floor(tf.cubes / 2)) };
@@ -2160,6 +2162,8 @@
       this.state.tfs.push(newTF);
       this.state.actionCount++;
       this.state.stats.splitsDone++;
+      if (tf.side === "red") this.state.stats.redSplitsDone = (this.state.stats.redSplitsDone || 0) + 1;
+      else this.state.stats.kmtSplitsDone = (this.state.stats.kmtSplitsDone || 0) + 1;
       this.log(
         "整編分兵",
         tf.side,
@@ -2254,8 +2258,8 @@
       if (!tf || tf.side !== "red" || !this.isStation(tf)) {
         return { ok: false, msg: "須由紅軍收束點（圓柱）駐守無橋赤水河岸方可架設臨時浮橋" };
       }
-      if (this.state.markers.pontoonBridges.size >= 2) {
-        return { ok: false, msg: "全圖同時最多維持 2 座紅軍工兵臨時浮橋（請先拆毀舊橋）" };
+      if (this.state.markers.pontoonBridges.size >= 3) {
+        return { ok: false, msg: "全圖同時最多維持 3 座紅軍工兵臨時浮橋（請先拆毀舊橋）" };
       }
       const hid = tf.hexes[0];
       const adj = this.getAdjacentUnbridgedEdges(hid).find((x) => x.ek === ek);
@@ -2301,7 +2305,7 @@
         return { ok: false, reason: "碉堡僅能構築於城鎮要點或山嶺關隘格" };
       }
       if (this.state.markers.pillboxes.has(hid)) return { ok: false, reason: "此格已建有國軍碉堡群" };
-      if (this.state.markers.pillboxes.size >= 4) return { ok: false, reason: "全圖國軍碉堡群已達 4 處上限" };
+      if (this.state.markers.pillboxes.size >= 6) return { ok: false, reason: "全圖國軍碉堡群已達 6 處上限" };
       const redHere = this.state.tfs.some((t) => !t.offmap && !t.eliminated && !t.completed && t.side === "red" && t.hexes.includes(hid));
       if (redHere) return { ok: false, reason: "該格仍有紅軍活動，無法安心築碉" };
       return { ok: true, hexId: hid };
@@ -5642,10 +5646,62 @@
       return { ok: true };
     }
 
+    getSideDoctrine(side) {
+      if (typeof window !== "undefined" && window.ChishuiCommander && typeof window.ChishuiCommander.getSideStyle === "function") {
+        return window.ChishuiCommander.getSideStyle(side);
+      }
+      return side === "red" ? "maneuver" : "fortress";
+    }
+
+    getDoctrineLabel(side, style = null) {
+      const s = style || this.getSideDoctrine(side);
+      if (side === "red") {
+        if (s === "aggressive") return "銳進猛攻派";
+        if (s === "elusive") return "幽靈迷霧派";
+        return "穿插游擊派";
+      }
+      if (s === "blitz") return "中央急進派";
+      if (s === "cautious") return "穩守保境派";
+      return "碉堡圍剿派";
+    }
+
+    /**
+     * Softmax temperature selector so the AI is NEVER rigidly scripted:
+     * - Clearly dominant golden plays (> 5.5 pts ahead) still fire decisively.
+     * - Competing good tactical options are weighed organically by utility + doctrine + temperature!
+     */
+    pickWeightedAction(pool, temp = 2.6) {
+      if (!Array.isArray(pool) || pool.length === 0) return null;
+      pool.sort((a, b) => b.score - a.score);
+      if (pool.length === 1) return pool[0];
+      const top = pool[0].score;
+      const viable = pool.filter((x) => x.score >= top - 5.5).slice(0, 5);
+      if (viable.length === 1) return viable[0];
+      const weights = viable.map((x) => Math.exp((x.score - top) / Math.max(0.8, temp)));
+      const sumW = weights.reduce((s, w) => s + w, 0);
+      let r = Math.random() * sumW;
+      for (let i = 0; i < viable.length; i++) {
+        r -= weights[i];
+        if (r <= 0) return viable[i];
+      }
+      return viable[0];
+    }
+
     runSmartKmtAI(kmtTFs, redTFs) {
       const st = this.state;
       const scNum = st.scenarioNum;
       const keeps = st.aiConsecutiveKeeps || 0;
+      const doc = this.getSideDoctrine("kmt"); // "fortress" | "blitz" | "cautious"
+      const docLbl = this.getDoctrineLabel("kmt", doc);
+      const docBias = {
+        kill: doc === "blitz" ? 4.5 : doc === "cautious" ? -1.0 : 1.0,
+        pillbox: doc === "fortress" ? 5.2 : doc === "cautious" ? 4.2 : 0.8,
+        recruit: doc === "cautious" ? 4.0 : doc === "fortress" ? 2.5 : 0.8,
+        split: doc === "blitz" ? 3.5 : doc === "fortress" ? 2.8 : 1.2,
+        sweep: doc === "blitz" ? 4.0 : doc === "fortress" ? 1.5 : 0.5,
+        air: doc === "fortress" ? 2.5 : doc === "blitz" ? 2.0 : 1.5,
+        scout: doc === "fortress" ? 2.8 : doc === "cautious" ? 2.5 : 1.2,
+      };
 
       const nearestPair = (preferDecoy = true) => {
         let best = null;
@@ -5665,7 +5721,7 @@
         return best;
       };
 
-      // Priority 0: Scenario-specific urgent defense (protect Guiyang 1610 / Kunming 0515 / burn Jinsha boats)
+      // Urgent Scenario Safeguards (Guiyang 1610 rescue & Jinsha boat burning)
       if (scNum === 6 || scNum === 12) {
         const redNearGuiyang = redTFs.some((r) => r.hexes.some((h) => hexGridDistance(h, "1610") <= 2));
         const hasGuiyangGuard = kmtTFs.some((k) => this.isStation(k) && k.hexes[0] === "1610");
@@ -5675,32 +5731,30 @@
             this.setStepCommentary({
               side: "kmt",
               category: "行軍佈勢",
-              actionChoice: `急調【${gMover.name}】向 1610 貴陽鋪設救援軌跡（免花移動力、保留主動權）。`,
+              actionChoice: `［${docLbl}］急調【${gMover.name}】向 1610 貴陽鋪設救援軌跡（免花移動力、保留主動權）。`,
               actionPurpose: `紅軍已逼近貴陽 2 格內且城中缺乏國軍收束點守備，必須火速回援行營以阻止「貴陽行營驚魂」持續失分！`,
               focusHex: "1610",
             });
-            this.log("國軍電腦戰術", "kmt", `貴陽行營告急！急調 <b>${gMover.name}</b> 回援 <b>1610 貴陽</b>（保留主動權）！`);
             st.aiConsecutiveKeeps = keeps + 1;
             return;
           }
         }
       }
-      if (scNum === 11 || scNum === 2) {
+      if (scNum === 11) {
         for (const k of kmtTFs) {
           if (!this.isStation(k)) continue;
           const hid = k.hexes[0];
           const f = Object.values(FERRIES).find(
             (x) => x.river.includes("金沙") && x.pair.includes(hid) && !st.markers.kmtFortFerries.has(x.key) && !st.markers.burnedFerries.has(x.key)
           );
-          if (f && scNum === 11) {
+          if (f) {
             this.setStepCommentary({
               side: "kmt",
               category: "整編會合",
-              actionChoice: `令【${k.name}】於金沙江 ★${f.name}（${hexLabel(hid)}）執行【毀船封渡】。`,
+              actionChoice: `［${docLbl}］令【${k.name}】於金沙江 ★${f.name}（${hexLabel(hid)}）執行【毀船封渡】。`,
               actionPurpose: `搶先焚毀南岸渡船並築碉封鎖，直接阻斷紅軍北渡金沙江的戰略通道，同時替國軍搶下 1 分淨分優勢並保留主動權。`,
               focusHex: hid,
             });
-            this.log("國軍電腦戰術", "kmt", `<b>${k.name}</b> 搶先於金沙江 <b>★${f.name}</b> 執行毀船封渡！`);
             this.actionKmtBurnBoatsSc11(k.id);
             st.aiConsecutiveKeeps = keeps + 1;
             return;
@@ -5708,7 +5762,11 @@
         }
       }
 
-      // Priority 1: Golden Kill — Engage an exposed Red Station Cylinder if co-located or reachable within 15 sticks!
+      // Dynamic Tactical Utility Pool (Free, Non-Rigid Decision Making!)
+      const pool = [];
+      const pair = nearestPair(true);
+
+      // Option 1: Engage exposed Red Station (direct kill or closing march!)
       const redStations = redTFs.filter((r) => this.isStation(r));
       if (redStations.length > 0) {
         let bestKill = null;
@@ -5717,67 +5775,68 @@
           for (const k of kmtTFs) {
             const coLoc = k.hexes.includes(rh);
             const dist = coLoc ? 0 : Math.min(...k.hexes.map((kh) => hexGridDistance(kh, rh)));
-            const canReach = coLoc || this.getStickCount(k) + dist <= 15;
+            const canReach = coLoc || (keeps < 3 && this.getStickCount(k) + dist <= 15);
             if (!canReach) continue;
-            const score = (rs.isHQ ? 30 : 12) + (k.cubes - rs.cubes) * 2 - dist * 3;
-            if (!bestKill || score > bestKill.score) bestKill = { k, rs, rh, coLoc, score };
+            const scv = (rs.isHQ ? 34 : 21) + (k.cubes - rs.cubes) * 1.8 - dist * 2.4 + (coLoc ? 6 : 0) + docBias.kill;
+            if (!bestKill || scv > bestKill.scv) bestKill = { k, rs, rh, coLoc, scv };
           }
         }
-        if (bestKill && (bestKill.coLoc || bestKill.score >= 4)) {
-          if (!bestKill.coLoc) {
-            if (this.aiPlotTrajectoryToward(bestKill.k, bestKill.rh, false, 14)) {
-              this.setStepCommentary({
-                side: "kmt",
-                category: "行軍佈勢",
-                actionChoice: `令【${bestKill.k.name}】立即鋪設合圍軌跡撲向暴露紅軍圓柱【${bestKill.rs.name}】（${hexLabel(bestKill.rh)}），保留主動權！`,
-                actionPurpose: `紅軍目標已暴露為收束點圓柱（0 根木條），先免花移動力將木條延伸進同格，下步即可立即發動高勝率【6. 圍殲交戰】！`,
-                focusHex: bestKill.rh,
-              });
-              this.log("國軍電腦戰術", "kmt", `發現暴露的紅軍圓柱 <b>${bestKill.rs.name}@${hexLabel(bestKill.rh)}</b> ➔ <b>${bestKill.k.name}</b> 急進合圍（保留主動權準備圍殲）！`);
-              st.aiConsecutiveKeeps = Math.min(2, keeps + 1);
-              return;
-            }
-          }
-          if (bestKill.k.hexes.includes(bestKill.rh)) {
-            const kLen = this.getStickCount(bestKill.k);
-            this.setStepCommentary({
-              side: "kmt",
-              category: "圍殲交戰",
-              actionChoice: `令【${bestKill.k.name}】（${bestKill.k.cubes} 塊・${kLen} 根木條）對暴露圓柱【${bestKill.rs.name}】（${bestKill.rs.cubes} 塊）於 ${hexLabel(
-                bestKill.rh
-              )} 發動【6. 圍殲交戰】！`,
-              actionPurpose: `紅軍目標已暴露為收束點圓柱（0 根木條），此時發動圍殲航跡總數大幅壓低，正是強迫開打山地野戰、重創${
-                bestKill.rs.isHQ ? "軍委中樞" : "紅軍主力"
-              }的黃金時機！`,
-              focusHex: bestKill.rh,
-            });
-            this.actionEngage(bestKill.k.id, bestKill.rs.id, bestKill.rh);
-            return;
-          }
+        if (bestKill && (bestKill.coLoc || bestKill.scv >= 14)) {
+          pool.push({
+            score: bestKill.scv,
+            run: () => {
+              if (!bestKill.coLoc && this.aiPlotTrajectoryToward(bestKill.k, bestKill.rh, false, 14)) {
+                this.setStepCommentary({
+                  side: "kmt",
+                  category: "行軍佈勢",
+                  actionChoice: `［${docLbl}］令【${bestKill.k.name}】鋪設合圍軌跡撲向暴露紅軍圓柱【${bestKill.rs.name}】（${hexLabel(bestKill.rh)}），保留主動權！`,
+                  actionPurpose: `紅軍目標已暴露為 0 根木條收束點，先延伸木條進入同格，下步即可立即發動高勝率【6. 圍殲交戰】！`,
+                  focusHex: bestKill.rh,
+                });
+                st.aiConsecutiveKeeps = Math.min(2, keeps + 1);
+                return true;
+              }
+              if (bestKill.k.hexes.includes(bestKill.rh)) {
+                this.setStepCommentary({
+                  side: "kmt",
+                  category: "圍殲交戰",
+                  actionChoice: `［${docLbl}］令【${bestKill.k.name}】（${bestKill.k.cubes} 塊）對暴露圓柱【${bestKill.rs.name}】（${bestKill.rs.cubes} 塊）於 ${hexLabel(bestKill.rh)} 發動【6. 圍殲交戰】！`,
+                  actionPurpose: `紅軍收束點暴露無掩護軌跡，發動圍殲將航跡總數壓到最低，力求開打山地野戰重創${bestKill.rs.isHQ ? "軍委中樞" : "紅軍主力"}！`,
+                  focusHex: bestKill.rh,
+                });
+                this.actionEngage(bestKill.k.id, bestKill.rs.id, bestKill.rh);
+                return true;
+              }
+              return false;
+            },
+          });
         }
       }
 
-      // Priority 2: Lock down ANY Red Trajectory currently carrying an Intel marker (4. 情報鎖定)!
+      // Option 2: Signals lock on spotted Red Trajectory
       const spottedReds = redTFs
         .filter((r) => !this.isStation(r) && r.intelHexes.length > 0)
         .sort((a, b) => (b.isHQ ? 20 : 0) + b.hexes.length - ((a.isHQ ? 20 : 0) + a.hexes.length));
       if (spottedReds.length > 0) {
         const tgt = spottedReds[0];
-        const iHex =
-          tgt.intelHexes.find((h) => kmtTFs.some((k) => k.hexes.includes(h))) || tgt.intelHexes[tgt.intelHexes.length - 1];
-        this.setStepCommentary({
-          side: "kmt",
-          category: "情報鎖定",
-          actionChoice: `對附有情報標記的紅軍【${tgt.name}】（原長 ${tgt.hexes.length} 根）於 ${hexLabel(iHex)} 發動【4. 情報鎖定】！`,
-          actionPurpose: `一舉拔除紅軍整條長軌跡並強制釘死為 ${hexLabel(iHex)} 收束點圓柱，剝奪紅軍行蹤迷霧，為下波圍殲交戰與空襲創造必打靶位！`,
-          focusHex: iHex,
+        const iHex = tgt.intelHexes.find((h) => kmtTFs.some((k) => k.hexes.includes(h))) || tgt.intelHexes[tgt.intelHexes.length - 1];
+        pool.push({
+          score: (tgt.isHQ ? 29 : 21) + Math.min(6, tgt.hexes.length * 0.6),
+          run: () => {
+            this.setStepCommentary({
+              side: "kmt",
+              category: "情報鎖定",
+              actionChoice: `［${docLbl}］對附有情報標記的紅軍【${tgt.name}】於 ${hexLabel(iHex)} 發動【4. 情報鎖定】！`,
+              actionPurpose: `強行將紅軍 ${tgt.hexes.length} 根長軌壓縮釘死於 ${hexLabel(iHex)} 收束點圓柱，剝奪紅軍迷霧並創造圍殲與空襲良機！`,
+              focusHex: iHex,
+            });
+            this.actionSignals(tgt.id, iHex);
+            return true;
+          },
         });
-        this.log("國軍電腦戰術", "kmt", `偵獲紅軍 <b>${tgt.name}</b> 於 <b>${hexLabel(iHex)}</b> 的情報 ➔ 發動【4. 情報鎖定】強制收束為圓柱！`);
-        this.actionSignals(tgt.id, iHex);
-        return;
       }
 
-      // Priority 3: 5-Airbase Air Strike (on exposed Red Station/HQ) or Air Recon (on unspotted long Red Trajectory <= 3 hexes, non-fog)!
+      // Option 3: Air Strike & Air Recon (automatically skipped if fog-grounded!)
       let airStrikeTgt = null;
       let airReconTgt = null;
       for (const r of redTFs) {
@@ -5787,137 +5846,193 @@
           if (airMod <= 0) continue;
           if (this.isStation(r) && (!airStrikeTgt || airMod > airStrikeTgt.airMod || r.isHQ)) {
             airStrikeTgt = { r, rh, airMod };
-          } else if (!this.isStation(r) && r.hexes.length >= 3 && r.intelHexes.length === 0 && (!airReconTgt || airMod > airReconTgt.airMod)) {
+          } else if (!this.isStation(r) && r.hexes.length >= 2 && r.intelHexes.length === 0 && (!airReconTgt || airMod > airReconTgt.airMod)) {
             airReconTgt = { r, rh, airMod };
           }
         }
       }
       if (airStrikeTgt && airStrikeTgt.airMod >= 2) {
-        this.setStepCommentary({
-          side: "kmt",
-          category: "空襲轟炸",
-          actionChoice: `出動空軍對暴露於 ${hexLabel(airStrikeTgt.rh)} 之【${airStrikeTgt.r.name}】發動【7. 空襲轟炸】（空援 ＋${airStrikeTgt.airMod}）！`,
-          actionPurpose: `目標處於收束點圓柱且位於國軍機場近距空軍圈內（空援高達 ＋${airStrikeTgt.airMod}），可在我方零地面戰損風險下直接轟炸削減紅軍木塊！`,
-          focusHex: airStrikeTgt.rh,
+        pool.push({
+          score: 20 + airStrikeTgt.airMod * 2.5 + (airStrikeTgt.r.isHQ ? 6 : 0) + docBias.air,
+          run: () => {
+            this.setStepCommentary({
+              side: "kmt",
+              category: "空襲轟炸",
+              actionChoice: `［${docLbl}］出動空軍轟炸 ${hexLabel(airStrikeTgt.rh)} 之【${airStrikeTgt.r.name}】（空援 ＋${airStrikeTgt.airMod}）！`,
+              actionPurpose: `目標處於收束點圓柱且落入機場近距空軍圈，可在我方零地面戰損風險下直接轟炸拔除紅軍木塊！`,
+              focusHex: airStrikeTgt.rh,
+            });
+            this.actionAirStrike(airStrikeTgt.r.id, airStrikeTgt.rh);
+            return true;
+          },
         });
-        this.log("國軍電腦戰術", "kmt", `空軍基地鎖定暴露紅軍 <b>${airStrikeTgt.r.name}@${hexLabel(airStrikeTgt.rh)}</b>（空援 ＋${airStrikeTgt.airMod}）➔ 發動【7. 空襲轟炸】！`);
-        this.actionAirStrike(airStrikeTgt.r.id, airStrikeTgt.rh);
-        return;
       }
       if (airReconTgt) {
-        this.setStepCommentary({
-          side: "kmt",
-          category: "空軍偵察",
-          actionChoice: `自機場出動偵察機搜索 ${hexLabel(airReconTgt.rh)} 之紅軍長軌【${airReconTgt.r.name}】（空援 ＋${airReconTgt.airMod}）！`,
-          actionPurpose: `紅軍該隊已拉出 ${airReconTgt.r.hexes.length} 根木條且尚未暴露，利用機場空偵（擲紅藍雙骰加空援 ≥ 7）先掛上「情報」標記，打開情報鎖定→圍殲的連環殺招！`,
-          focusHex: airReconTgt.rh,
-        });
-        this.log("國軍電腦戰術", "kmt", `機場空軍圈發現未暴露紅軍長軌 <b>${airReconTgt.r.name}</b> ➔ 發動【7. 空軍偵察】！`);
-        this.actionAirRecon(airReconTgt.r.id, airReconTgt.rh);
-        return;
-      }
-
-      // Priority 4: Smart On-Board Scout deployment (uncover unspotted Red <= 2 hexes, or free-keep Scout on chokepoint!)
-      if (this.aiDeploySmartScout("kmt", redTFs)) {
-        return;
-      }
-
-      // Priority 4.5 (v5.0): KMT Station Reorg — Merge truly battered co-located columns, Split strong blocking force (once!), Build Pillbox on key choke, or Recruit in Town!
-      if (keeps < 2) {
-        // Merge truly battered co-located same-stick KMT Stations (<=2 cubes & not freshly split this cycle!)
-        for (const a of kmtTFs) {
-          if (!this.isStation(a) || a.cubes > 2 || a.splitTurnHandover === st.handoverCount) continue;
-          const partner = kmtTFs.find((b) => b.id !== a.id && b.splitTurnHandover !== st.handoverCount && this.canMergeTF(a.id, b.id).ok);
-          if (partner) {
+        pool.push({
+          score: 16.5 + airReconTgt.airMod * 2.0 + (airReconTgt.r.isHQ ? 4 : 0) + docBias.air,
+          run: () => {
             this.setStepCommentary({
               side: "kmt",
-              category: "整編合兵",
-              actionChoice: `於 ${hexLabel(a.hexes[0])} 將殘部【${a.name}】（${a.cubes} 塊）併入【${partner.name}】（${partner.cubes} 塊）合兵整編（保留主動權）！`,
-              actionPurpose: `兩支同色兵力收束點受損分散易遭紅軍各個擊破，合兵後可集中木塊形成高戰力主力梯隊！`,
-              focusHex: a.hexes[0],
+              category: "空軍偵察",
+              actionChoice: `［${docLbl}］自機場起飛偵察 ${hexLabel(airReconTgt.rh)} 之紅軍長軌【${airReconTgt.r.name}】（空援 ＋${airReconTgt.airMod}）！`,
+              actionPurpose: `利用機場空偵先行掛上「情報」標記，啟動「空偵 ➔ 情報鎖定 ➔ 圍殲」連環圍剿！`,
+              focusHex: airReconTgt.rh,
             });
-            this.actionMergeTF(a.id, partner.id);
-            st.aiConsecutiveKeeps = keeps + 1;
-            return;
-          }
-        }
-        // Split a very strong KMT Station (>=8 cubes, never split before) when KMT has <=3 active columns to widen encirclement net!
-        if (kmtTFs.length <= 3) {
-          const bigK = kmtTFs.find((k) => this.isStation(k) && !k.splitDone && k.cubes >= 8 && this.canSplitTF(k).ok);
-          if (bigK) {
-            const spAmt = 3;
+            this.actionAirRecon(airReconTgt.r.id, airReconTgt.rh);
+            return true;
+          },
+        });
+      }
+
+      // Option 4 (Freer v5.1!): Build Pillbox on ANY named city/town or mountain pass within 9 hexes of Red (or provincial capital!)
+      const majorHubs = new Set(["1610", "0515", "1602", "1304", "1104", "1708", "1707", "0808", "1508", "1308", "1206", "0410", "0406", "2508", "2407"]);
+      const pillCands = kmtTFs
+        .filter((k) => {
+          if (!this.canBuildPillbox(k).ok) return false;
+          const hid = k.hexes[0];
+          const minR = Math.min(...redTFs.map((r) => Math.min(...r.hexes.map((rh) => hexGridDistance(hid, rh)))));
+          return majorHubs.has(hid) || HEXES[hid].pass || minR <= 9;
+        })
+        .sort((a, b) => {
+          const ha = a.hexes[0];
+          const hb = b.hexes[0];
+          const sa = (majorHubs.has(ha) ? 4 : 0) + (HEXES[ha].pass ? 3 : 0);
+          const sb = (majorHubs.has(hb) ? 4 : 0) + (HEXES[hb].pass ? 3 : 0);
+          return sb - sa;
+        });
+      if (pillCands.length > 0) {
+        const pk = pillCands[0];
+        const hid = pk.hexes[0];
+        const isMajor = majorHubs.has(hid) || HEXES[hid].pass;
+        pool.push({
+          score: 14.5 + (isMajor ? 4.0 : 1.5) + docBias.pillbox - st.markers.pillboxes.size * 1.4,
+          run: () => {
             this.setStepCommentary({
               side: "kmt",
-              category: "整編分兵",
-              actionChoice: `令重兵縱隊【${bigK.name}】（${bigK.cubes} 塊）於 ${hexLabel(bigK.hexes[0])} 分遣出 ${spAmt} 塊偏師（保留主動權）！`,
-              actionPurpose: `原本單一重兵縱隊過於笨重（移動力低），分出一支輕快 3 塊堵截分遣隊能分頭封鎖要道與渡口，擴大合圍正面！`,
-              focusHex: bigK.hexes[0],
+              category: "構築碉堡",
+              actionChoice: `［${docLbl}］令【${pk.name}】提前於 ${hexLabel(hid)} 構築【國軍碉堡群】！`,
+              actionPurpose: `依碉堡封鎖戰略搶先強化要鎮／關隘防禦，日後於此格迎戰紅軍將額外獲得碉堡掩護 －1（可疊加關隘達 －2）！`,
+              focusHex: hid,
             });
-            this.actionSplitTF(bigK.id, spAmt);
-            st.aiConsecutiveKeeps = keeps + 1;
-            return;
-          }
-        }
-      }
-      // Build Pillbox on key city or mountain pass when Red is within 4 hexes!
-      const keyFortHexes = new Set(["1707", "1708", "1610", "0515", "1508", "1308", "1406", "0410", "0406", "1304", "1602"]);
-      const pillCand = kmtTFs.find((k) => {
-        if (!this.canBuildPillbox(k).ok) return false;
-        const hid = k.hexes[0];
-        const isKey = keyFortHexes.has(hid) || HEXES[hid].pass;
-        if (!isKey) return false;
-        return redTFs.some((r) => r.hexes.some((rh) => hexGridDistance(hid, rh) <= 4));
-      });
-      if (pillCand) {
-        const hid = pillCand.hexes[0];
-        this.setStepCommentary({
-          side: "kmt",
-          category: "構築碉堡",
-          actionChoice: `令【${pillCand.name}】於要衝 ${hexLabel(hid)} 執行【構築碉堡群】！`,
-          actionPurpose: `紅軍已逼近此處 4 格內，搶先於重鎮／關隘築起永久碉堡群可於日後野戰額外獲得碉堡掩護 －1（疊加關隘最高 －2），穩固防線！`,
-          focusHex: hid,
+            this.actionBuildPillbox(pk.id);
+            return true;
+          },
         });
-        this.actionBuildPillbox(pillCand.id);
-        return;
       }
-      // Town Recruit for injured KMT Station in unrecruited enemy-free town
-      const kRecruitCand = kmtTFs.find((k) => k.cubes <= 5 && this.canRecruitAtTown(k).ok);
+
+      // Option 5 (Freer v5.1!): KMT Town Recruit (保安團整補) in any safe unrecruited town
+      const kRecruitCand = kmtTFs
+        .filter((k) => this.canRecruitAtTown(k).ok && k.cubes <= (doc === "cautious" ? 8 : 6))
+        .sort((a, b) => a.cubes - b.cubes)[0];
       if (kRecruitCand) {
         const hid = kRecruitCand.hexes[0];
-        this.setStepCommentary({
-          side: "kmt",
-          category: "保安團整補",
-          actionChoice: `令受損之【${kRecruitCand.name}】（${kRecruitCand.cubes} 塊）於 ${hexLabel(hid)} 執行【地方保安團整補】（＋1 塊）！`,
-          actionPurpose: `該縱隊兵力偏薄且正穩駐未曾整補之城鎮，就地徵調保安團補充 1 顆兵力木塊以強化圍剿持久戰力！`,
-          focusHex: hid,
+        pool.push({
+          score: 14.0 + Math.max(0, 7 - kRecruitCand.cubes) * 1.5 + docBias.recruit,
+          run: () => {
+            this.setStepCommentary({
+              side: "kmt",
+              category: "保安團整補",
+              actionChoice: `［${docLbl}］令【${kRecruitCand.name}】（${kRecruitCand.cubes} 塊）於 ${hexLabel(hid)} 執行【地方保安團整補】（＋1 塊）！`,
+              actionPurpose: `趁收束點駐守未整補之城鎮就地補充 1 顆兵力木塊，拉開對紅軍的消耗戰優勢！`,
+              focusHex: hid,
+            });
+            this.actionTownRecruit(kRecruitCand.id);
+            return true;
+          },
         });
-        this.actionTownRecruit(kRecruitCand.id);
-        return;
       }
 
-      // Priority 5: Sc#03 Sichuan East Push toward 1406 古藺 if close
+      // Option 6 (Freer v5.1!): True Split (ALL 12 scenarios up to 8 columns, NO length <= 3 hardlock!) & Merge
+      if (keeps < 2) {
+        const kSplits = st.stats.kmtSplitsDone || 0;
+        const bigK =
+          kSplits < 3
+            ? kmtTFs
+                .filter((k) => this.isStation(k) && k.cubes >= (doc === "blitz" ? 6 : 7) && k.splitTurnHandover !== st.handoverCount && this.canSplitTF(k).ok)
+                .sort((a, b) => b.cubes - a.cubes)[0]
+            : null;
+        if (bigK) {
+          const spAmt = bigK.cubes >= 10 ? 4 : bigK.cubes >= 7 ? 3 : 2;
+          pool.push({
+            score: 14.2 + (bigK.cubes - 6) * 1.1 + docBias.split - kSplits * 2.0,
+            run: () => {
+              this.setStepCommentary({
+                side: "kmt",
+                category: "整編分兵",
+                actionChoice: `［${docLbl}］令重兵縱隊【${bigK.name}】（${bigK.cubes} 塊）於 ${hexLabel(bigK.hexes[0])} 分遣出 ${spAmt} 塊堵截支隊（保留主動權）！`,
+                actionPurpose: `將龐大慢速兵團拆出輕快偏師，可同步封堵多個渡口、關隘或雙路夾擊紅軍長軌！`,
+                focusHex: bigK.hexes[0],
+              });
+              this.actionSplitTF(bigK.id, spAmt);
+              st.aiConsecutiveKeeps = keeps + 1;
+              return true;
+            },
+          });
+        }
+        for (const a of kmtTFs) {
+          if (!this.isStation(a) || a.cubes > 3 || a.splitTurnHandover === st.handoverCount) continue;
+          const partner = kmtTFs.find((b) => b.id !== a.id && b.splitTurnHandover !== st.handoverCount && this.canMergeTF(a.id, b.id).ok);
+          if (partner) {
+            pool.push({
+              score: 16.5 + (4 - a.cubes) * 1.5,
+              run: () => {
+                this.setStepCommentary({
+                  side: "kmt",
+                  category: "整編合兵",
+                  actionChoice: `［${docLbl}］於 ${hexLabel(a.hexes[0])} 將殘部【${a.name}】（${a.cubes} 塊）併入【${partner.name}】（${partner.cubes} 塊）合兵集結（保權）！`,
+                  actionPurpose: `集中同格分散受損兵力避免遭紅軍各個擊破，重組主力鐵拳！`,
+                  focusHex: a.hexes[0],
+                });
+                this.actionMergeTF(a.id, partner.id);
+                st.aiConsecutiveKeeps = keeps + 1;
+                return true;
+              },
+            });
+            break;
+          }
+        }
+      }
+
+      // Option 7: Smart Scout Deployment
+      const kScoutLegal = this.getLegalScoutDeployHexes("kmt");
+      if (kScoutLegal.length > 0) {
+        const hitS = kScoutLegal.find((x) => x.enemyUnspotted) || kScoutLegal.find((x) => x.hasEnemyTraj);
+        const canFreeS = this.getScoutSet("kmt").size < this.getScoutCap("kmt") && !st.freeScoutKeepUsed && keeps < 3;
+        if (hitS || canFreeS) {
+          pool.push({
+            score: (hitS ? 18.0 : 14.0) + docBias.scout,
+            run: () => this.aiDeploySmartScout("kmt", redTFs),
+          });
+        }
+      }
+
+      // Option 8: Sc#03 Sichuan East Completion
       if (scNum === 3) {
         const eastCand = [...kmtTFs].sort((a, b) => hexGridDistance(a.hexes[a.hexes.length - 1], "1406") - hexGridDistance(b.hexes[b.hexes.length - 1], "1406"))[0];
         if (eastCand && eastCand.hexes.includes("1406") && eastCand.intelHexes.length === 0 && this.getStickCount(eastCand) <= 6) {
-          st.actionCount++;
-          this.setStepCommentary({
-            side: "kmt",
-            category: "戰略東調",
-            actionChoice: `川軍【${eastCand.name}】於 1406 古藺宣告完成東調黔北任務！`,
-            actionPurpose: `該縱隊已進抵古藺且軌跡精簡無情報，若紅軍奪權攔截失敗即可完成東調並大幅拉低紅方淨分（－3 分）！`,
-            focusHex: "1406",
+          pool.push({
+            score: 36,
+            run: () => {
+              st.actionCount++;
+              this.setStepCommentary({
+                side: "kmt",
+                category: "戰略東調",
+                actionChoice: `［${docLbl}］川軍【${eastCand.name}】於 1406 古藺宣告完成東調黔北任務！`,
+                actionPurpose: `該縱隊已進抵古藺且軌跡精簡無情報，若紅軍奪權攔截失敗即可完成東調並拉低紅方淨分（－3 分）！`,
+                focusHex: "1406",
+              });
+              this.promptInitiative("SI", `攔截 ${eastCand.name} 東調古藺`, {
+                isSichuanEastAttempt: true,
+                completionTfId: eastCand.id,
+                completionHex: "1406",
+              });
+              return true;
+            },
           });
-          this.log("國軍電腦戰術", "kmt", `<b>${eastCand.name}</b> 搶抵 <b>1406 古藺</b> 宣告完成東調黔北！紅方可擲奪權攔截！`);
-          this.promptInitiative("SI", `攔截 ${eastCand.name} 東調古藺`, {
-            isSichuanEastAttempt: true,
-            completionTfId: eastCand.id,
-            completionHex: "1406",
-          });
-          return;
         }
       }
 
-      // Priority 6: Sweep co-located unspotted Red Trajectory when total trajectory count is favorable!
+      // Option 9: Sweep co-located Red Trajectory
       let bestSweep = null;
       for (const k of kmtTFs) {
         for (const r of redTFs) {
@@ -5927,48 +6042,82 @@
           const totalSticks = this.getStickCount(k) + this.getStickCount(r);
           const airB = this.getAirSupportMod("kmt", sh);
           const scoutB = st.markers.scoutsKmt.has(sh) ? 1 : 0;
-          if (totalSticks <= 14 || airB >= 2 || scoutB > 0 || r.contactHex === sh) {
+          if (totalSticks <= 15 || airB >= 2 || scoutB > 0 || r.contactHex === sh) {
             const scv = (16 - totalSticks) + airB * 2 + scoutB * 2 + (r.isHQ ? 4 : 0);
             if (!bestSweep || scv > bestSweep.scv) bestSweep = { k, r, sh, scv, totalSticks, airB, scoutB };
           }
         }
       }
-      if (bestSweep && (keeps >= 1 || bestSweep.scv >= 4)) {
-        this.setStepCommentary({
-          side: "kmt",
-          category: "搜索包抄",
-          actionChoice: `令【${bestSweep.k.name}】於 ${hexLabel(bestSweep.sh)} 對紅軍長軌【${bestSweep.r.name}】發動【5. 搜索包抄】！`,
-          actionPurpose: `雙方於該格交會且合計航跡僅 ${bestSweep.totalSticks} 根${bestSweep.airB ? `、享空援 ＋${bestSweep.airB}` : ""}${
-            bestSweep.scoutB ? "、有偵察兵嚮導 ＋1" : ""
-          }，發動搜索可壓縮或截斷紅軍軌跡、甚至直接目視收束為圓柱！`,
-          focusHex: bestSweep.sh,
+      if (bestSweep && (keeps >= 1 || bestSweep.scv >= 3)) {
+        pool.push({
+          score: 12.5 + bestSweep.scv * 0.8 + docBias.sweep,
+          run: () => {
+            this.setStepCommentary({
+              side: "kmt",
+              category: "搜索包抄",
+              actionChoice: `［${docLbl}］令【${bestSweep.k.name}】於 ${hexLabel(bestSweep.sh)} 對紅軍長軌【${bestSweep.r.name}】發動【5. 搜索包抄】！`,
+              actionPurpose: `雙方交會合計航跡僅 ${bestSweep.totalSticks} 根${bestSweep.airB ? `、享空援 ＋${bestSweep.airB}` : ""}${
+                bestSweep.scoutB ? "、有偵察兵嚮導 ＋1" : ""
+              }，藉搜索截斷壓縮敵蹤或直接目視釘成圓柱！`,
+              focusHex: bestSweep.sh,
+            });
+            this.actionSweep(bestSweep.k.id, bestSweep.r.id, bestSweep.sh);
+            return true;
+          },
         });
-        this.log("國軍電腦戰術", "kmt", `<b>${bestSweep.k.name}</b> 於 <b>${hexLabel(bestSweep.sh)}</b> 與紅軍長軌重疊 ➔ 發動【5. 搜索包抄】壓縮敵蹤！`);
-        this.actionSweep(bestSweep.k.id, bestSweep.r.id, bestSweep.sh);
-        return;
       }
 
-      // Priority 7: Plot Long Intercept Trajectory (keeps Initiative up to 3 moves!)
-      const pair = nearestPair(true);
+      // Option 10: Flexible Multi-Column Intercept / Cut-Off Plotting (up to 2 distinct movers!)
       if (keeps < 3 && pair) {
         const movers = [...kmtTFs]
-          .filter((k) => this.getStickCount(k) <= 11 && !k.hexes.includes(pair.ph))
+          .filter((k) => this.getStickCount(k) <= 11)
           .sort((a, b) => this.getStickCount(a) - this.getStickCount(b));
-        const mover = movers[0];
-        if (mover && this.aiPlotTrajectoryToward(mover, pair.ph, false, Math.min(7, 15 - this.getStickCount(mover)))) {
-          this.setStepCommentary({
-            side: "kmt",
-            category: "行軍佈勢",
-            actionChoice: `令【${mover.name}】免花移動力鋪設追擊木條，向紅軍【${pair.p.name}】所在之 ${hexLabel(pair.ph)} 方向逼近（目前 ${mover.hexes.length}/15 根）。`,
-            actionPurpose: `行軍佈勢既不消耗移動力又能保留主動權，藉此張開合圍網跨過要道、封堵紅軍主力去路，為下步偵察或搜索包抄創造同格交會條件！`,
-            focusHex: mover.hexes[mover.hexes.length - 1] || pair.ph,
+        const brkGoals = st.scenario.structured.breakoutHexes || st.scenario.structured.goalCities || [];
+        let addedPlots = 0;
+        for (const mover of movers) {
+          if (addedPlots >= 2) break;
+          // Alternate between direct pursuit (pair.ph) and blocking Red's breakout/city objective!
+          let targetHex = pair.ph;
+          let tagDesc = `追擊紅軍【${pair.p.name}】`;
+          if (addedPlots === 1 && brkGoals.length > 0 && !mover.hexes.includes(brkGoals[0])) {
+            targetHex = brkGoals[0];
+            tagDesc = `搶先卡死戰略要衝 ${hexLabel(targetHex)}`;
+          }
+          if (mover.hexes.includes(targetHex)) continue;
+          const m = mover;
+          const th = targetHex;
+          const td = tagDesc;
+          pool.push({
+            score: 14.2 - addedPlots * 0.8 + (this.isStation(m) ? 1.5 : 0) + (doc === "blitz" ? 2.0 : 0),
+            run: () => {
+              if (this.aiPlotTrajectoryToward(m, th, false, Math.min(7, 15 - this.getStickCount(m)))) {
+                this.setStepCommentary({
+                  side: "kmt",
+                  category: "行軍佈勢",
+                  actionChoice: `［${docLbl}］令【${m.name}】免花移動力鋪設木條，${td}（目前 ${m.hexes.length}/15 根、保權）。`,
+                  actionPurpose: `自由調動多路兵力展開分進合圍，壓縮紅軍機動走廊並爭取下步交會包抄機會！`,
+                  focusHex: m.hexes[m.hexes.length - 1] || th,
+                });
+                st.aiConsecutiveKeeps = keeps + 1;
+                return true;
+              }
+              return false;
+            },
           });
-          st.aiConsecutiveKeeps = keeps + 1;
-          return;
+          addedPlots++;
         }
       }
 
-      // Priority 8: Smart Pass / All-Pass (use Chiang Kai-shek All-Pass if >=3 KMT trails are stretched!)
+      // Execute chosen dynamic action from the pool!
+      if (pool.length > 0) {
+        const picked = this.pickWeightedAction(pool, 2.8);
+        if (picked && picked.run() !== false) return;
+        for (const alt of pool) {
+          if (alt !== picked && alt.run() !== false) return;
+        }
+      }
+
+      // Fallback: Smart Pass / Chiang Kai-shek All-Pass
       const longTrajs = kmtTFs.filter((k) => !this.isStation(k) && k.hexes.length >= 8);
       if (longTrajs.length >= 3 && this.canUseSkill("kmt", "蔣介石")) {
         st.leaderUses["蔣介石"]--;
@@ -5976,11 +6125,10 @@
         this.setStepCommentary({
           side: "kmt",
           category: "將領特技",
-          actionChoice: `發動總部特技【蔣介石・全軍收攏】，一次對全場 ${allTrajs.length} 支國軍長軌執行時間推移並移交主動權！`,
-          actionPurpose: `場上已有 ${longTrajs.length} 支國軍縱隊拉得過長（≥8 根），單隊收攏太慢；發動全軍收攏能同步壓短各路追兵軌跡並向紅軍方向靠攏！`,
+          actionChoice: `［${docLbl}］發動總部特技【蔣介石・全軍收攏】，一次收縮全場 ${allTrajs.length} 支國軍長軌並移交主動權！`,
+          actionPurpose: `多路追兵軌跡過長，統一收攏各部向紅軍方向靠攏以重整下波攻勢！`,
           focusHex: pair ? pair.ph : null,
         });
-        this.log("國軍電腦戰術", "kmt", `<b>蔣介石【全軍收攏】</b>發動！一次收攏全場 ${allTrajs.length} 支國軍長軌並移交主動權！`);
         for (const kt of allTrajs) {
           this.autoResolveTimeLapse(kt, "蔣介石全軍收攏", pair ? pair.ph : null);
         }
@@ -5992,7 +6140,7 @@
         pair ? pair.ph : null,
         "國軍電腦休整收攏防線",
         pair
-          ? `前線尚無必勝圍殲機會且連續佈勢已達節奏上限，優先收縮最長追擊軌跡並朝紅軍【${pair.p.name}】（${hexLabel(pair.ph)}）收攏，壓低航跡總數以利下波包抄。`
+          ? `［${docLbl}］優先收縮最長追擊軌跡並朝紅軍【${pair.p.name}】（${hexLabel(pair.ph)}）收攏，壓低航跡總數以利下波包抄。`
           : null
       );
     }
@@ -6004,13 +6152,25 @@
       const scStruct = st.scenario.structured;
       const breakouts = scStruct.breakoutHexes || [];
       const goalCities = scStruct.goalCities || [];
+      const doc = this.getSideDoctrine("red"); // "maneuver" | "aggressive" | "elusive"
+      const docLbl = this.getDoctrineLabel("red", doc);
+      const docBias = {
+        engage: doc === "aggressive" ? 5.5 : doc === "elusive" ? -2.5 : 1.5,
+        split: doc === "maneuver" ? 4.5 : doc === "elusive" ? 2.5 : 1.5,
+        pontoon: doc === "maneuver" ? 4.0 : doc === "elusive" ? 2.5 : 2.0,
+        recruit: doc === "elusive" ? 3.5 : doc === "maneuver" ? 2.8 : 1.5,
+        erju: doc === "maneuver" ? 3.0 : doc === "elusive" ? 3.5 : 2.0,
+        shed: doc === "elusive" ? 4.5 : doc === "maneuver" ? 1.5 : -1.0,
+      };
 
-      const pickRedGoalFor = (tf) => {
-        if (tf.hasBaggage && !st.zhaxiDone) return "1206";
+      const pickRedGoalsFor = (tf) => {
+        const out = [];
+        if (tf.hasBaggage && !st.zhaxiDone) out.push("1206");
         if (st.markers.rv.size > 0 && (scNum === 1 || scNum === 3 || scNum === 5 || scNum === 9)) {
-          const rvArr = [...st.markers.rv];
-          rvArr.sort((a, b) => hexGridDistance(tf.hexes[tf.hexes.length - 1], a) - hexGridDistance(tf.hexes[tf.hexes.length - 1], b));
-          if (scNum !== 1 || st.markers.rvRemovedCount < 1) return rvArr[0];
+          const rvArr = [...st.markers.rv].sort(
+            (a, b) => hexGridDistance(tf.hexes[tf.hexes.length - 1], a) - hexGridDistance(tf.hexes[tf.hexes.length - 1], b)
+          );
+          if (scNum !== 1 || st.markers.rvRemovedCount < 1) out.push(...rvArr);
         }
         if ([2, 8, 9, 11].includes(scNum) && st.markers.boats.size === 0) {
           const wantRiver = scNum === 9 ? "長江" : "金沙";
@@ -6025,27 +6185,28 @@
             )[0];
             const d0 = hexGridDistance(tf.hexes[tf.hexes.length - 1], bestF.pair[0]);
             const d1 = hexGridDistance(tf.hexes[tf.hexes.length - 1], bestF.pair[1]);
-            return d0 <= d1 ? bestF.pair[0] : bestF.pair[1];
+            out.push(d0 <= d1 ? bestF.pair[0] : bestF.pair[1]);
           }
         }
-        const pool = breakouts.length > 0 ? breakouts : goalCities.length > 0 ? goalCities : ["1708"];
-        return [...pool].sort(
-          (a, b) => hexGridDistance(tf.hexes[tf.hexes.length - 1], a) - hexGridDistance(tf.hexes[tf.hexes.length - 1], b)
-        )[0];
+        const poolH = [...breakouts, ...goalCities];
+        if (poolH.length === 0) poolH.push("1708");
+        poolH.sort((a, b) => hexGridDistance(tf.hexes[tf.hexes.length - 1], a) - hexGridDistance(tf.hexes[tf.hexes.length - 1], b));
+        for (const h of poolH) if (!out.includes(h)) out.push(h);
+        return out;
       };
+      const pickRedGoalFor = (tf) => pickRedGoalsFor(tf)[0];
 
-      // Priority 1: Execute Immediate Victory / Milestone Actions (Breakout, Zhaxi Reorg, RV, Seize Boats)!
+      // Immediate Victory / Milestone Actions (Breakout, Zhaxi Reorg, RV, Seize Boats)!
       for (const r of redTFs) {
         const brkChk = this.canAttemptBreakout(r);
         if (brkChk.ok) {
           this.setStepCommentary({
             side: "red",
             category: "戰略突圍",
-            actionChoice: `令【${r.name}】於 ${hexLabel(brkChk.hitHex)} 宣告【9. 戰略突圍】！`,
-            actionPurpose: `該縱隊已進抵本劇本指定突圍出口且木條精簡（${this.getStickCount(r)} 根 ≤ 6）無情報掛鉤；只要國軍奪權攔截失敗即可成功突圍得分並保留主動權！`,
+            actionChoice: `［${docLbl}］令【${r.name}】於 ${hexLabel(brkChk.hitHex)} 宣告【9. 戰略突圍】！`,
+            actionPurpose: `該縱隊已進抵突圍出口且木條精簡（${this.getStickCount(r)} 根 ≤ 6）無情報掛鉤；只要國軍奪權攔截失敗即可成功突圍得分並保留主動權！`,
             focusHex: brkChk.hitHex,
           });
-          this.log("紅軍電腦戰術", "red", `<b>${r.name}</b> 已進抵突圍出口且軌跡精簡無情報 ➔ 立即宣告【9. 戰略突圍】！`);
           this.actionBreakout(r.id);
           return;
         }
@@ -6055,8 +6216,8 @@
             this.setStepCommentary({
               side: "red",
               category: "整編會合",
-              actionChoice: `令軍委縱隊【${r.name}】於 1206 扎西執行【3. 扎西整編】！`,
-              actionPurpose: `卸除「大搬家輜重」後，軍委時間推移移動力將由 2 點暴增至輕裝高速，並立即取得戰役里程碑高分且保留主動權！`,
+              actionChoice: `［${docLbl}］令軍委縱隊【${r.name}】於 1206 扎西執行【3. 扎西整編】！`,
+              actionPurpose: `卸除「大搬家輜重」後，軍委移動力立即大幅暴增並賺取戰役里程碑高分（保留主動權）！`,
               focusHex: "1206",
             });
             this.actionZhaxiReorg(r.id);
@@ -6067,8 +6228,8 @@
             this.setStepCommentary({
               side: "red",
               category: "整編會合",
-              actionChoice: `令【${r.name}】於 ${hexLabel(hid)} 啟動【會合點】任務！`,
-              actionPurpose: `該隊已以收束點穩駐會合點，啟動後可直接賺取紅方淨分／補給擴紅並解鎖後續突圍條件！`,
+              actionChoice: `［${docLbl}］令【${r.name}】於 ${hexLabel(hid)} 啟動【會合點】任務！`,
+              actionPurpose: `穩駐會合點可直接賺取紅方淨分／補給擴紅並解鎖後續突圍條件！`,
               focusHex: hid,
             });
             this.actionTriggerRV(r.id);
@@ -6083,8 +6244,8 @@
             this.setStepCommentary({
               side: "red",
               category: "整編會合",
-              actionChoice: `令【${r.name}】於 ★${sealedF.name}（${hexLabel(hid)}）執行【奪取渡船】${useChen ? "（發動陳賡奇襲奪船特技！）" : "（擲紅藍雙骰 ≥ 6）"}！`,
-              actionPurpose: `大江封鎖渡口非奪船不可跨越，拿下渡船標記即可為全軍打開北渡天險的生路並保留主動權！`,
+              actionChoice: `［${docLbl}］令【${r.name}】於 ★${sealedF.name}（${hexLabel(hid)}）執行【奪取渡船】${useChen ? "（陳賡特技必成）" : ""}！`,
+              actionPurpose: `大江封鎖渡口非奪船不可跨越，拿下渡船標記即可為全軍打開北渡天險的生路！`,
               focusHex: hid,
             });
             this.actionSeizeBoats(r.id, sealedF.key, useChen);
@@ -6094,7 +6255,7 @@
         }
       }
 
-      // Priority 1.5: Red HQ Emergency Evasion — NEVER leave HQ sitting as an exposed 0-stick Station under KMT airbases or pursuit!
+      // Red HQ Emergency Evasion if sitting exposed under KMT airbases or nearby pursuit
       const hq = redTFs.find((r) => r.isHQ);
       if (hq && this.isStation(hq) && keeps < 3) {
         const curH = hq.hexes[0];
@@ -6103,13 +6264,12 @@
         if (kmtNear || underAir) {
           let escapeGoal = pickRedGoalFor(hq);
           if (!escapeGoal || escapeGoal === curH || this.getAirSupportMod("kmt", escapeGoal) >= 2) {
-            // Pick a safe mountain/fog hex 5-7 steps away from KMT airbases & KMT columns!
             const safeCand = Object.values(HEXES)
               .filter((hx) => hx.id !== curH && !hx.air && !st.markers.militia.has(hx.id))
               .map((hx) => {
                 const dFromHq = hexGridDistance(curH, hx.id);
                 if (dFromHq < 4 || dFromHq > 8) return null;
-                const minKmt = Math.min(...kmtTFs.map((k) => Math.min(...kmtTFs.length ? k.hexes.map((kh) => hexGridDistance(hx.id, kh)) : [9])));
+                const minKmt = Math.min(...kmtTFs.map((k) => Math.min(...(kmtTFs.length ? k.hexes.map((kh) => hexGridDistance(hx.id, kh)) : [9]))));
                 const airPen = this.getAirSupportMod("kmt", hx.id) * 2.5;
                 const fogBonus = hx.fog ? 3 : hx.lv >= 4 ? 1.5 : 0;
                 const goalDist = escapeGoal ? hexGridDistance(hx.id, escapeGoal) * 0.45 : 0;
@@ -6123,10 +6283,8 @@
             this.setStepCommentary({
               side: "red",
               category: "行軍佈勢",
-              actionChoice: `緊急掩護軍委中樞【${hq.name}】脫離暴露圓柱狀態，向 ${hexLabel(escapeGoal)} 鋪設 ${hq.hexes.length} 根隱蔽長軌（保留主動權）！`,
-              actionPurpose: `${
-                underAir ? "軍委圓柱正處於國軍機場空襲圈內且 0 根木條極易遭轟炸重創" : "國軍追兵已逼近軍委收束點 3 格內"
-              }，立即展開長軌拉高敵軍搜索與空襲的航跡門檻，化實為虛保衛中樞安全！`,
+              actionChoice: `［${docLbl}］緊急掩護軍委中樞【${hq.name}】脫離暴露圓柱，向 ${hexLabel(escapeGoal)} 鋪設 ${hq.hexes.length} 根隱蔽長軌（保權）！`,
+              actionPurpose: `${underAir ? "軍委圓柱正處於國軍空襲圈內" : "國軍追兵逼近 3 格內"}，立即展開長軌化實為虛保衛中樞安全！`,
               focusHex: hq.hexes[hq.hexes.length - 1] || escapeGoal,
             });
             st.aiConsecutiveKeeps = keeps + 1;
@@ -6135,124 +6293,170 @@
         }
       }
 
-      // Priority 2: Black Guerrilla Ambush or Opportunistic Lin/Peng Strike on weak exposed KMT Station!
+      // Dynamic Tactical Utility Pool for Red!
+      const pool = [];
+
+      // Option 1: Black Guerrilla Ambush
       for (const g of redTFs.filter((r) => r.stick === "black")) {
         for (const k of kmtTFs) {
           const sh = g.hexes.find((h) => k.hexes.includes(h) && (this.isStation(k) || k.intelHexes.includes(h) || k.contactHex === h));
           if (sh) {
-            this.setStepCommentary({
-              side: "red",
-              category: "游擊伏擊",
-              actionChoice: `令黑木條游擊隊【${g.name}】於 ${hexLabel(sh)} 伏擊【${k.name}】！`,
-              actionPurpose: `目標已處於暴露圓柱或附有情報標記，符合隱密伏擊條件；趁機消耗敵方兵力木塊並掛上接觸標記拖住國軍腳步！`,
-              focusHex: sh,
+            pool.push({
+              score: 22.5 + docBias.engage * 0.4,
+              run: () => {
+                this.setStepCommentary({
+                  side: "red",
+                  category: "游擊伏擊",
+                  actionChoice: `［${docLbl}］令黑木條游擊隊【${g.name}】於 ${hexLabel(sh)} 伏擊【${k.name}】！`,
+                  actionPurpose: `目標已處於暴露圓柱或帶情報，發動高山隱密伏擊消耗國軍兵力木塊並掛上接觸標記！`,
+                  focusHex: sh,
+                });
+                this.actionGuerrilla(g.id, k.id, sh, "ambush", false);
+                return true;
+              },
             });
-            this.log("紅軍電腦戰術", "red", `游擊隊 <b>${g.name}</b> 於 <b>${hexLabel(sh)}</b> 逮住破綻 ➔ 發動【8. 游擊伏擊】！`);
-            this.actionGuerrilla(g.id, k.id, sh, "ambush", false);
-            return;
+            break;
           }
         }
       }
 
-      const weakKmtSt = kmtTFs.find(
-        (k) => this.isStation(k) && (k.cubes <= 5 || goalCities.includes(k.hexes[0]))
-      );
-      if (weakKmtSt) {
-        const kh = weakKmtSt.hexes[0];
-        const strongRed = redTFs.find((r) => !r.isHQ && r.cubes >= weakKmtSt.cubes && r.hexes.includes(kh));
+      // Option 2: Engage exposed KMT Station
+      for (const k of kmtTFs.filter((x) => this.isStation(x))) {
+        const kh = k.hexes[0];
+        const strongRed = redTFs
+          .filter((r) => !r.isHQ && r.hexes.includes(kh) && r.cubes + (doc === "aggressive" ? 2 : 0) >= k.cubes)
+          .sort((a, b) => b.cubes - a.cubes)[0];
         if (strongRed) {
-          this.setStepCommentary({
-            side: "red",
-            category: "圍殲交戰",
-            actionChoice: `令紅軍主力【${strongRed.name}】（${strongRed.cubes} 塊）對暴露於 ${hexLabel(kh)} 之【${weakKmtSt.name}】（${weakKmtSt.cubes} 塊）發動【6. 圍殲交戰】！`,
-            actionPurpose: `敵軍孤軍收束於關鍵要點且兵力不占優勢，發動運動戰殲擊可拔除其木塊、奪取要衝並賺取高額戰果分數！`,
-            focusHex: kh,
+          pool.push({
+            score: 18.5 + (strongRed.cubes - k.cubes) * 1.8 + (goalCities.includes(kh) ? 4 : 0) + docBias.engage,
+            run: () => {
+              this.setStepCommentary({
+                side: "red",
+                category: "圍殲交戰",
+                actionChoice: `［${docLbl}］令紅軍主力【${strongRed.name}】（${strongRed.cubes} 塊）於 ${hexLabel(kh)} 猛攻暴露國軍【${k.name}】（${k.cubes} 塊）！`,
+                actionPurpose: `敵軍孤軍收束為圓柱，趁勢發動運動戰圍殲拔除敵方木塊並奪取要衝！`,
+                focusHex: kh,
+              });
+              this.actionEngage(strongRed.id, k.id, kh);
+              return true;
+            },
           });
-          this.log("紅軍電腦戰術", "red", `主力 <b>${strongRed.name}</b> 兵力佔優 ➔ 對暴露守軍 <b>${weakKmtSt.name}@${hexLabel(kh)}</b> 發動【6. 圍殲交戰】！`);
-          this.actionEngage(strongRed.id, weakKmtSt.id, kh);
-          return;
+          break;
         }
       }
 
-      const spottedKmt = kmtTFs.find((k) => !this.isStation(k) && k.intelHexes.length > 0 && (k.cubes <= 6 || scNum === 4 || scNum === 5));
-      if (spottedKmt && keeps >= 1) {
+      // Option 3: Signals lock on spotted KMT Trajectory
+      const spottedKmt = kmtTFs.find((k) => !this.isStation(k) && k.intelHexes.length > 0 && (k.cubes <= 7 || scNum === 4 || scNum === 5 || doc === "aggressive"));
+      if (spottedKmt) {
         const ih = spottedKmt.intelHexes[spottedKmt.intelHexes.length - 1];
-        this.setStepCommentary({
-          side: "red",
-          category: "情報鎖定",
-          actionChoice: `對附有情報標記的國軍【${spottedKmt.name}】於 ${hexLabel(ih)} 發動【4. 情報鎖定】！`,
-          actionPurpose: `強迫國軍追兵軌跡收束釘死在 ${hexLabel(ih)}，既可打亂其包圍網部署，也替紅軍主力創造反打圍殲的契機！`,
-          focusHex: ih,
+        pool.push({
+          score: 16.5 + (keeps >= 1 ? 2.5 : 0) + docBias.engage * 0.5,
+          run: () => {
+            this.setStepCommentary({
+              side: "red",
+              category: "情報鎖定",
+              actionChoice: `［${docLbl}］對帶情報之國軍【${spottedKmt.name}】於 ${hexLabel(ih)} 發動【4. 情報鎖定】！`,
+              actionPurpose: `將國軍追兵軌跡釘死於 ${hexLabel(ih)} 收束點，打亂敵合圍網並創造紅軍反擊契機！`,
+              focusHex: ih,
+            });
+            this.actionSignals(spottedKmt.id, ih);
+            return true;
+          },
         });
-        this.log("紅軍電腦戰術", "red", `抓準國軍 <b>${spottedKmt.name}</b> 破綻 ➔ 發動【4. 情報鎖定】釘死於 <b>${hexLabel(ih)}</b>！`);
-        this.actionSignals(spottedKmt.id, ih);
-        return;
       }
 
-      // Priority 2.5 (v5.0): Red Erju Cipher Intercept (曾希聖二局常駐截電) whenever available & KMT has unspotted trajectory!
+      // Option 4: Red Erju Cipher Intercept (曾希聖二局常駐截電)
       if (this.canUseSkill("red", "曾希聖")) {
         const unspottedKmt = kmtTFs
           .filter((k) => !this.isStation(k) && k.intelHexes.length === 0)
           .sort((a, b) => b.cubes - a.cubes || b.hexes.length - a.hexes.length)[0];
         if (unspottedKmt) {
           const bestHex = unspottedKmt.hexes[unspottedKmt.hexes.length - 1];
-          this.setStepCommentary({
-            side: "red",
-            category: "二局破密",
-            actionChoice: `發動【曾希聖・二局破密】截獲國軍電報，直接於【${unspottedKmt.name}】之 ${hexLabel(bestHex)} 掛上「情報」標記（保留主動權）！`,
-            actionPurpose: `紅軍二局每 3 輪主動權易手常駐重整，免費破密掛情報既不消耗主動權，又能立刻打開「情報鎖定」或洞悉國軍主力包抄方向！`,
-            focusHex: bestHex,
+          pool.push({
+            score: 19.5 + docBias.erju,
+            run: () => {
+              this.setStepCommentary({
+                side: "red",
+                category: "二局破密",
+                actionChoice: `［${docLbl}］發動【曾希聖・二局破密】截獲敵電，於【${unspottedKmt.name}】之 ${hexLabel(bestHex)} 免費掛上「情報」（保權）！`,
+                actionPurpose: `善用每 3 輪易手重整之二局截電，不交主動權即可鎖定國軍主力動向！`,
+                focusHex: bestHex,
+              });
+              this.activateLeaderSkill("曾希聖", { side: "red", targetTfId: unspottedKmt.id, hexId: bestHex });
+              st.aiConsecutiveKeeps = keeps + 1;
+              return true;
+            },
           });
-          this.activateLeaderSkill("曾希聖", { side: "red", targetTfId: unspottedKmt.id, hexId: bestHex });
-          st.aiConsecutiveKeeps = keeps + 1;
-          return;
         }
       }
 
-      // Priority 3: Red Scout deployment (uncover approaching KMT or free-keep Scout on pass/ferry!)
-      if (this.aiDeploySmartScout("red", kmtTFs)) {
-        return;
+      // Option 5: Red Scout Deployment
+      const rScoutLegal = this.getLegalScoutDeployHexes("red");
+      if (rScoutLegal.length > 0) {
+        const hitS = rScoutLegal.find((x) => x.enemyUnspotted) || rScoutLegal.find((x) => x.hasEnemyTraj);
+        const canFreeS = this.getScoutSet("red").size < this.getScoutCap("red") && !st.freeScoutKeepUsed && keeps < 3;
+        if (hitS || canFreeS) {
+          pool.push({
+            score: hitS ? 17.5 : 14.5,
+            run: () => this.aiDeploySmartScout("red", kmtTFs),
+          });
+        }
       }
 
-      // Priority 3.2 (v5.0): Red Station Reorg — Split fast flanking decoy (once!), Merge truly battered Stations, Build Pontoon Bridge, or Town Recruit!
-      if (keeps < 2) {
-        // Merge two truly battered co-located same-stick Red Stations (<=2 cubes & not freshly split!)
+      // Option 6 (Freer v5.1!): Red True Split (NO length <= 3 hardlock! Works across ALL 12 scenarios up to 8 columns!) & Merge
+      if (keeps < 2 && scNum !== 1) {
+        const rSplits = st.stats.redSplitsDone || 0;
+        const minSplitCubes = doc === "maneuver" ? 5 : 6;
+        const bigR =
+          rSplits < 3
+            ? redTFs
+                .filter((r) => this.isStation(r) && !r.isHQ && r.cubes >= minSplitCubes && r.splitTurnHandover !== st.handoverCount && this.canSplitTF(r).ok)
+                .sort((a, b) => b.cubes - a.cubes)[0]
+            : null;
+        if (bigR) {
+          const spAmt = bigR.cubes >= 7 ? 3 : 2;
+          pool.push({
+            score: 14.5 + (bigR.cubes - 5) * 1.1 + docBias.split - rSplits * 2.0,
+            run: () => {
+              this.setStepCommentary({
+                side: "red",
+                category: "整編分兵",
+                actionChoice: `［${docLbl}］令【${bigR.name}】（${bigR.cubes} 塊）於 ${hexLabel(bigR.hexes[0])} 分遣出 ${spAmt} 塊高速支隊（6–7 點移動力・保權）！`,
+                actionPurpose: `以分兵聲東擊西拉扯國軍兵力，輕快支隊更能趁隙搶渡、穿插或襲擾敵側翼！`,
+                focusHex: bigR.hexes[0],
+              });
+              this.actionSplitTF(bigR.id, spAmt);
+              st.aiConsecutiveKeeps = keeps + 1;
+              return true;
+            },
+          });
+        }
         for (const a of redTFs) {
-          if (!this.isStation(a) || a.cubes > 2 || a.isHQ || a.splitTurnHandover === st.handoverCount) continue;
+          if (!this.isStation(a) || a.cubes > 3 || a.isHQ || a.splitTurnHandover === st.handoverCount) continue;
           const partner = redTFs.find((b) => b.id !== a.id && b.splitTurnHandover !== st.handoverCount && this.canMergeTF(a.id, b.id).ok);
           if (partner) {
-            this.setStepCommentary({
-              side: "red",
-              category: "整編合兵",
-              actionChoice: `於 ${hexLabel(a.hexes[0])} 將殘部【${a.name}】（${a.cubes} 塊）併入【${partner.name}】（${partner.cubes} 塊）合兵整編（保留主動權）！`,
-              actionPurpose: `兩支同格受創紅軍收束點合兵後可集中木塊、避免弱隊遭國軍單獨吃掉！`,
-              focusHex: a.hexes[0],
+            pool.push({
+              score: 16.0 + (4 - a.cubes) * 1.4,
+              run: () => {
+                this.setStepCommentary({
+                  side: "red",
+                  category: "整編合兵",
+                  actionChoice: `［${docLbl}］於 ${hexLabel(a.hexes[0])} 將殘部【${a.name}】（${a.cubes} 塊）併入【${partner.name}】（${partner.cubes} 塊）合兵整編（保權）！`,
+                  actionPurpose: `受損小股合兵成強健主力，避免遭國軍分進吃掉！`,
+                  focusHex: a.hexes[0],
+                });
+                this.actionMergeTF(a.id, partner.id);
+                st.aiConsecutiveKeeps = keeps + 1;
+                return true;
+              },
             });
-            this.actionMergeTF(a.id, partner.id);
-            st.aiConsecutiveKeeps = keeps + 1;
-            return;
-          }
-        }
-        // Split a strong Red Station (>=7 cubes, never split before) when Red has <=3 active TFs to execute two-pronged feint!
-        if (redTFs.length <= 3 && scNum !== 1) {
-          const bigR = redTFs.find((r) => this.isStation(r) && !r.isHQ && !r.splitDone && r.cubes >= 7 && this.canSplitTF(r).ok);
-          if (bigR) {
-            const spAmt = 3;
-            this.setStepCommentary({
-              side: "red",
-              category: "整編分兵",
-              actionChoice: `令主力【${bigR.name}】（${bigR.cubes} 塊）於 ${hexLabel(bigR.hexes[0])} 分遣出 ${spAmt} 塊快速支隊（6 點移動力・保留主動權）！`,
-              actionPurpose: `分兵成兩路可於山地展開「聲東擊西」牽制國軍追兵，且 3 塊精幹支隊享有高速 6 點移除移動力！`,
-              focusHex: bigR.hexes[0],
-            });
-            this.actionSplitTF(bigR.id, spAmt);
-            st.aiConsecutiveKeeps = keeps + 1;
-            return;
+            break;
           }
         }
       }
-      // Build Red Pontoon Bridge if Station sits on an unbridged Chishui bank!
-      if (st.markers.pontoonBridges.size < 2) {
+
+      // Option 7 (Freer v5.1!): Red Engineer Pontoon Bridge on ANY unbridged Chishui River bank (up to 3 pontoons!)
+      if (st.markers.pontoonBridges.size < 3) {
         for (const r of redTFs) {
           if (!this.isStation(r)) continue;
           const hid = r.hexes[0];
@@ -6261,70 +6465,81 @@
           const gHex = pickRedGoalFor(r);
           const curDist = gHex ? hexGridDistance(hid, gHex) : 99;
           const helpful = adjEdges.find((e) => !gHex || hexGridDistance(e.toHex, gHex) <= curDist) || adjEdges[0];
-          if (helpful) {
-            this.setStepCommentary({
-              side: "red",
-              category: "工兵架浮橋",
-              actionChoice: `令【${r.name}】工兵連於 ${hexLabel(hid)} ↔ ${hexLabel(helpful.toHex)} 架設【臨時浮橋】！`,
-              actionPurpose: `該處為無橋赤水河段，架通浮橋後大軍跨河免擲無橋單骰、固定只花 1 點移動力，大幅加快來回渡河機動節奏！`,
-              focusHex: hid,
-            });
-            this.actionBuildPontoon(r.id, helpful.ek);
-            return;
-          }
+          pool.push({
+            score: 15.5 + docBias.pontoon - st.markers.pontoonBridges.size * 1.5,
+            run: () => {
+              this.setStepCommentary({
+                side: "red",
+                category: "工兵架浮橋",
+                actionChoice: `［${docLbl}］令【${r.name}】工兵連於 ${hexLabel(hid)} ↔ ${hexLabel(helpful.toHex)} 架設【臨時浮橋】！`,
+                actionPurpose: `將赤水無橋涉水段化為固定 1 點通行的浮橋，免除跨河單骰不確定性，助全軍神速四渡赤水！`,
+                focusHex: hid,
+              });
+              this.actionBuildPontoon(r.id, helpful.ek);
+              return true;
+            },
+          });
+          break;
         }
       }
-      // Red Town Recruit (打土豪籌糧擴紅) when injured/HQ below 6 cubes in a safe unrecruited town!
-      const rRecruitCand = redTFs.find((r) => {
-        if (!this.canRecruitAtTown(r).ok) return false;
-        const needsCubes = r.cubes <= 5 || (r.isHQ && r.cubes <= 6);
-        if (!needsCubes) return false;
-        const hid = r.hexes[0];
-        const kmtTooClose = kmtTFs.some((k) => k.hexes.some((kh) => hexGridDistance(hid, kh) <= 1));
-        return !kmtTooClose;
-      });
+
+      // Option 8 (Freer v5.1!): Red Town Recruit (打土豪擴紅籌糧) in safe unrecruited towns
+      const rRecruitCand = redTFs
+        .filter((r) => {
+          if (!this.canRecruitAtTown(r).ok) return false;
+          if (r.cubes > 6 && !(r.isHQ && r.cubes <= 7)) return false;
+          const hid = r.hexes[0];
+          return !kmtTFs.some((k) => k.hexes.some((kh) => hexGridDistance(hid, kh) <= 1));
+        })
+        .sort((a, b) => a.cubes - b.cubes)[0];
       if (rRecruitCand) {
         const hid = rRecruitCand.hexes[0];
-        this.setStepCommentary({
-          side: "red",
-          category: "擴紅籌糧",
-          actionChoice: `令【${rRecruitCand.name}】（${rRecruitCand.cubes} 塊）於 ${hexLabel(hid)} 執行【打土豪籌糧擴紅】（＋1 塊）！`,
-          actionPurpose: `周圍暫無國軍緊逼且該城鎮尚未擴紅，趁勢發動群眾補充 1 顆兵力木塊，為後續長途運動戰蓄積戰力！`,
-          focusHex: hid,
+        pool.push({
+          score: 14.5 + Math.max(0, 7 - rRecruitCand.cubes) * 1.3 + docBias.recruit,
+          run: () => {
+            this.setStepCommentary({
+              side: "red",
+              category: "擴紅籌糧",
+              actionChoice: `［${docLbl}］令【${rRecruitCand.name}】（${rRecruitCand.cubes} 塊）於 ${hexLabel(hid)} 執行【打土豪擴紅籌糧】（＋1 塊）！`,
+              actionPurpose: `趁敵軍尚未合圍，就地發動群眾補充 1 顆兵力木塊，維持長征持續作戰能力！`,
+              focusHex: hid,
+            });
+            this.actionTownRecruit(rRecruitCand.id);
+            return true;
+          },
         });
-        this.actionTownRecruit(rRecruitCand.id);
-        return;
       }
 
-      // Priority 3.5: Protect spotted Red HQ/main force by shaking off an exposed Intel endpoint via Pass if KMT could Signals-lock it!
+      // Option 9: Shed Intel tail if spotted Red HQ/main column is at risk
       const endangeredRed = redTFs.find(
         (r) => !this.isStation(r) && r.intelHexes.length > 0 && ((r.isHQ && keeps >= 1) || (r.hexes.length >= 6 && keeps >= 2))
       );
       if (endangeredRed) {
         const gHex = pickRedGoalFor(endangeredRed);
-        // Prefer keeping the end that does NOT carry Intel (unless it's the goal), so Time Lapse trims the spotted Intel end!
-        const nonIntelEnd =
-          !endangeredRed.intelHexes.includes(endangeredRed.hexes[endangeredRed.hexes.length - 1])
-            ? endangeredRed.hexes[endangeredRed.hexes.length - 1]
-            : !endangeredRed.intelHexes.includes(endangeredRed.hexes[0])
-            ? endangeredRed.hexes[0]
-            : gHex;
+        const nonIntelEnd = !endangeredRed.intelHexes.includes(endangeredRed.hexes[endangeredRed.hexes.length - 1])
+          ? endangeredRed.hexes[endangeredRed.hexes.length - 1]
+          : !endangeredRed.intelHexes.includes(endangeredRed.hexes[0])
+          ? endangeredRed.hexes[0]
+          : gHex;
         const keepRef = endangeredRed.isHQ ? nonIntelEnd || gHex : gHex;
-        this.setStepCommentary({
-          side: "red",
-          category: "休整收攏",
-          actionChoice: `令已掛上情報的【${endangeredRed.name}】執行【2. 休整收攏】，主動拔除暴露端點木條！`,
-          actionPurpose: `該縱隊身上已附有國軍「情報」標記，若不先甩脫情報尾端，一旦交權就會被國軍發動「情報鎖定」釘死圍殲；利用時間推移順勢向 ${hexLabel(
-            keepRef
-          )} 收攏保命！`,
-          focusHex: keepRef || endangeredRed.hexes[0],
+        pool.push({
+          score: (endangeredRed.isHQ ? 21.0 : 14.5) + docBias.shed,
+          run: () => {
+            this.setStepCommentary({
+              side: "red",
+              category: "休整收攏",
+              actionChoice: `［${docLbl}］令已掛上情報的【${endangeredRed.name}】執行【2. 休整收攏】，主動拔除暴露端點木條！`,
+              actionPurpose: `趕在國軍發動「情報鎖定」釘死圍殲前甩脫情報尾端，順勢朝 ${hexLabel(keepRef)} 收攏保命！`,
+              focusHex: keepRef || endangeredRed.hexes[0],
+            });
+            this.autoResolveTimeLapse(endangeredRed, "紅軍甩脫情報收攏", keepRef);
+            this.handoverInitiative("紅軍甩脫情報端點完畢");
+            return true;
+          },
         });
-        this.autoResolveTimeLapse(endangeredRed, "紅軍甩脫情報收攏", keepRef);
-        this.handoverInitiative("紅軍甩脫情報端點完畢");
-        return;
       }
 
-      // Priority 4: If a Red TF is ALREADY standing on its goal hex (RV / ferry / 1206 / breakout) as a long trajectory -> Pass & collapse to Station/<=6 sticks!
+      // Option 10: Collapse onto goal hex (RV / ferry / 1206 / breakout) when already touching it as a long trail
       for (const r of redTFs) {
         const gHex = pickRedGoalFor(r);
         if (!this.isStation(r) && gHex && r.hexes.includes(gHex)) {
@@ -6333,46 +6548,72 @@
             (r.hasBaggage && gHex === "1206") ||
             Object.values(FERRIES).some((f) => f.breakout && f.pair.includes(gHex) && !st.markers.boats.has(f.key));
           if (needsStation || (breakouts.includes(gHex) && (r.hexes.length > 6 || r.intelHexes.length > 0))) {
-            this.setStepCommentary({
-              side: "red",
-              category: "休整收攏",
-              actionChoice: `令已抵目標格 ${hexLabel(gHex)} 的【${r.name}】執行【2. 休整收攏】（保留目標端、拔除後方舊尾）！`,
-              actionPurpose: needsStation
-                ? `扎西整編、啟動會合點與渡口奪船皆須以「收束點圓柱」執行，因此刻意拔除後方木條將部隊精準收攏到 ${hexLabel(gHex)}！`
-                : `戰略突圍要求木條 ≤ 6 根且不可附有情報，先收短並洗清情報尾端，下次取回主動權即可立刻突圍！`,
-              focusHex: gHex,
+            pool.push({
+              score: 18.5,
+              run: () => {
+                this.setStepCommentary({
+                  side: "red",
+                  category: "休整收攏",
+                  actionChoice: `［${docLbl}］令已抵目標 ${hexLabel(gHex)} 的【${r.name}】執行【2. 休整收攏】，收縮舊尾對準目標！`,
+                  actionPurpose: needsStation
+                    ? `扎西整編、啟動會合點與渡口奪船皆須以收束點圓柱執行，先收短後方木條精準落腳！`
+                    : `戰略突圍要求木條 ≤ 6 根且無情報，收短舊尾後下次即可直接突圍！`,
+                  focusHex: gHex,
+                });
+                this.autoResolveTimeLapse(r, "紅軍抵目標收攏", gHex);
+                this.handoverInitiative("紅軍收束準備關鍵任務");
+                return true;
+              },
             });
-            this.log("紅軍電腦戰術", "red", `<b>${r.name}</b> 已進抵目標 <b>${hexLabel(gHex)}</b> ➔ 收攏舊尾準備執行任務！`);
-            this.autoResolveTimeLapse(r, "紅軍抵目標收攏", gHex);
-            this.handoverInitiative("紅軍收束準備下一步關鍵行動");
-            return;
+            break;
           }
         }
       }
 
-      // Priority 5: Long-Trajectory Evasive Maneuvering toward active objective (keeps Initiative up to 3 moves!)
+      // Option 11: Flexible Multi-Column / Multi-Route Plotting (Primary Push + Secondary Flanking/Feint!)
       if (keeps < 3) {
         const movers = [...redTFs]
           .filter((r) => this.getStickCount(r) <= 11)
-          .sort((a, b) => (b.isHQ ? 3 : 0) + (a.hexes.length - b.hexes.length));
+          .sort((a, b) => (b.isHQ ? 2 : 0) + (a.hexes.length - b.hexes.length));
+        let addedPlots = 0;
         for (const mover of movers) {
-          const gHex = pickRedGoalFor(mover);
-          if (!gHex || mover.hexes.includes(gHex)) continue;
-          if (this.aiPlotTrajectoryToward(mover, gHex, true, Math.min(7, 15 - this.getStickCount(mover)))) {
-            this.setStepCommentary({
-              side: "red",
-              category: "行軍佈勢",
-              actionChoice: `令【${mover.name}】繞避敵軍情報區，向目標 ${hexLabel(gHex)} 免花移動力鋪設木條（目前 ${mover.hexes.length}/15 根、保留主動權）。`,
-              actionPurpose: `活用長軌跡掩護我軍真實動向（拉高國軍搜索難度），同時搶先延伸觸角接近 ${hexLabel(gHex)} 以便下輪收攏達成戰略目標！`,
-              focusHex: mover.hexes[mover.hexes.length - 1] || gHex,
-            });
-            st.aiConsecutiveKeeps = keeps + 1;
-            return;
-          }
+          if (addedPlots >= 2) break;
+          const goals = pickRedGoalsFor(mover);
+          const gHex = addedPlots === 1 && goals.length > 1 && !mover.hexes.includes(goals[1]) ? goals[1] : goals.find((g) => !mover.hexes.includes(g));
+          if (!gHex) continue;
+          const m = mover;
+          const gh = gHex;
+          pool.push({
+            score: 15.0 - addedPlots * 0.7 + (m.isHQ ? 1.5 : 0) + (doc === "maneuver" ? 1.2 : 0),
+            run: () => {
+              if (this.aiPlotTrajectoryToward(m, gh, true, Math.min(7, 15 - this.getStickCount(m)))) {
+                this.setStepCommentary({
+                  side: "red",
+                  category: "行軍佈勢",
+                  actionChoice: `［${docLbl}］令【${m.name}】繞避敵方情報點，朝 ${hexLabel(gh)} 免花移動力鋪設木條（目前 ${m.hexes.length}/15 根、保權）。`,
+                  actionPurpose: `活用長軌跡掩護我軍真實落點並展開多路穿插牽制，穩步貼近戰略目標！`,
+                  focusHex: m.hexes[m.hexes.length - 1] || gh,
+                });
+                st.aiConsecutiveKeeps = keeps + 1;
+                return true;
+              }
+              return false;
+            },
+          });
+          addedPlots++;
         }
       }
 
-      // Priority 6: Smart Pass / Zhou Enlai All-Pass & Handover
+      // Execute chosen dynamic action from the pool!
+      if (pool.length > 0) {
+        const picked = this.pickWeightedAction(pool, 2.8);
+        if (picked && picked.run() !== false) return;
+        for (const alt of pool) {
+          if (alt !== picked && alt.run() !== false) return;
+        }
+      }
+
+      // Fallback: Zhou Enlai All-Pass or Longest Pass
       const longReds = redTFs.filter((r) => !this.isStation(r) && r.hexes.length >= 8);
       if (longReds.length >= 3 && this.canUseSkill("red", "周恩來")) {
         st.leaderUses["周恩來"]--;
@@ -6380,11 +6621,10 @@
         this.setStepCommentary({
           side: "red",
           category: "將領特技",
-          actionChoice: `發動總部特技【周恩來・全軍收攏】，同步收縮全場 ${allTrajs.length} 支紅軍長軌並移交主動權！`,
-          actionPurpose: `多路紅軍均已拉長至 8 根以上，發動全軍收攏可一次甩脫後方舊尾、全軍整體向前推進至戰略目標並節省寶貴主動權輪次！`,
+          actionChoice: `［${docLbl}］發動總部特技【周恩來・全軍收攏】，同步收縮全場 ${allTrajs.length} 支紅軍長軌並移交主動權！`,
+          actionPurpose: `一次甩脫多路後方舊尾、將紅軍整體重心推進至戰略目標！`,
           focusHex: allTrajs[0] ? pickRedGoalFor(allTrajs[0]) : null,
         });
-        this.log("紅軍電腦戰術", "red", `<b>周恩來【全軍收攏】</b>發動！全軍長軌同步向目標收束並移交主動權！`);
         for (const rt of allTrajs) {
           this.autoResolveTimeLapse(rt, "周恩來全軍收攏", pickRedGoalFor(rt));
         }
@@ -6398,7 +6638,7 @@
         goalR,
         "紅軍電腦休整收攏",
         longestR && goalR
-          ? `完成本波免費鋪軌後，收攏最長的【${longestR.name}】軌跡並保留靠近目標 ${hexLabel(goalR)} 的前端，把紅軍重心穩步前移！`
+          ? `［${docLbl}］收攏最長的【${longestR.name}】軌跡並保留靠近目標 ${hexLabel(goalR)} 的前端，把紅軍重心穩步前移！`
           : null
       );
     }

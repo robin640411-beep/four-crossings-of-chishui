@@ -582,46 +582,46 @@
         }
       }
       if (best.hardOv > 0) {
-        // Crowded perpendicular multi-TF crossing fallback: try gentle rotation / wider hex-edge clearance to guarantee 0.00px overlap!
+        // Crowded multi-TF crossing fallback: polar ring search + gentle rotation guarantees 0.00px overlap even with 6-8 columns in one hex!
         const baseCand = makeChordCandidate(sBase, 0);
         const baseAng = Math.atan2(baseCand.uy, baseCand.ux);
-        const rotAngles = [0, 22, -22, 45, -45, 68, -68, 90];
-        const offsets = [
-          [0, 0],
-          [0, -78], [0, 78], [-78, 0], [78, 0],
-          [-68, -68], [68, -68], [-68, 68], [68, 68],
-          [0, -135], [0, 135], [-135, 0], [135, 0],
-          [-110, -110], [110, -110], [-110, 110], [110, 110],
-        ];
+        const rotAngles = [0, 30, -30, 60, -60, 90];
+        const radii = [48, 92, 136, 178, 218, 256];
         outerCrowded:
-        for (const [ox, oy] of offsets) {
-          for (const dDeg of rotAngles) {
-            const rad = baseAng + (dDeg * Math.PI) / 180;
-            const ux = Math.cos(rad);
-            const uy = Math.sin(rad);
-            const cx = base.baseX + ox;
-            const cy = base.baseY + oy;
-            const box = { cx, cy, ux, uy, hw, hh };
-            let hardOv = 0;
-            for (const cb of collisionBoxes) hardOv += obbOverlap(box, cb, CLEAR_PAD);
-            for (const cyl of placedCylinders) {
-              if (extraIgnoreCylTfId && cyl.tf.id === extraIgnoreCylTfId) continue;
-              hardOv += obbCircleOverlap(box, cyl, CLEAR_PAD);
+        for (const rOff of radii) {
+          const steps = rOff <= 92 ? 8 : 12;
+          for (let ai = 0; ai < steps; ai++) {
+            const theta = (ai * 2 * Math.PI) / steps;
+            const ox = Math.cos(theta) * rOff;
+            const oy = Math.sin(theta) * rOff;
+            for (const dDeg of rotAngles) {
+              const rad = baseAng + (dDeg * Math.PI) / 180;
+              const ux = Math.cos(rad);
+              const uy = Math.sin(rad);
+              const cx = base.baseX + ox;
+              const cy = base.baseY + oy;
+              const box = { cx, cy, ux, uy, hw, hh };
+              let hardOv = 0;
+              for (const cb of collisionBoxes) hardOv += obbOverlap(box, cb, CLEAR_PAD);
+              for (const cyl of placedCylinders) {
+                if (extraIgnoreCylTfId && cyl.tf.id === extraIgnoreCylTfId) continue;
+                hardOv += obbCircleOverlap(box, cyl, CLEAR_PAD);
+              }
+              const cand = {
+                cx,
+                cy,
+                ux,
+                uy,
+                box,
+                hexDist: rOff,
+                ov: hardOv * 100,
+                hardOv,
+                sClamped: baseCand.sClamped,
+                latShift: rOff || 1,
+              };
+              if (cand.hardOv < best.hardOv) best = cand;
+              if (cand.hardOv === 0) break outerCrowded;
             }
-            const cand = {
-              cx,
-              cy,
-              ux,
-              uy,
-              box,
-              hexDist: Math.hypot(ox, oy),
-              ov: hardOv * 100,
-              hardOv,
-              sClamped: baseCand.sClamped,
-              latShift: Math.hypot(ox, oy) || 1,
-            };
-            if (cand.hardOv < best.hardOv) best = cand;
-            if (cand.hardOv === 0) break outerCrowded;
           }
         }
       }
@@ -695,6 +695,31 @@
           const item = { cx, cy, ux, uy, angDeg, box, ov };
           if (!best || ov < best.ov) best = item;
           if (ov === 0) break;
+        }
+        if (best && best.ov > 0) {
+          const rotAngles = [0, 30, -30, 60, -60, 90];
+          const radii = [48, 92, 136, 178, 218, 256];
+          outerSingle:
+          for (const rOff of radii) {
+            const steps = rOff <= 92 ? 8 : 12;
+            for (let ai = 0; ai < steps; ai++) {
+              const theta = (ai * 2 * Math.PI) / steps;
+              const cx = c.baseX + Math.cos(theta) * rOff;
+              const cy = c.baseY + Math.sin(theta) * rOff;
+              for (const angDeg of rotAngles) {
+                const rad = (angDeg * Math.PI) / 180;
+                const ux = Math.cos(rad);
+                const uy = Math.sin(rad);
+                const box = { cx, cy, ux, uy, hw, hh };
+                let ov = 0;
+                for (const cb of collisionBoxes) ov += obbOverlap(box, cb, CLEAR_PAD);
+                for (const cyl of placedCylinders) ov += obbCircleOverlap(box, cyl, CLEAR_PAD);
+                const item = { cx, cy, ux, uy, angDeg, box, ov };
+                if (ov < best.ov) best = item;
+                if (ov === 0) break outerSingle;
+              }
+            }
+          }
         }
         const sp = {
           tf,
@@ -3296,6 +3321,9 @@
     }
 
     const coreCompact = window.ChishuiCommander ? window.ChishuiCommander.getTierLabel(true) : "⚡ 規則戰術";
+    const actingBrain =
+      (c && c.engineSource) ||
+      (window.ChishuiCommander ? window.ChishuiCommander.getSideBrainBadge(activeSideKey) : "");
     const weatherPills = [];
     if (st.weather && st.weather.airGrounded) weatherPills.push(`<span class="spec-weather-pill fog">🌧 濃霧停飛</span>`);
     if (st.weather && st.weather.riverFlood) weatherPills.push(`<span class="spec-weather-pill flood">🌊 山洪－1</span>`);
@@ -3304,12 +3332,13 @@
         <div class="spec-hdr-left">
           <span class="spec-mode-pill">${modeBadge}</span>
           <span class="spec-side-pill ${activeSideKey}">${activeSideKey === "red" ? "🔴" : "🔵"} ${activeSideLbl}</span>
+          ${actingBrain ? `<span class="spec-brain-pill">${actingBrain}</span>` : ""}
           <span class="spec-cat-pill">${stepBadge}</span>
           ${weatherPills.join("")}
           ${UI.commanderThinking ? `<span class="spec-thinking-pill">🧠 推演思考中…</span>` : ""}
         </div>
         <div class="spec-hdr-right">
-          ${st.mode === "spectator" ? `<button class="spec-mini-btn active" id="btnSpecCoreCfg" title="切換規則戰術、樹搜索推演或雙核語言模型總參謀">🧠 智慧核心：${coreCompact.replace(/^[^\s]+\s*/, "")} ⚙</button>` : ""}
+          ${st.mode === "spectator" ? `<button class="spec-mini-btn active" id="btnSpecCoreCfg" title="分別設定紅軍與國軍的獨立智慧核心、兵法流派與語言模型">🧠 ${coreCompact} ⚙</button>` : ""}
           ${
             st.mode === "spectator"
               ? `<button class="spec-mini-btn ${UI.specAutoFollow ? "active" : ""}" id="btnSpecFollow" title="自動將鏡頭聚焦至本步行動格位">🎯 跟隨${
@@ -4295,7 +4324,7 @@
         <h3 style="color:#2d5a35;margin-bottom:5px;">★ 第五版完整版：九項戰史與進階野戰規則全面整合</h3>
         <p style="margin-bottom:10px;">▪ <b>五大戰略機制（於「3. 整編」或擲骰自然觸發）</b>：<br/>
         　① <b>真・分兵與合兵（保留主動權）</b>：收束點達 4–5 顆木塊以上可分遣出獨立新縱隊（聲東擊西、化重為輕）；同格同色收束點亦可直接合兵整編集中主力。<br/>
-        　② <b>紅軍工兵架臨時浮橋 ＆ 國軍構築碉堡（觸發奪權）</b>：紅軍收束點可於無橋赤水河岸架通臨時浮橋（全圖上限 2 座；過河改固定 <b>1 點免擲單骰</b>，山洪或國軍進駐可毀）；國軍收束點可於城鎮／關隘築起永久碉堡（全圖上限 4 處；非奇襲野戰額外獲 <b>碉堡掩護 －1</b>，紅軍單獨進駐平毀）。<br/>
+        　② <b>紅軍工兵架臨時浮橋 ＆ 國軍構築碉堡（觸發奪權）</b>：紅軍收束點可於無橋赤水河岸架通臨時浮橋（全圖上限 3 座；過河改固定 <b>1 點免擲單骰</b>，山洪或國軍進駐可毀）；國軍收束點可於城鎮／關隘築起永久碉堡（全圖上限 6 處；非奇襲野戰額外獲 <b>碉堡掩護 －1</b>，紅軍單獨進駐平毀）。<br/>
         　③ <b>城鎮擴紅籌糧／保安團整補（每鎮每局限 1 次・觸發奪權）</b>：無敵軍同格之具名城鎮，收束點可徵補 <b>＋1 顆兵力木塊</b>（不超過色塊上限）。<br/>
         　④ <b>二局常駐截電 ＆ 軍閥省外雙 1「保存實力」</b>：主動權易手每滿 <b>3 輪</b>，紅軍重整 <b>1 次「曾希聖・二局破密」</b>免費貼情報；白木塊地方軍閥出省作戰若於檢定／野戰擲出自然<b>紅1＋藍1</b>，即陽奉陰違放水落空或取消射擊並後撤 1 區！<br/>
         　⑤ <b>紅藍雙 1／雙 6 動態山區天象</b>：戰略雙骰自然擲出<b>紅1＋藍1</b>觸發<b>🌧 黔北濃霧停飛</b>（國軍五大機場全線停飛至下次易手）；擲出<b>紅6＋藍6</b>觸發<b>🌊 赤水山洪暴漲</b>（下次無橋跨河移動力 －1 且沖毀 1 座臨時浮橋）。</p>
@@ -4423,36 +4452,110 @@
   }
 
   // =====================================================================
-  // DUAL-CORE COMMANDER SETTINGS MODAL (樹搜索 ＋ 語言模型總參謀設定)
+  // DUAL-SIDE INDEPENDENT AI COMMANDER SETTINGS MODAL (紅國雙腦獨立配置)
   // =====================================================================
   function openAiConfigModal() {
     const CMD = window.ChishuiCommander;
     if (!CMD) return;
     const cfg = CMD.getConfig();
 
+    const modelOptionsHtml = (selectedVal) => `
+      <option value="gemini-4-hydrogen" ${selectedVal === "gemini-4-hydrogen" || selectedVal === "gemini-helium" ? "selected" : ""}>雙子星四代輕量版（預設・支援免費額度）</option>
+      <option value="gemini-3.5-flash-lite" ${selectedVal === "gemini-3.5-flash-lite" ? "selected" : ""}>雙子星極速精簡版（最快・低延遲）</option>
+      <option value="gemini-3.8-flash" ${selectedVal === "gemini-3.8-flash" ? "selected" : ""}>雙子星高階閃電版（均衡推理）</option>
+      <option value="gemini-flash-latest" ${selectedVal === "gemini-flash-latest" ? "selected" : ""}>雙子星最新閃電別名（自動對應）</option>
+      <option value="gemini-4-neon" ${selectedVal === "gemini-4-neon" ? "selected" : ""}>雙子星四代霓虹版（深度戰略推理）</option>
+      <option value="gemini-4-carbon" ${selectedVal === "gemini-4-carbon" ? "selected" : ""}>雙子星四代碳晶版（旗艦統帥兵法）</option>
+    `;
+
+    const tierOptionsHtml = (selectedVal) => `
+      <option value="heuristic" ${selectedVal === "heuristic" ? "selected" : ""}>⚡ 規則戰術核心（自由權重・極速）</option>
+      <option value="mcts" ${selectedVal === "mcts" ? "selected" : ""}>🧠 樹搜索推演核心（多步前瞻・免金鑰）</option>
+      <option value="hybrid" ${selectedVal === "hybrid" ? "selected" : ""}>✨ 雙核總參謀（樹搜索＋語言模型）</option>
+    `;
+
     const renderCfgModal = (cur) => {
+      const needsCustom = cur.redProvider === "custom" || cur.kmtProvider === "custom" || cur.provider === "custom";
       openModal(
         `
         <div class="modal-hdr">
-          <h2>🧠 雙核智慧指揮核心 ＆ 語言模型總參謀設定</h2>
+          <h2>🧠 紅國雙腦獨立智慧核心 ＆ 兵法流派設定</h2>
           <button class="btn-outline" id="mClose">關閉</button>
         </div>
         <div class="modal-body" style="font-size:13px;line-height:1.55;">
-          <p style="margin-bottom:10px;color:#4a3b2a;">
-            本遊戲內建三層智慧指揮核心，支援於<b>單人對電腦</b>與<b>觀戰解說模式</b>隨時切換：
+          <p style="margin-bottom:8px;color:#4a3b2a;">
+            紅軍與國軍現在可各自配置<b>完全不同的指揮大腦、兵法流派與語言模型</b>！快速點選下方推薦對決組合，或於左右兩欄自由搭配：
           </p>
-          <div class="tier-grid">
-            <div class="tier-card ${cur.tier === "heuristic" ? "active" : ""}" data-pick-tier="heuristic">
-              <div class="tier-card-title">⚡ 一、規則戰術核心（極速）</div>
-              <div class="tier-card-desc">零延遲啟發式戰術判斷，適合快速流暢遊玩與百局平衡模擬。</div>
+
+          <div class="preset-row">
+            <button class="btn-outline preset-chip" data-preset="asym_mcts_rule">⚔ 紅樹搜索 對 國規則（異質預設）</button>
+            <button class="btn-outline preset-chip" data-preset="asym_rule_mcts">🛡 紅規則 對 國樹搜索</button>
+            <button class="btn-outline preset-chip" data-preset="both_mcts">🧠 雙邊樹搜索深度對決</button>
+            <button class="btn-outline preset-chip" data-preset="dual_llm">✨ 雙核雙模型（紅霓虹 對 國閃電）</button>
+            <button class="btn-outline preset-chip" data-preset="both_free">⚡ 雙邊自由流派（極速）</button>
+          </div>
+
+          <div class="dual-brain-grid">
+            <div class="brain-card brain-red">
+              <div class="brain-card-hdr">🔴 紅軍指揮部（獨立大腦）</div>
+              <div class="cfg-row">
+                <label for="cfgRedTier">指揮核心：</label>
+                <select id="cfgRedTier" class="cfg-select">${tierOptionsHtml(cur.redTier)}</select>
+              </div>
+              <div class="cfg-row">
+                <label for="cfgRedStyle">兵法流派：</label>
+                <select id="cfgRedStyle" class="cfg-select">
+                  <option value="maneuver" ${cur.redStyle === "maneuver" ? "selected" : ""}>穿插游擊派（善分兵・架浮橋・二局破密）</option>
+                  <option value="aggressive" ${cur.redStyle === "aggressive" ? "selected" : ""}>銳進猛攻派（勇於圍殲孤敵・強勢突圍）</option>
+                  <option value="elusive" ${cur.redStyle === "elusive" ? "selected" : ""}>幽靈迷霧派（護中樞・甩情報・城鎮擴紅）</option>
+                </select>
+              </div>
+              <div class="cfg-row">
+                <label for="cfgRedProvider">雙核來源：</label>
+                <select id="cfgRedProvider" class="cfg-select">
+                  <option value="gemini" ${cur.redProvider !== "custom" ? "selected" : ""}>谷歌雙子星雲端介面</option>
+                  <option value="custom" ${cur.redProvider === "custom" ? "selected" : ""}>本機開源模型端點</option>
+                </select>
+              </div>
+              ${
+                cur.redProvider !== "custom"
+                  ? `<div class="cfg-row">
+                      <label for="cfgRedModel">專屬模型：</label>
+                      <select id="cfgRedModel" class="cfg-select">${modelOptionsHtml(cur.redModel || cur.geminiModel)}</select>
+                    </div>`
+                  : `<div style="font-size:11.5px;color:#5b4632;">將使用下方本機開源模型端點為紅軍拍板。</div>`
+              }
             </div>
-            <div class="tier-card ${cur.tier === "mcts" ? "active" : ""}" data-pick-tier="mcts">
-              <div class="tier-card-title">🧠 二、樹搜索推演核心（免金鑰）</div>
-              <div class="tier-card-desc">純本機資訊集蒙地卡羅多步前瞻推演！先平行模擬多種合法走法，選出期望淨分最高的招數，並在觀戰面板展示各候選勝率比較。</div>
-            </div>
-            <div class="tier-card ${cur.tier === "hybrid" ? "active" : ""}" data-pick-tier="hybrid">
-              <div class="tier-card-title">✨ 三、雙核總參謀（樹搜索＋語言模型）</div>
-              <div class="tier-card-desc">先由樹搜索副官篩選出前五強合法方案與推演數據，再由語言模型以名將大局觀拍板定案並產出跨步戰略構想（未填金鑰自動退回樹搜索）。</div>
+
+            <div class="brain-card brain-kmt">
+              <div class="brain-card-hdr">🔵 國軍追剿總部（獨立大腦）</div>
+              <div class="cfg-row">
+                <label for="cfgKmtTier">指揮核心：</label>
+                <select id="cfgKmtTier" class="cfg-select">${tierOptionsHtml(cur.kmtTier)}</select>
+              </div>
+              <div class="cfg-row">
+                <label for="cfgKmtStyle">兵法流派：</label>
+                <select id="cfgKmtStyle" class="cfg-select">
+                  <option value="fortress" ${cur.kmtStyle === "fortress" ? "selected" : ""}>碉堡圍剿派（搶修碉堡・空偵鎖定・分兵封渡）</option>
+                  <option value="blitz" ${cur.kmtStyle === "blitz" ? "selected" : ""}>中央急進派（重兵急追・分兵包抄・猛打圍殲）</option>
+                  <option value="cautious" ${cur.kmtStyle === "cautious" ? "selected" : ""}>穩守保境派（固守省城重鎮・築碉・保安團整補）</option>
+                </select>
+              </div>
+              <div class="cfg-row">
+                <label for="cfgKmtProvider">雙核來源：</label>
+                <select id="cfgKmtProvider" class="cfg-select">
+                  <option value="gemini" ${cur.kmtProvider !== "custom" ? "selected" : ""}>谷歌雙子星雲端介面</option>
+                  <option value="custom" ${cur.kmtProvider === "custom" ? "selected" : ""}>本機開源模型端點</option>
+                </select>
+              </div>
+              ${
+                cur.kmtProvider !== "custom"
+                  ? `<div class="cfg-row">
+                      <label for="cfgKmtModel">專屬模型：</label>
+                      <select id="cfgKmtModel" class="cfg-select">${modelOptionsHtml(cur.kmtModel || cur.geminiModel)}</select>
+                    </div>`
+                  : `<div style="font-size:11.5px;color:#354a66;">將使用下方本機開源模型端點為國軍拍板。</div>`
+              }
             </div>
           </div>
 
@@ -4477,47 +4580,29 @@
           </div>
 
           <div class="cfg-section">
-            <div style="font-weight:900;color:#1a4888;font-size:13.5px;">✨ 語言模型戰略總參謀連線設定（選填・僅存於您本機瀏覽器）</div>
+            <div style="font-weight:900;color:#1a4888;font-size:13.5px;">✨ 雙核總參謀金鑰與端點連線（選填・僅存於您本機瀏覽器）</div>
             <div class="cfg-row">
-              <label for="cfgProvider">模型來源：</label>
-              <select id="cfgProvider" class="cfg-select">
-                <option value="gemini" ${cur.provider === "gemini" ? "selected" : ""}>谷歌雙子星官方雲端介面（預設推薦）</option>
-                <option value="custom" ${cur.provider === "custom" ? "selected" : ""}>自訂本機開源模型／相容端點</option>
-              </select>
+              <label for="cfgApiKey">谷歌雙子星金鑰：</label>
+              <input type="password" id="cfgApiKey" class="cfg-input" placeholder="請點選複製圖示貼上完整金鑰（未填則雙核自動退回樹搜索）" value="${(
+                cur.apiKey || ""
+              ).replace(/"/g, "&quot;")}" />
             </div>
             ${
-              cur.provider === "gemini"
+              needsCustom
                 ? `
-              <div class="cfg-row">
-                <label for="cfgGeminiModel">選擇雙子星模型版本：</label>
-                <select id="cfgGeminiModel" class="cfg-select">
-                  <option value="gemini-4-hydrogen" ${cur.geminiModel === "gemini-4-hydrogen" || cur.geminiModel === "gemini-helium" ? "selected" : ""}>雙子星四代輕量版（預設推薦・支援免費額度）</option>
-                  <option value="gemini-3.5-flash-lite" ${cur.geminiModel === "gemini-3.5-flash-lite" ? "selected" : ""}>雙子星極速精簡版（最快・低延遲高頻觀戰）</option>
-                  <option value="gemini-3.8-flash" ${cur.geminiModel === "gemini-3.8-flash" ? "selected" : ""}>雙子星高階閃電版（均衡反應與推理）</option>
-                  <option value="gemini-flash-latest" ${cur.geminiModel === "gemini-flash-latest" ? "selected" : ""}>雙子星最新閃電別名（自動對應專案可用版本）</option>
-                  <option value="gemini-4-neon" ${cur.geminiModel === "gemini-4-neon" ? "selected" : ""}>雙子星四代霓虹版（高階戰略深度推理）</option>
-                  <option value="gemini-4-carbon" ${cur.geminiModel === "gemini-4-carbon" ? "selected" : ""}>雙子星四代碳晶版（旗艦統帥最高兵法）</option>
-                </select>
-              </div>
-              <div class="cfg-row">
-                <label for="cfgApiKey">谷歌雙子星金鑰：</label>
-                <input type="password" id="cfgApiKey" class="cfg-input" placeholder="請點選複製圖示貼上完整金鑰（僅存本機瀏覽器）" value="${(
-                  cur.apiKey || ""
-                ).replace(/"/g, "&quot;")}" />
-              </div>`
-                : `
               <div class="cfg-row">
                 <label for="cfgCustomEndpoint">本機或相容端點網址：</label>
                 <input type="text" id="cfgCustomEndpoint" class="cfg-input" value="${(cur.customEndpoint || "").replace(/"/g, "&quot;")}" />
               </div>
               <div class="cfg-row">
-                <label for="cfgCustomModel">模型名稱：</label>
+                <label for="cfgCustomModel">本機模型名稱：</label>
                 <input type="text" id="cfgCustomModel" class="cfg-input" value="${(cur.customModel || "").replace(/"/g, "&quot;")}" />
               </div>
               <div class="cfg-row">
                 <label for="cfgCustomKey">存取金鑰（本機端點可留空）：</label>
                 <input type="password" id="cfgCustomKey" class="cfg-input" value="${(cur.customKey || "").replace(/"/g, "&quot;")}" />
               </div>`
+                : ""
             }
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px;">
               <button class="btn-outline" id="btnTestLlm" style="color:#1a4888;background:#fff;border-color:#1a4888;">🔌 測試模型連線</button>
@@ -4527,7 +4612,7 @@
 
           <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;">
             <button class="btn-outline" id="btnCancelCfg" style="color:#221a13;background:#fff;">取消</button>
-            <button class="btn-crimson" id="btnSaveCfg" style="padding:9px 20px;font-size:14px;">✓ 儲存並套用智慧核心</button>
+            <button class="btn-crimson" id="btnSaveCfg" style="padding:9px 20px;font-size:14px;">✓ 儲存並套用雙腦設定</button>
           </div>
         </div>
       `,
@@ -4536,29 +4621,66 @@
 
       const collectCurrent = () => {
         const next = { ...cur };
+        if ($("cfgRedTier")) next.redTier = $("cfgRedTier").value;
+        if ($("cfgKmtTier")) next.kmtTier = $("cfgKmtTier").value;
+        if ($("cfgRedStyle")) next.redStyle = $("cfgRedStyle").value;
+        if ($("cfgKmtStyle")) next.kmtStyle = $("cfgKmtStyle").value;
+        if ($("cfgRedProvider")) next.redProvider = $("cfgRedProvider").value;
+        if ($("cfgKmtProvider")) next.kmtProvider = $("cfgKmtProvider").value;
+        if ($("cfgRedModel")) {
+          next.redModel = $("cfgRedModel").value;
+          next.geminiModel = next.redModel;
+        }
+        if ($("cfgKmtModel")) next.kmtModel = $("cfgKmtModel").value;
         if ($("cfgRollouts")) next.mctsRollouts = Number($("cfgRollouts").value);
         if ($("cfgDepth")) next.mctsDepth = Number($("cfgDepth").value);
-        if ($("cfgProvider")) next.provider = $("cfgProvider").value;
-        if ($("cfgGeminiModel")) next.geminiModel = $("cfgGeminiModel").value;
         if ($("cfgApiKey")) next.apiKey = $("cfgApiKey").value.trim();
         if ($("cfgCustomEndpoint")) next.customEndpoint = $("cfgCustomEndpoint").value.trim();
         if ($("cfgCustomModel")) next.customModel = $("cfgCustomModel").value.trim();
         if ($("cfgCustomKey")) next.customKey = $("cfgCustomKey").value.trim();
+        next.provider = next.redProvider === "custom" && next.kmtProvider === "custom" ? "custom" : "gemini";
         return next;
       };
 
       $("mClose").onclick = closeModal;
       $("btnCancelCfg").onclick = closeModal;
-      $("modalCard").querySelectorAll("[data-pick-tier]").forEach((card) => {
-        card.onclick = () => {
+      $("modalCard").querySelectorAll("[data-preset]").forEach((btn) => {
+        btn.onclick = () => {
           const next = collectCurrent();
-          next.tier = card.getAttribute("data-pick-tier");
+          const p = btn.getAttribute("data-preset");
+          if (p === "asym_mcts_rule") {
+            next.redTier = "mcts";
+            next.kmtTier = "heuristic";
+            next.redStyle = "maneuver";
+            next.kmtStyle = "fortress";
+          } else if (p === "asym_rule_mcts") {
+            next.redTier = "heuristic";
+            next.kmtTier = "mcts";
+            next.redStyle = "elusive";
+            next.kmtStyle = "blitz";
+          } else if (p === "both_mcts") {
+            next.redTier = "mcts";
+            next.kmtTier = "mcts";
+            next.redStyle = "maneuver";
+            next.kmtStyle = "fortress";
+          } else if (p === "dual_llm") {
+            next.redTier = "hybrid";
+            next.kmtTier = "hybrid";
+            next.redModel = "gemini-4-neon";
+            next.kmtModel = "gemini-3.8-flash";
+            next.redStyle = "maneuver";
+            next.kmtStyle = "blitz";
+          } else if (p === "both_free") {
+            next.redTier = "heuristic";
+            next.kmtTier = "heuristic";
+            next.redStyle = "maneuver";
+            next.kmtStyle = "fortress";
+          }
           renderCfgModal(next);
         };
       });
-      if ($("cfgProvider")) {
-        $("cfgProvider").onchange = () => renderCfgModal(collectCurrent());
-      }
+      if ($("cfgRedProvider")) $("cfgRedProvider").onchange = () => renderCfgModal(collectCurrent());
+      if ($("cfgKmtProvider")) $("cfgKmtProvider").onchange = () => renderCfgModal(collectCurrent());
       if ($("btnTestLlm")) {
         $("btnTestLlm").onclick = async () => {
           const out = $("llmTestResult");
@@ -4569,11 +4691,10 @@
         };
       }
       $("btnSaveCfg").onclick = () => {
-        const saved = CMD.updateConfig(collectCurrent());
+        CMD.updateConfig(collectCurrent());
         closeModal();
         renderAll();
-        showBanner(`已切換智慧指揮核心為【${CMD.getTierLabel(false)}】！`, false);
-        void saved;
+        showBanner(`已套用【${CMD.getTierLabel(false)}】！`, false);
       };
     };
 
@@ -4730,7 +4851,7 @@
 
     if (!UI.balanceData && typeof fetch === "function") {
       renderLab("正在讀取 1,200 局基準平衡報告…");
-      fetch("balance_baseline.json?v=5.0")
+      fetch("balance_baseline.json?v=5.1")
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
           if (data && Array.isArray(data.scenarios)) {
@@ -4778,9 +4899,10 @@
       $("btnToggleMode").textContent = formatPlayModeLabel(st, true);
     }
     if ($("btnOpenAiConfig") && window.ChishuiCommander) {
-      const t = window.ChishuiCommander.getConfig().tier;
-      const shortTier = t === "hybrid" ? "雙核" : t === "mcts" ? "樹搜索" : "規則";
-      $("btnOpenAiConfig").textContent = `🧠 智慧核心(${shortTier})`;
+      const c = window.ChishuiCommander.getConfig();
+      const s = (t) => (t === "hybrid" ? "核" : t === "mcts" ? "樹" : "規");
+      const shortTag = c.redTier !== c.kmtTier ? `紅${s(c.redTier)}/國${s(c.kmtTier)}` : c.redTier === "hybrid" ? "雙核" : c.redTier === "mcts" ? "雙樹" : "規則";
+      $("btnOpenAiConfig").textContent = `🧠 智慧核心(${shortTag})`;
     }
   }
 
