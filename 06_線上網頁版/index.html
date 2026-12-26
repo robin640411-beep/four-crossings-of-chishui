@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png" />
   <title>《四渡赤水》線上戰棋｜雙人長軌跡・智慧電腦對手雙端版</title>
-  <link rel="stylesheet" href="styles.css?v=4.3" />
+  <link rel="stylesheet" href="styles.css?v=4.4" />
 </head>
 <body>
   <!-- TOP WAR-ROOM COMMAND BAR (Compact HUD on Mobile, Full Bar on Desktop) -->
@@ -60,14 +60,14 @@
     </div>
 
     <div class="top-actions desktop-actions">
-      <button id="btnStartTutorial" class="btn-tutorial" title="10 步互動實戰演練，親手學會主動權連續行動與奪權爭權、無方向15木條、雙端時間推移拔木條、無橋跨河擲一骰與梯隊山地野戰">🎓 新手教學</button>
-      <button id="btnOpenScenarios" class="btn-brass">選擇劇本 (12)</button>
-      <button id="btnOpenBriefing" class="btn-outline">劇本簡報＆對戰卡</button>
-      <button id="btnOpenRules" class="btn-outline">規則速查</button>
-      <button id="btnOpenAiConfig" class="btn-outline" title="切換規則戰術、樹搜索推演（免金鑰）或雙核語言模型總參謀">🧠 智慧核心</button>
+      <button id="btnStartTutorial" class="btn-tutorial" title="10 步互動實戰演練，親手學會主動權連續行動與奪權爭權、無方向15木條、雙端時間推移拔木條、無橋跨河擲一骰與梯隊山地野戰">🎓 教學</button>
+      <button id="btnOpenScenarios" class="btn-brass">劇本 (12)</button>
+      <button id="btnOpenBriefing" class="btn-outline">簡報＆卡</button>
+      <button id="btnOpenRules" class="btn-outline">規則</button>
+      <button id="btnOpenAiConfig" class="btn-ai-core" title="切換規則戰術、樹搜索推演（免金鑰）或雙核語言模型總參謀">🧠 智慧核心</button>
       <button id="btnOpenBalanceLab" class="btn-outline" title="檢視十二劇本百局自我對弈平衡統計，或現場執行批次模擬">📊 百局平衡</button>
       <button id="btnToggleMode" class="btn-outline" title="點擊循環切換：扮紅對電腦 ／ 扮國對電腦 ／ 雙人對戰 ／ 觀戰解說 ／ 快速推演">🔴 扮紅對電腦</button>
-      <button id="btnDebrief" class="btn-crimson">戰後簡報結算</button>
+      <button id="btnDebrief" class="btn-crimson">戰後結算</button>
     </div>
   </header>
 
@@ -100,6 +100,8 @@
       <!-- FLOATING CAMERA CONTROLS -->
       <div class="map-controls">
         <button id="btnMobileTutorial" class="mobile-only btn-map-tut" title="開啟十步互動新手教學">🎓教學</button>
+        <button id="btnMobileAiCore" class="mobile-only btn-map-ai" title="開啟智慧核心與語言模型總參謀設定">🧠智慧</button>
+        <button id="btnMobileBalance" class="mobile-only btn-map-bal" title="開啟十二劇本百局自我對弈平衡實驗室">📊平衡</button>
         <button id="btnZoomIn" title="放大版圖">＋</button>
         <button id="btnZoomOut" title="縮小版圖">－</button>
         <button id="btnZoomFocus" title="聚焦當前選中縱隊">聚焦</button>
@@ -172,10 +174,10 @@
   <!-- INTERACTIVE 10-STEP TUTORIAL COACH OVERLAY -->
   <div id="tutorialCoach" class="tutorial-coach hidden"></div>
 
-  <script src="game_data.js?v=4.3"></script>
-  <script src="engine.js?v=4.3"></script>
-  <script src="ai_commander.js?v=4.3"></script>
-  <script src="tutorial.js?v=4.3"></script>
-  <script src="ui.js?v=4.3"></script>
+  <script src="game_data.js?v=4.4"></script>
+  <script src="engine.js?v=4.4"></script>
+  <script src="ai_commander.js?v=4.4"></script>
+  <script src="tutorial.js?v=4.4"></script>
+  <script src="ui.js?v=4.4"></script>
 </body>
 </html>

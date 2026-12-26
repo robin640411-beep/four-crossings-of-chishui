@@ -2509,6 +2509,7 @@
             <button class="spec-speed-btn ${UI.specSpeedMs === 1400 ? "active" : ""}" data-spec-spd="1400">標準</button>
             <button class="spec-speed-btn ${UI.specSpeedMs === 550 ? "active" : ""}" data-spec-spd="550">加速</button>
           </div>
+          <button class="btn-ai-core" id="btnDockAiCore">🧠 智慧核心</button>
           <button class="btn-outline" id="btnSwitchFast">⚡ 切快速推演</button>
           <button class="btn-outline" id="btnSpecInstantEnd">⏩ 直達終局</button>
         `;
@@ -2517,6 +2518,7 @@
           stopSpectatorPlay();
           stepSpectatorOrFastOnce();
         };
+        if ($("btnDockAiCore")) $("btnDockAiCore").onclick = () => openAiConfigModal();
         dock.querySelectorAll("[data-spec-spd]").forEach((btn) => {
           btn.onclick = () => {
             UI.specSpeedMs = Number(btn.getAttribute("data-spec-spd"));
@@ -2539,6 +2541,7 @@
           <button class="${UI.specPlaying ? "btn-outline" : "btn-crimson"}" id="btnFastToggle">${UI.specPlaying ? "⏸ 暫停推演" : "⚡ 開始極速推演"}</button>
           <button class="btn-brass" id="btnFastInstant">⏩ 一鍵推演至終局</button>
           <button class="btn-outline" id="btnFastStep">⏭ 單步</button>
+          <button class="btn-ai-core" id="btnDockFastBalance">📊 百局平衡</button>
           <button class="btn-outline" id="btnSwitchSpec">👁 切觀戰解說</button>
         `;
         $("btnFastToggle").onclick = () => toggleSpectatorPlay();
@@ -2547,6 +2550,7 @@
           stopSpectatorPlay();
           stepSpectatorOrFastOnce();
         };
+        if ($("btnDockFastBalance")) $("btnDockFastBalance").onclick = () => openBalanceLabModal();
         $("btnSwitchSpec").onclick = () => {
           stopSpectatorPlay();
           ENG.setPlayMode("spectator", "red");
@@ -3254,7 +3258,7 @@
           ${UI.commanderThinking ? `<span class="spec-thinking-pill">🧠 推演思考中…</span>` : ""}
         </div>
         <div class="spec-hdr-right">
-          ${st.mode === "spectator" ? `<button class="spec-mini-btn" id="btnSpecCoreCfg" title="切換規則戰術、樹搜索推演或雙核語言模型總參謀">${coreCompact} ⚙</button>` : ""}
+          ${st.mode === "spectator" ? `<button class="spec-mini-btn active" id="btnSpecCoreCfg" title="切換規則戰術、樹搜索推演或雙核語言模型總參謀">🧠 智慧核心：${coreCompact.replace(/^[^\s]+\s*/, "")} ⚙</button>` : ""}
           ${
             st.mode === "spectator"
               ? `<button class="spec-mini-btn ${UI.specAutoFollow ? "active" : ""}" id="btnSpecFollow" title="自動將鏡頭聚焦至本步行動格位">🎯 跟隨${
@@ -4522,7 +4526,9 @@
       $("btnToggleMode").textContent = formatPlayModeLabel(st, true);
     }
     if ($("btnOpenAiConfig") && window.ChishuiCommander) {
-      $("btnOpenAiConfig").textContent = window.ChishuiCommander.getTierLabel(true);
+      const t = window.ChishuiCommander.getConfig().tier;
+      const shortTier = t === "hybrid" ? "雙核" : t === "mcts" ? "樹搜索" : "規則";
+      $("btnOpenAiConfig").textContent = `🧠 智慧核心(${shortTier})`;
     }
   }
 
@@ -4618,6 +4624,18 @@
       $("btnMobileTutorial").onclick = () => {
         setMobileDrawer("map");
         if (window.ChishuiTutorial) window.ChishuiTutorial.start();
+      };
+    }
+    if ($("btnMobileAiCore")) {
+      $("btnMobileAiCore").onclick = () => {
+        setMobileDrawer("map");
+        openAiConfigModal();
+      };
+    }
+    if ($("btnMobileBalance")) {
+      $("btnMobileBalance").onclick = () => {
+        setMobileDrawer("map");
+        openBalanceLabModal();
       };
     }
     if ($("btnOpenScenarios")) $("btnOpenScenarios").onclick = openScenarioModal;
