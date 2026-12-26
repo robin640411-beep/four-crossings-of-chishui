@@ -35,6 +35,13 @@
     actionMode: null,
     relocateScoutFromHex: null,
     aiTimer: null,
+    specTimer: null,
+    specPlaying: false,
+    specSpeedMs: 1400,
+    specFastMs: 120,
+    specAutoFollow: true,
+    specCollapsed: false,
+    lastFastSummary: null,
     mobileTab: "map", // 'map' | 'tfs' | 'hex' | 'log'
     seenLogSeq: 0,
     modalKind: null, // 'battle' | 'initiative' | 'user' | null
@@ -1311,22 +1318,29 @@
   }
 
   function formatPlayModeLabel(st, compact = false) {
-    if (!st) return "🔴 扮紅 對電腦";
+    if (!st) return "🔴 扮紅對電腦";
+    if (st.mode === "spectator") return compact ? "👁 觀戰解說" : "👁 觀戰解說（電腦對電腦・慢速解說）";
+    if (st.mode === "fast") return compact ? "⚡ 快速推演" : "⚡ 快速推演（電腦對電腦・極速模擬）";
     if (st.mode === "hotseat") return compact ? "⚔ 雙人對戰" : "⚔ 雙人同機對戰（紅藍輪控）";
-    if (st.playerSide === "kmt") return compact ? "🔵 扮國 對電腦" : "🔵 單人：扮演國軍 對 紅軍智慧電腦對手";
-    return compact ? "🔴 扮紅 對電腦" : "🔴 單人：扮演紅軍 對 國軍智慧電腦對手";
+    if (st.playerSide === "kmt") return compact ? "🔵 扮國對電腦" : "🔵 單人：扮演國軍對紅軍智慧電腦對手";
+    return compact ? "🔴 扮紅對電腦" : "🔴 單人：扮演紅軍對國軍智慧電腦對手";
   }
 
   function cyclePlayMode() {
     const st = ENG.state;
     if (!st) return;
     stopAiAuto();
+    stopSpectatorPlay();
     if (st.scenarioNum === 0) {
       ENG.setPlayMode(st.mode === "solitaire" ? "hotseat" : "solitaire", "red");
     } else if (st.mode === "solitaire" && st.playerSide === "red") {
       ENG.setPlayMode("solitaire", "kmt");
     } else if (st.mode === "solitaire" && st.playerSide === "kmt") {
       ENG.setPlayMode("hotseat", "red");
+    } else if (st.mode === "hotseat") {
+      ENG.setPlayMode("spectator", "red");
+    } else if (st.mode === "spectator") {
+      ENG.setPlayMode("fast", "red");
     } else {
       ENG.setPlayMode("solitaire", "red");
     }
@@ -1348,8 +1362,12 @@
         <button class="btn-tutorial" id="mmTutorial" style="padding:13px;font-size:15.5px;">🎓 一步一步新手實戰教學（10 步學會全部玩法）</button>
         <button class="btn-brass" id="mmScenarios" style="padding:12px;font-size:15px;">🗺 選擇劇本（12 個雙人對稱長軌跡劇本）</button>
         <button class="btn-crimson" id="mmDebrief" style="padding:12px;font-size:15px;">📜 查看即時紅方淨分與《戰後簡報表》</button>
-        <button class="btn-outline" id="mmBriefing" style="color:#221a13;background:#fff;padding:11px;font-size:14.5px;">📋 劇本簡報、雙方配置與通用離線自動對手 卡</button>
+        <button class="btn-outline" id="mmBriefing" style="color:#221a13;background:#fff;padding:11px;font-size:14.5px;">📋 劇本簡報、雙方配置與通用離線自動對手卡</button>
         <button class="btn-outline" id="mmRules" style="color:#221a13;background:#fff;padding:11px;font-size:14.5px;">📖 核心規則速查（主動權・雙端木條・時間推移・梯隊野戰）</button>
+        <div style="display:flex;gap:8px;">
+          <button class="btn-brass" id="mmSpectator" style="flex:1;padding:11px;font-size:14px;">👁 觀戰解說模式</button>
+          <button class="btn-crimson" id="mmFast" style="flex:1;padding:11px;font-size:14px;">⚡ 快速推演模式</button>
+        </div>
         <button class="btn-outline" id="mmMode" style="color:#221a13;background:#fff;padding:11px;font-size:14.5px;">🔄 切換陣營／模式（目前：${formatPlayModeLabel(st, false)}）</button>
         <button class="btn-outline" id="mmRestart" style="color:#a6221a;background:#fff;border-color:#a6221a;padding:11px;font-size:14.5px;">↺ 重新開始本劇本</button>
       </div>
@@ -1366,6 +1384,22 @@
     $("mmDebrief").onclick = () => openDebriefModal();
     $("mmBriefing").onclick = () => openBriefingModal();
     $("mmRules").onclick = () => openRulesModal();
+    if ($("mmSpectator")) {
+      $("mmSpectator").onclick = () => {
+        closeModal();
+        setMobileDrawer("map");
+        const scNum = st.scenarioNum === 0 ? 1 : st.scenarioNum;
+        loadScenarioUI(scNum, "spectator", "red");
+      };
+    }
+    if ($("mmFast")) {
+      $("mmFast").onclick = () => {
+        closeModal();
+        setMobileDrawer("map");
+        const scNum = st.scenarioNum === 0 ? 1 : st.scenarioNum;
+        loadScenarioUI(scNum, "fast", "red");
+      };
+    }
     $("mmMode").onclick = () => {
       cyclePlayMode();
       closeModal();
@@ -2441,10 +2475,75 @@
       dock.innerHTML = `
         <span style="color:#ffd884;font-weight:800;font-size:13.5px;">🏁 ${st.endReason}</span>
         <button class="btn-brass" id="btnShowEndDebrief">查閱《戰後簡報表》</button>
+        ${ENG.isAutoMode() ? `<button class="btn-crimson" id="btnReplayAutoSc">↺ 重新推演本局</button>` : ""}
         <button class="btn-outline" id="btnPickAnotherSc">換劇本</button>
       `;
       $("btnShowEndDebrief").onclick = () => openDebriefModal();
+      if ($("btnReplayAutoSc")) {
+        $("btnReplayAutoSc").onclick = () => loadScenarioUI(st.scenarioNum, st.mode, st.playerSide);
+      }
       $("btnPickAnotherSc").onclick = () => openScenarioModal();
+      return;
+    }
+
+    // 0. SPECTATOR MODE (觀戰解說) & FAST MODE (快速推演) — COMPUTER VS COMPUTER DOCK!
+    if (st.mode === "spectator" || st.mode === "fast") {
+      stopAiAuto();
+      dock.classList.add("dock-wrap-mode");
+      const isSpec = st.mode === "spectator";
+      if (isSpec) {
+        dock.innerHTML = `
+          <span style="color:#ffd884;font-weight:800;font-size:12.5px;">👁 觀戰解說（電腦對電腦）</span>
+          <button class="${UI.specPlaying ? "btn-outline" : "btn-crimson"}" id="btnSpecToggle">${UI.specPlaying ? "⏸ 暫停觀戰" : "▶ 自動觀戰"}</button>
+          <button class="btn-brass" id="btnSpecStep">⏭ 單步解說</button>
+          <div class="spec-speed-group" title="調整觀戰播放節奏">
+            <button class="spec-speed-btn ${UI.specSpeedMs === 2400 ? "active" : ""}" data-spec-spd="2400">慢速</button>
+            <button class="spec-speed-btn ${UI.specSpeedMs === 1400 ? "active" : ""}" data-spec-spd="1400">標準</button>
+            <button class="spec-speed-btn ${UI.specSpeedMs === 550 ? "active" : ""}" data-spec-spd="550">加速</button>
+          </div>
+          <button class="btn-outline" id="btnSwitchFast">⚡ 切快速推演</button>
+          <button class="btn-outline" id="btnSpecInstantEnd">⏩ 直達終局</button>
+        `;
+        $("btnSpecToggle").onclick = () => toggleSpectatorPlay();
+        $("btnSpecStep").onclick = () => {
+          stopSpectatorPlay();
+          stepSpectatorOrFastOnce();
+        };
+        dock.querySelectorAll("[data-spec-spd]").forEach((btn) => {
+          btn.onclick = () => {
+            UI.specSpeedMs = Number(btn.getAttribute("data-spec-spd"));
+            if (UI.specPlaying) {
+              stopSpectatorPlay();
+              startSpectatorPlay();
+            } else {
+              renderActionDock(ENG.state);
+            }
+          };
+        });
+        $("btnSwitchFast").onclick = () => {
+          stopSpectatorPlay();
+          ENG.setPlayMode("fast", "red");
+        };
+        $("btnSpecInstantEnd").onclick = () => runInstantFastMatch();
+      } else {
+        dock.innerHTML = `
+          <span style="color:#ffd884;font-weight:800;font-size:12.5px;">⚡ 快速推演（電腦對電腦）</span>
+          <button class="${UI.specPlaying ? "btn-outline" : "btn-crimson"}" id="btnFastToggle">${UI.specPlaying ? "⏸ 暫停推演" : "⚡ 開始極速推演"}</button>
+          <button class="btn-brass" id="btnFastInstant">⏩ 一鍵推演至終局</button>
+          <button class="btn-outline" id="btnFastStep">⏭ 單步</button>
+          <button class="btn-outline" id="btnSwitchSpec">👁 切觀戰解說</button>
+        `;
+        $("btnFastToggle").onclick = () => toggleSpectatorPlay();
+        $("btnFastInstant").onclick = () => runInstantFastMatch();
+        $("btnFastStep").onclick = () => {
+          stopSpectatorPlay();
+          stepSpectatorOrFastOnce();
+        };
+        $("btnSwitchSpec").onclick = () => {
+          stopSpectatorPlay();
+          ENG.setPlayMode("spectator", "red");
+        };
+      }
       return;
     }
 
@@ -2484,14 +2583,14 @@
         <span style="color:#fff5dc;font-size:13px;font-weight:700;">
           ✂ 【${tl.reasonLabel}】${tf.name}（剩 ${tf.hexes.length} 根木條）｜${
         tl.spanning ? `無橋跨河擲骰 ` : "固定公式 "
-      }可用 <b style="color:#ffcf5c;font-size:15px;">${ENG.fmtMP(tl.mpLeft)} MP</b>：
+      }可用 <b style="color:#ffcf5c;font-size:15px;">${ENG.fmtMP(tl.mpLeft)} 點移動力</b>：
         </span>
         ${ends
           .map(
             (e) =>
               `<button class="btn-crimson" data-tl-rem="${e.hexId}">✂ 拔 ${e.hexId} ${HEXES[e.hexId].name || ""} (-${ENG.fmtMP(
                 e.cost
-              )}MP${e.reason ? `·${e.reason}` : ""}${e.hasIntel ? "・情報限制" : ""})</button>`
+              )}點${e.reason ? `·${e.reason}` : ""}${e.hasIntel ? "・情報限制" : ""})</button>`
           )
           .join("")}
         ${canLinBoost ? `<button class="btn-brass" id="btnLinTL">★ 林彪直取 6移動力</button>` : ""}
@@ -2892,6 +2991,209 @@
     }
   }
 
+  function stopSpectatorPlay() {
+    UI.specPlaying = false;
+    if (UI.specTimer) {
+      clearInterval(UI.specTimer);
+      UI.specTimer = null;
+    }
+  }
+
+  function stepSpectatorOrFastOnce() {
+    const st = ENG.state;
+    if (!st || !ENG.isAutoMode()) {
+      stopSpectatorPlay();
+      return null;
+    }
+    if (st.ended) {
+      stopSpectatorPlay();
+      renderAll();
+      return { ended: true };
+    }
+    const res = ENG.runAutoTurnStep();
+    if (res && res.commentary && res.commentary.focusHex && UI.specAutoFollow && st.mode === "spectator") {
+      UI.selectedHexId = res.commentary.focusHex;
+      focusHex(res.commentary.focusHex, Math.max(0.22, Math.min(0.38, UI.cam.scale || getIdealFocusScale())));
+    }
+    if (ENG.state && ENG.state.ended) {
+      stopSpectatorPlay();
+      renderAll();
+    }
+    return res;
+  }
+
+  function startSpectatorPlay() {
+    const st = ENG.state;
+    if (!st || !ENG.isAutoMode() || st.ended) return;
+    stopSpectatorPlay();
+    UI.specPlaying = true;
+    const delay = st.mode === "fast" ? UI.specFastMs : UI.specSpeedMs;
+    stepSpectatorOrFastOnce();
+    if (!ENG.state.ended && UI.specPlaying) {
+      UI.specTimer = setInterval(() => {
+        const cur = ENG.state;
+        if (!cur || !ENG.isAutoMode() || cur.ended) {
+          stopSpectatorPlay();
+          renderAll();
+          return;
+        }
+        stepSpectatorOrFastOnce();
+      }, delay);
+    }
+    renderActionDock(ENG.state);
+  }
+
+  function toggleSpectatorPlay() {
+    if (UI.specPlaying) {
+      stopSpectatorPlay();
+      renderActionDock(ENG.state);
+      return;
+    }
+    startSpectatorPlay();
+  }
+
+  function runInstantFastMatch() {
+    const st = ENG.state;
+    if (!st) return;
+    stopSpectatorPlay();
+    stopAiAuto();
+    if (!ENG.isAutoMode()) {
+      ENG.setPlayMode("fast", "red");
+    }
+    const summary = ENG.runFastSimulationToEnd(450);
+    UI.lastFastSummary = summary;
+    renderAll();
+    openDebriefModal();
+  }
+
+  function renderSpectatorHud(st) {
+    const hud = $("spectatorHud");
+    if (!hud) return;
+    if (!st || !ENG.isAutoMode()) {
+      hud.classList.add("hidden");
+      hud.innerHTML = "";
+      return;
+    }
+
+    hud.classList.remove("hidden");
+    const c = st.lastCommentary;
+    const sideCls = c ? `spec-side-${c.side}` : `spec-side-${st.initiative}`;
+    hud.className = `spectator-hud ${sideCls}`;
+
+    const modeBadge = st.mode === "fast" ? "⚡ 快速推演" : "👁 觀戰解說";
+    const activeSideLbl = c ? c.sideLabel : st.initiative === "red" ? "紅軍指揮部" : "國軍指揮部";
+    const activeSideKey = c ? c.side : st.initiative;
+    const stepBadge = c ? `第 ${c.seq} 步｜${c.category}` : "尚未開局推演";
+
+    let bodyHtml = "";
+    if (!UI.specCollapsed) {
+      if (!c) {
+        bodyHtml = `
+          <div class="spec-body">
+            <div class="spec-block spec-block-choice">
+              <span class="spec-lbl">【觀戰準備就緒】</span>
+              本局由<b>紅軍智慧指揮部</b>與<b>國軍智慧指揮部</b>自動對弈。點擊下方<b>${
+                st.mode === "fast" ? "「⚡ 開始極速推演」或「⏩ 一鍵推演至終局」" : "「▶ 自動觀戰」或「⏭ 單步解說」"
+              }</b>開始！
+            </div>
+            <div class="spec-block spec-block-purpose">
+              <span class="spec-lbl">【解說說明】</span>
+              每一步皆會同步揭示雙方電腦的<b>行動選擇</b>與<b>戰術目的</b>，並將所有擲骰以<b>實體紅骰＋藍骰（或單顆紅／藍骰）</b>與最終結果完整呈現。
+            </div>
+          </div>
+        `;
+      } else {
+        const diceRowsHtml =
+          c.diceRolls && c.diceRolls.length > 0
+            ? c.diceRolls
+                .map(
+                  (r) => `
+                <div class="spec-dice-row">
+                  <div class="spec-dice-left">
+                    <span class="spec-dice-title">🎲 ${r.label}</span>
+                    ${r.diceHtml}
+                  </div>
+                  <div class="spec-dice-meta">
+                    ${r.modText ? `<span>${r.modText}</span>` : ""}
+                    ${r.totalText ? `<span>＝ <b>${r.totalText}</b></span>` : ""}
+                    ${r.outcomeText ? `<span class="spec-dice-outcome">${r.outcomeText}</span>` : ""}
+                  </div>
+                </div>`
+                )
+                .join("")
+            : `<div class="spec-no-dice">本步免擲骰（直接鋪軌佈勢／鎖定／機動推進）</div>`;
+
+        const bs = c.battleSnapshot || (st.battle ? ENG.buildBattleSnapshot(st.battle) : null);
+        const battleStripHtml = bs
+          ? `
+            <div class="spec-battle-strip">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                <b>⚔ ${bs.hexName} 三區山地野戰（第 ${bs.round}/${bs.maxRounds} 輪・${bs.phaseZh}${bs.surprise ? "・奇襲先攻" : ""}）</b>
+                <span>🔴 ${bs.redName} ${bs.redCubes}塊 對 🔵 ${bs.kmtName} ${bs.kmtCubes}塊</span>
+              </div>
+              <div class="spec-battle-zones">
+                <div class="spec-bz">國遠區<b>${bs.kmtFar}塊</b></div>
+                <div class="spec-bz">國近區<b>${bs.kmtNear}塊</b></div>
+                <div class="spec-bz" style="border-color:#ffd25a;">🔥貼近<b>紅${bs.closeRed}/國${bs.closeKmt}</b></div>
+                <div class="spec-bz">紅近區<b>${bs.redNear}塊</b></div>
+                <div class="spec-bz">紅遠區<b>${bs.redFar}塊</b></div>
+              </div>
+            </div>`
+          : "";
+
+        bodyHtml = `
+          <div class="spec-body">
+            <div class="spec-block spec-block-choice">
+              <span class="spec-lbl">【行動選擇】</span>${c.actionChoice}
+            </div>
+            <div class="spec-block spec-block-purpose">
+              <span class="spec-lbl">【行動目的】</span>${c.actionPurpose}
+            </div>
+            <div class="spec-dice-tray">
+              <div style="font-size:11px;font-weight:800;color:#ebd096;">🎲 紅藍擲骰盤（紅骰＋藍骰 ／ 單顆紅藍骰與結果）</div>
+              ${diceRowsHtml}
+            </div>
+            ${battleStripHtml}
+          </div>
+        `;
+      }
+    }
+
+    hud.innerHTML = `
+      <div class="spec-hdr">
+        <div class="spec-hdr-left">
+          <span class="spec-mode-pill">${modeBadge}</span>
+          <span class="spec-side-pill ${activeSideKey}">${activeSideKey === "red" ? "🔴" : "🔵"} ${activeSideLbl}</span>
+          <span class="spec-cat-pill">${stepBadge}</span>
+        </div>
+        <div class="spec-hdr-right">
+          ${
+            st.mode === "spectator"
+              ? `<button class="spec-mini-btn ${UI.specAutoFollow ? "active" : ""}" id="btnSpecFollow" title="自動將鏡頭聚焦至本步行動格位">🎯 跟隨${
+                  UI.specAutoFollow ? "開" : "關"
+                }</button>`
+              : ""
+          }
+          <button class="spec-mini-btn" id="btnSpecCollapse">${UI.specCollapsed ? "展開解說 ▾" : "收合 ▴"}</button>
+        </div>
+      </div>
+      ${bodyHtml}
+    `;
+
+    if ($("btnSpecFollow")) {
+      $("btnSpecFollow").onclick = () => {
+        UI.specAutoFollow = !UI.specAutoFollow;
+        renderSpectatorHud(ENG.state);
+      };
+    }
+    if ($("btnSpecCollapse")) {
+      $("btnSpecCollapse").onclick = () => {
+        UI.specCollapsed = !UI.specCollapsed;
+        renderSpectatorHud(ENG.state);
+      };
+    }
+  }
+
   // =====================================================================
   // RIGHT SIDEBAR / DRAWERS: HEX INSPECTOR & BATTLE LOG
   // =====================================================================
@@ -3032,7 +3334,7 @@
 
     let body = `<p style="margin-bottom:12px;">當前選中收束點（圓柱）：<b>${tf.name}</b>（位於 <b>${hid} ${
       HEXES[hid].name || ""
-    }</b>，<b>${tf.cubes}</b> 顆木塊 ${formatTroops(tf)} → 時間推移 <b>${ENG.getTimeLapseMP(tf)} MP</b>）</p><div style="display:flex;flex-direction:column;gap:10px;">`;
+    }</b>，<b>${tf.cubes}</b> 顆木塊 ${formatTroops(tf)} → 時間推移 <b>${ENG.getTimeLapseMP(tf)} 點移動力</b>）</p><div style="display:flex;flex-direction:column;gap:10px;">`;
 
     if (hasRV) {
       body += `<button class="btn-brass" id="mBtnRV" style="padding:11px;font-size:14.5px;">★ 啟動所在格【會合點】任務（宿營疑兵／籌糧／奪取糧庫）</button>`;
@@ -3225,7 +3527,7 @@
         </div>
         <div class="modal-body">
           <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:12px;color:#5a4630;margin-bottom:6px;">
-            <span>🔵 <b>${kmtTF.name}</b>（移除 ${ENG.getTimeLapseMP(kmtTF)} MP）</span>
+            <span>🔵 <b>${kmtTF.name}</b>（移除 ${ENG.getTimeLapseMP(kmtTF)} 點移動力）</span>
             <span>🔴 <b>${redTF.name}</b>（移除 ${ENG.getTimeLapseMP(redTF)} 點移動力）</span>
           </div>
           <div class="battle-zones">
@@ -3496,9 +3798,13 @@
           <div style="font-size:11.5px;color:#655645;">${sc.date} ｜ 紅 ${redTfs.length} 隊(${redLens}) 對 國 ${kmtTfs.length} 隊(${kmtLens})</div>
           <div style="font-size:11.8px;line-height:1.4;color:#2b2219;">${objPreview}…</div>
           <div style="display:flex;gap:5px;margin-top:6px;flex-wrap:wrap;">
-            <button type="button" class="btn-crimson" style="flex:1;min-width:74px;padding:5px 6px;font-size:11.5px;" data-launch-sc="${sc.num}" data-launch-mode="solitaire" data-launch-side="red">🔴 扮紅 對電腦</button>
-            <button type="button" class="btn-outline" style="flex:1;min-width:74px;padding:5px 6px;font-size:11.5px;background:#1a4888;color:#fff;border-color:#133566;" data-launch-sc="${sc.num}" data-launch-mode="solitaire" data-launch-side="kmt">🔵 扮國 對電腦</button>
-            <button type="button" class="btn-brass" style="flex:1;min-width:68px;padding:5px 6px;font-size:11.5px;" data-launch-sc="${sc.num}" data-launch-mode="hotseat" data-launch-side="red">⚔ 雙人對戰</button>
+            <button type="button" class="btn-crimson" style="flex:1;min-width:72px;padding:5px 6px;font-size:11.5px;" data-launch-sc="${sc.num}" data-launch-mode="solitaire" data-launch-side="red">🔴 扮紅對電腦</button>
+            <button type="button" class="btn-outline" style="flex:1;min-width:72px;padding:5px 6px;font-size:11.5px;background:#1a4888;color:#fff;border-color:#133566;" data-launch-sc="${sc.num}" data-launch-mode="solitaire" data-launch-side="kmt">🔵 扮國對電腦</button>
+            <button type="button" class="btn-brass" style="flex:1;min-width:66px;padding:5px 6px;font-size:11.5px;" data-launch-sc="${sc.num}" data-launch-mode="hotseat" data-launch-side="red">⚔ 雙人對戰</button>
+          </div>
+          <div style="display:flex;gap:5px;margin-top:2px;flex-wrap:wrap;">
+            <button type="button" class="btn-outline" style="flex:1;min-width:102px;padding:5px 6px;font-size:11.5px;background:#2f2419;color:#ffe296;border-color:#c8973e;" data-launch-sc="${sc.num}" data-launch-mode="spectator" data-launch-side="red">👁 觀戰解說（電腦對戰）</button>
+            <button type="button" class="btn-outline" style="flex:1;min-width:102px;padding:5px 6px;font-size:11.5px;background:#4c1d18;color:#ffe5cf;border-color:#d96c5a;" data-launch-sc="${sc.num}" data-launch-mode="fast" data-launch-side="red">⚡ 快速推演（電腦對戰）</button>
           </div>
         </div>`;
       })
@@ -3697,8 +4003,8 @@
         <button class="btn-outline" id="mClose">關閉</button>
       </div>
       <div class="modal-body" style="line-height:1.62;font-size:13.5px;">
-        <h3 style="color:#2d5a35;margin-bottom:5px;">★ 第四版 雙人對稱長軌跡 ＆ 全明牌智慧電腦對手 系統</h3>
-        <p style="margin-bottom:10px;">▪ 全 12 個劇本均支援<b>🔴 扮演紅軍 對 國軍智慧電腦對手</b>、<b>🔵 扮演國軍 對 紅軍智慧電腦對手</b> 與 <b>⚔ 雙人同機對戰</b>！所有野戰縱隊開局即展開 <b>5～8 根長行軍軌跡</b>，且敵我兵力與將領全面<b>明牌公開</b>，將戰爭迷霧純粹聚焦在「空間行蹤不確定性、偵察兵、五城空軍偵察、情報鎖定與假主力」上。<br/>
+        <h3 style="color:#2d5a35;margin-bottom:5px;">★ 第四版 雙人對稱長軌跡・智慧電腦對手・觀戰解說＆快速推演系統</h3>
+        <p style="margin-bottom:10px;">▪ 全 12 個劇本均支援<b>🔴 扮演紅軍對國軍電腦</b>、<b>🔵 扮演國軍對紅軍電腦</b>、<b>⚔ 雙人同機對戰</b>，以及<b>👁 觀戰解說（電腦對電腦・逐動說明行動選擇與目的並顯示紅藍骰子）</b>與<b>⚡ 快速推演（極速／一鍵模擬全場）</b>！所有野戰縱隊開局即展開 <b>5～8 根長行軍軌跡</b>，且敵我兵力與將領全面<b>明牌公開</b>，將戰爭迷霧純粹聚焦在「空間行蹤不確定性、偵察兵、五城空軍偵察、情報鎖定與假主力」上。<br/>
         ▪ 所有劇本皆採統一<b>《紅方淨分》</b>（正分 <b>+分</b> 利紅軍，負分 <b>-分</b> 利國軍），對照五階雙向《戰後簡報表》判定勝負。</p>
 
         <h3 style="color:#8c1d15;margin-bottom:5px;">零、主動權（非輪流制連續行動・奪權・爭權・失敗計數）</h3>
@@ -3756,6 +4062,18 @@
           </div>
           <strong style="font-size:20px;color:#ffd269;">紅方淨分：${scoreStr}</strong>
         </div>
+
+        ${
+          ENG.isAutoMode()
+            ? `<div class="fast-summary-grid">
+                <div class="fast-stat-box"><div class="fast-stat-val">${st.commentarySeq || st.actionCount || 0}</div><div class="fast-stat-lbl">推演總步數</div></div>
+                <div class="fast-stat-box"><div class="fast-stat-val">${st.handoverCount || 0}</div><div class="fast-stat-lbl">主動權易手</div></div>
+                <div class="fast-stat-box"><div class="fast-stat-val">${st.battlesFought || 0}</div><div class="fast-stat-lbl">山地野戰場次</div></div>
+                <div class="fast-stat-box"><div class="fast-stat-val">${st.totalDiceRolls || 0}</div><div class="fast-stat-lbl">紅藍擲骰總次數</div></div>
+                <div class="fast-stat-box"><div class="fast-stat-val">${st.stats.redCubesLost} / ${st.stats.kmtCubesLost}</div><div class="fast-stat-lbl">紅損／國損木塊</div></div>
+              </div>`
+            : ""
+        }
 
         <h3 style="margin-bottom:5px;">紅方淨分 明細</h3>
         <table class="data-table">
@@ -3833,10 +4151,11 @@
     renderTaskForceList(st);
     renderBoardSvg(st);
     renderHexInspector(st);
+    renderSpectatorHud(st);
     renderActionDock(st);
     renderBattleLog(st);
 
-    if (st.battle || st.pendingInitiative) {
+    if (!ENG.isAutoMode() && (st.battle || st.pendingInitiative)) {
       renderBattleOrInitiativeModal(st);
     } else if (UI.modalKind === "battle" || UI.modalKind === "initiative") {
       closeModal();
@@ -3865,6 +4184,8 @@
     loadScenario: (num, mode = null, side = null) => loadScenarioUI(num, mode, side),
     openDebrief: () => openDebriefModal(),
     openBriefing: () => openBriefingModal(),
+    stepAuto: stepSpectatorOrFastOnce,
+    runInstantFastMatch,
     focusHex,
     renderAll,
     computeBoardPieceLayout,
@@ -3874,9 +4195,12 @@
 
   function loadScenarioUI(num, modeOverride = null, sideOverride = null) {
     stopAiAuto();
+    stopSpectatorPlay();
     UI.actionMode = null;
     UI.relocateScoutFromHex = null;
     UI.battleManeuverDraft = null;
+    UI.lastFastSummary = null;
+    UI.specCollapsed = false;
     if (UI.modalKind === "battle" || UI.modalKind === "initiative") {
       closeModal();
     }
@@ -3953,13 +4277,15 @@
     });
 
     const params = new URLSearchParams(window.location.search || "");
+    const urlMode = ["solitaire", "hotseat", "spectator", "fast"].includes(params.get("mode")) ? params.get("mode") : null;
+    const urlSide = ["red", "kmt"].includes(params.get("side")) ? params.get("side") : null;
     if (params.get("tutorial") === "1" || params.get("sc") === "0") {
       if (window.ChishuiTutorial) window.ChishuiTutorial.start();
       else loadScenarioUI(0);
     } else if (params.has("sc") && !Number.isNaN(Number(params.get("sc")))) {
-      loadScenarioUI(Number(params.get("sc")));
+      loadScenarioUI(Number(params.get("sc")), urlMode, urlSide);
     } else {
-      loadScenarioUI(1);
+      loadScenarioUI(1, urlMode, urlSide);
     }
   });
 })();

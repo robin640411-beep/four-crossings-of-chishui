@@ -1567,3 +1567,392 @@ body.tut-modal-open .modal-card {
     padding: 5px 8px;
   }
 }
+
+/* =====================================================================
+   PHYSICAL RED & BLUE DICE CHIPS (紅骰＋藍骰 / 紅骰 / 藍骰)
+   ===================================================================== */
+.dice-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  vertical-align: middle;
+  margin: 0 2px;
+  flex-wrap: wrap;
+}
+
+.die-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px 1px 5px;
+  border-radius: 5px;
+  font-weight: 900;
+  font-size: 12px;
+  line-height: 1.25;
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.3), 0 1px 3px rgba(0, 0, 0, 0.35);
+  white-space: nowrap;
+}
+
+.die-chip.die-red {
+  background: linear-gradient(180deg, #df362b 0%, #9f1810 100%);
+  color: #fff8ea;
+  border: 1px solid #f7a69c;
+}
+
+.die-chip.die-blue {
+  background: linear-gradient(180deg, #2d6ed0 0%, #154082 100%);
+  color: #f4f9ff;
+  border: 1px solid #96c2ff;
+}
+
+.die-chip.die-dropped {
+  opacity: 0.42;
+  filter: grayscale(0.45);
+  text-decoration: line-through;
+}
+
+.die-pip {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.die-num {
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.die-pre {
+  font-size: 9.5px;
+  background: rgba(0, 0, 0, 0.28);
+  padding: 0 3px;
+  border-radius: 3px;
+  margin-right: 1px;
+}
+
+.die-tag {
+  font-size: 9.5px;
+  background: #ffd45e;
+  color: #241605;
+  padding: 0 3px;
+  border-radius: 3px;
+  margin-left: 2px;
+}
+
+.die-sep {
+  font-size: 11px;
+  font-weight: 900;
+  color: #8f6b2e;
+  margin: 0 1px;
+}
+
+/* =====================================================================
+   SPECTATOR COMMENTARY & FAST SIMULATION HUD (觀戰解說＆快速推演面板)
+   ===================================================================== */
+.spectator-hud {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  width: min(520px, calc(100% - 86px));
+  max-height: calc(100% - 104px);
+  background: linear-gradient(180deg, rgba(38, 28, 20, 0.96) 0%, rgba(24, 18, 13, 0.96) 100%);
+  color: #fdf4e3;
+  border: 2px solid var(--gold);
+  border-left-width: 5px;
+  border-radius: 11px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.72);
+  z-index: 19;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.spectator-hud.spec-side-red {
+  border-left-color: #e03a2f;
+}
+.spectator-hud.spec-side-kmt {
+  border-left-color: #3f84e5;
+}
+
+.spec-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 11px;
+  background: rgba(255, 224, 150, 0.1);
+  border-bottom: 1px solid rgba(200, 151, 62, 0.4);
+  flex-wrap: wrap;
+}
+
+.spec-hdr-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.spec-mode-pill {
+  background: linear-gradient(180deg, #ffe294 0%, #c98d24 100%);
+  color: #1f1306;
+  font-size: 11px;
+  font-weight: 900;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.spec-side-pill {
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+.spec-side-pill.red {
+  background: #b5241b;
+  color: #fff6e6;
+}
+.spec-side-pill.kmt {
+  background: #1d54a3;
+  color: #f2f8ff;
+}
+
+.spec-cat-pill {
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffe29b;
+  background: rgba(255, 255, 255, 0.1);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.spec-hdr-right {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.spec-mini-btn {
+  background: rgba(255, 245, 224, 0.12);
+  color: #f5e2ba;
+  border: 1px solid rgba(235, 208, 150, 0.45);
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+}
+.spec-mini-btn.active {
+  background: rgba(215, 165, 73, 0.34);
+  color: #fff4d2;
+  border-color: #ffd46b;
+}
+
+.spec-body {
+  padding: 9px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow-y: auto;
+  max-height: 54vh;
+}
+
+.spec-block {
+  background: rgba(255, 248, 232, 0.06);
+  border: 1px solid rgba(200, 151, 62, 0.28);
+  border-radius: 7px;
+  padding: 6px 9px;
+  font-size: 12.5px;
+  line-height: 1.48;
+}
+
+.spec-block-choice {
+  background: rgba(255, 212, 96, 0.12);
+  border-color: rgba(255, 212, 96, 0.42);
+  color: #fff8e6;
+}
+
+.spec-block-purpose {
+  color: #ebd9bd;
+}
+
+.spec-lbl {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 900;
+  color: #ffd970;
+  margin-right: 4px;
+}
+
+.spec-dice-tray {
+  background: rgba(16, 12, 9, 0.72);
+  border: 1px solid rgba(200, 151, 62, 0.45);
+  border-radius: 8px;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.spec-dice-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-bottom: 5px;
+  border-bottom: 1px dashed rgba(200, 151, 62, 0.25);
+}
+.spec-dice-row:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.spec-dice-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.spec-dice-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #f4dfba;
+}
+
+.spec-dice-tray .die-chip {
+  font-size: 13.5px;
+  padding: 2px 7px 2px 6px;
+}
+.spec-dice-tray .die-pip {
+  font-size: 16px;
+}
+.spec-dice-tray .die-sep {
+  color: #ffd978;
+}
+
+.spec-dice-meta {
+  font-size: 11.5px;
+  color: #e6d3b3;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.spec-dice-outcome {
+  background: rgba(255, 214, 102, 0.2);
+  color: #ffe38f;
+  border: 1px solid rgba(255, 214, 102, 0.45);
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-weight: 800;
+}
+
+.spec-no-dice {
+  font-size: 11.5px;
+  color: #b9a78c;
+  text-align: center;
+  padding: 2px 0;
+}
+
+.spec-battle-strip {
+  background: rgba(166, 34, 26, 0.2);
+  border: 1.5px solid #e06b57;
+  border-radius: 7px;
+  padding: 6px 9px;
+  font-size: 11.5px;
+}
+.spec-battle-zones {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  margin-top: 5px;
+  text-align: center;
+}
+.spec-bz {
+  background: rgba(24, 18, 13, 0.72);
+  border: 1px solid rgba(235, 208, 150, 0.3);
+  border-radius: 4px;
+  padding: 3px 2px;
+  font-size: 10.5px;
+}
+.spec-bz b {
+  display: block;
+  font-size: 12px;
+  color: #ffe294;
+}
+
+.spec-speed-group {
+  display: inline-flex;
+  border: 1px solid #8a714c;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.spec-speed-btn {
+  background: rgba(255, 248, 232, 0.08);
+  color: #e6d5b8;
+  border: none;
+  border-right: 1px solid #6e593a;
+  padding: 6px 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.spec-speed-btn:last-child {
+  border-right: none;
+}
+.spec-speed-btn.active {
+  background: #d7a549;
+  color: #1c130a;
+  font-weight: 900;
+}
+
+.fast-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.fast-stat-box {
+  background: #ebe1cc;
+  border: 1.5px solid #b59d74;
+  border-radius: 7px;
+  padding: 7px 9px;
+  text-align: center;
+}
+.fast-stat-val {
+  font-size: 18px;
+  font-weight: 900;
+  color: #8c1d15;
+}
+.fast-stat-lbl {
+  font-size: 11px;
+  color: #5b4c39;
+  font-weight: 700;
+}
+
+@media (max-width: 1024px) {
+  .spectator-hud {
+    top: 60px;
+    left: 8px;
+    right: 64px;
+    width: auto;
+    max-height: 44dvh;
+  }
+  .spec-body {
+    max-height: 33dvh;
+    padding: 7px 9px 8px;
+    gap: 5px;
+  }
+  .spec-block {
+    font-size: 11.6px;
+    padding: 5px 7px;
+  }
+  .spec-dice-tray .die-chip {
+    font-size: 12px;
+    padding: 1px 5px;
+  }
+}
