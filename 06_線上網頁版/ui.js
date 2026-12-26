@@ -1476,6 +1476,40 @@
       gMarkers.appendChild(svgEl("line", { x1: mx + 46, y1: my - 46, x2: mx - 46, y2: my + 46, stroke: "#e0241a", "stroke-width": 14 }));
     }
 
+    // v5.0 Red Engineer Temporary Pontoon Bridges (工兵臨時浮橋)
+    for (const ek of st.markers.pontoonBridges || []) {
+      const [haId, hbId] = String(ek).split("-");
+      const ha = HEXES[haId];
+      const hb = HEXES[hbId];
+      if (!ha || !hb) continue;
+      const mx = (ha.x + hb.x) / 2;
+      const my = (ha.y + hb.y) / 2;
+      const ang = (Math.atan2(hb.y - ha.y, hb.x - ha.x) * 180) / Math.PI;
+      const pg = svgEl("g", { transform: `translate(${mx.toFixed(1)}, ${my.toFixed(1)}) rotate(${ang.toFixed(1)})` });
+      pg.appendChild(svgEl("rect", { x: -58, y: -22, width: 116, height: 44, rx: 9, fill: "#7d3d12", stroke: "#ffd25a", "stroke-width": 6 }));
+      for (const px of [-36, -12, 12, 36]) {
+        pg.appendChild(svgEl("line", { x1: px, y1: -18, x2: px, y2: 18, stroke: "#e7b867", "stroke-width": 5 }));
+      }
+      gMarkers.appendChild(pg);
+      drawSvgBadge(gMarkers, mx, my - 38, "工兵浮橋", "#9e2518", "#fff5d6");
+    }
+
+    // v5.0 KMT Fortified Pillboxes (國軍碉堡群)
+    for (const hid of st.markers.pillboxes || []) {
+      const h = HEXES[hid];
+      if (!h) continue;
+      const px = h.x - 102;
+      const py = h.y + 82;
+      const bg = svgEl("g", { transform: `translate(${px.toFixed(1)}, ${py.toFixed(1)})` });
+      bg.appendChild(svgEl("polygon", { points: "-42,-28 42,-28 52,18 -52,18", fill: "#5a636e", stroke: "#183e7a", "stroke-width": 7 }));
+      bg.appendChild(svgEl("rect", { x: -24, y: -12, width: 48, height: 12, rx: 3, fill: "#16191e" }));
+      bg.appendChild(svgEl("rect", { x: -48, y: 18, width: 96, height: 24, rx: 6, fill: "#1d4a8f", stroke: "#dcebff", "stroke-width": 3 }));
+      const t = svgEl("text", { x: 0, y: 36, "text-anchor": "middle", fill: "#ffffff", "font-size": 19, "font-weight": "900" });
+      t.textContent = "碉堡-1";
+      bg.appendChild(t);
+      gMarkers.appendChild(bg);
+    }
+
     for (const hid of st.markers.rv) {
       const h = HEXES[hid];
       if (h) gMarkers.appendChild(svgEl("image", { href: "assets/markers/rv.png", x: h.x - 135, y: h.y - 125, width: 124, height: 124 }));
@@ -3191,11 +3225,24 @@
             : `<div class="spec-no-dice">本步免擲骰（直接鋪軌佈勢／鎖定／機動推進）</div>`;
 
         const bs = c.battleSnapshot || (st.battle ? ENG.buildBattleSnapshot(st.battle) : null);
+        const bsFlags = [];
+        if (bs && bs.surprise) bsFlags.push("奇襲先攻");
+        if (bs && bs.hasPillbox) bsFlags.push("🏰碉堡-1");
+        if (bs && bs.hasReinforcements) bsFlags.push("★友軍馳援");
+        if (bs && bs.criticalBreakPen && (bs.criticalBreakPen.red > 0 || bs.criticalBreakPen.kmt > 0)) {
+          bsFlags.push(
+            `💥致命脫離${bs.criticalBreakPen.red ? `紅-${bs.criticalBreakPen.red}` : ""}${
+              bs.criticalBreakPen.kmt ? `國-${bs.criticalBreakPen.kmt}` : ""
+            }`
+          );
+        }
         const battleStripHtml = bs
           ? `
             <div class="spec-battle-strip">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-                <b>⚔ ${bs.hexName} 三區山地野戰（第 ${bs.round}/${bs.maxRounds} 輪・${bs.phaseZh}${bs.surprise ? "・奇襲先攻" : ""}）</b>
+                <b>⚔ ${bs.hexName} 三區山地野戰（第 ${bs.round}/${bs.maxRounds} 輪・${bs.phaseZh}${
+                  bsFlags.length ? "・" + bsFlags.join("・") : ""
+                }）</b>
                 <span>🔴 ${bs.redName} ${bs.redCubes}塊 對 🔵 ${bs.kmtName} ${bs.kmtCubes}塊</span>
               </div>
               <div class="spec-battle-zones">
@@ -3249,12 +3296,16 @@
     }
 
     const coreCompact = window.ChishuiCommander ? window.ChishuiCommander.getTierLabel(true) : "⚡ 規則戰術";
+    const weatherPills = [];
+    if (st.weather && st.weather.airGrounded) weatherPills.push(`<span class="spec-weather-pill fog">🌧 濃霧停飛</span>`);
+    if (st.weather && st.weather.riverFlood) weatherPills.push(`<span class="spec-weather-pill flood">🌊 山洪－1</span>`);
     hud.innerHTML = `
       <div class="spec-hdr">
         <div class="spec-hdr-left">
           <span class="spec-mode-pill">${modeBadge}</span>
           <span class="spec-side-pill ${activeSideKey}">${activeSideKey === "red" ? "🔴" : "🔵"} ${activeSideLbl}</span>
           <span class="spec-cat-pill">${stepBadge}</span>
+          ${weatherPills.join("")}
           ${UI.commanderThinking ? `<span class="spec-thinking-pill">🧠 推演思考中…</span>` : ""}
         </div>
         <div class="spec-hdr-right">
@@ -3341,8 +3392,32 @@
             ? "<br/>▪ <b style='color:#1b4f9c;'>🔭【國軍偵察兵駐哨】</b>：紅軍木條進入／經過自動掛情報；國軍同格搜索／圍殲 +1（紅軍圓柱落腳即驅逐）"
             : ""
         }
+        ${
+          st.markers.pillboxes && st.markers.pillboxes.has(h.id)
+            ? "<br/>▪ <b style='color:#183e7a;'>🏰【國軍碉堡群】</b>：於此格爆發非奇襲山地野戰時，國軍守軍額外獲 <b>碉堡掩護 －1</b>（可與關隘疊加至 －2；紅軍收束點單獨進駐即平毀）"
+            : ""
+        }
+        ${
+          (h.name || h.city)
+            ? st.markers.recruitedTowns && st.markers.recruitedTowns.has(h.id)
+              ? "<br/>▪ <span style='color:#776855;'>🚩 本城鎮本局已完成過擴紅籌糧／保安團整補</span>"
+              : "<br/>▪ <b style='color:#2c6b36;'>🚩【可擴紅／整補城鎮】</b>：無敵軍同格時，任一方收束點可於「3.整編」徵補 <b>＋1 顆木塊</b>（每鎮每局限 1 次，觸發奪權）"
+            : ""
+        }
+        ${
+          st.weather && st.weather.airGrounded
+            ? "<br/>▪ <b style='color:#38598b;'>🌧【當前天象：黔北濃霧停飛】</b>國軍五大機場全線暫停起降直至下次主動權易手！"
+            : ""
+        }
       </div>
     `;
+
+    const adjPontoons = ENG.getAdjacentPontoons(h.id);
+    if (adjPontoons.length > 0) {
+      html += `<div style="margin-bottom:6px;font-size:12px;color:#9e2518;"><b>🌉 鄰接紅軍工兵臨時浮橋（往 ${adjPontoons
+        .map((p) => p.toHex)
+        .join("、")}）：</b>跨此河段免擲無橋單骰，固定消耗 <b>1 點移動力</b>（山洪暴漲或國軍收束點進駐可摧毀）。</div>`;
+    }
 
     if (adjFerries.length > 0) {
       html += `<div style="margin-bottom:6px;font-size:12px;"><b>鄰接橋樑／渡口（跨橋／渡口消耗固定 1 點，免擲一骰）：</b>`;
@@ -3424,19 +3499,28 @@
     const coFriendly = st.tfs.filter(
       (o) => !o.offmap && !o.eliminated && !o.completed && o.side === tf.side && o.id !== tf.id && ENG.isStation(o) && o.hexes[0] === hid
     );
+    const splitChk = ENG.canSplitTF(tf);
+    const adjUnbridged = tf.side === "red" && st.markers.pontoonBridges.size < 2 ? ENG.getAdjacentUnbridgedEdges(hid) : [];
+    const adjPontoons = ENG.getAdjacentPontoons(hid);
+    const pillChk = ENG.canBuildPillbox(tf);
+    const recruitChk = ENG.canRecruitAtTown(tf);
+    let anyOption = false;
 
     let body = `<p style="margin-bottom:12px;">當前選中收束點（圓柱）：<b>${tf.name}</b>（位於 <b>${hid} ${
       HEXES[hid].name || ""
     }</b>，<b>${tf.cubes}</b> 顆木塊 ${formatTroops(tf)} → 時間推移 <b>${ENG.getTimeLapseMP(tf)} 點移動力</b>）</p><div style="display:flex;flex-direction:column;gap:10px;">`;
 
     if (hasRV) {
+      anyOption = true;
       body += `<button class="btn-brass" id="mBtnRV" style="padding:11px;font-size:14.5px;">★ 啟動所在格【會合點】任務（宿營疑兵／籌糧／奪取糧庫）</button>`;
     }
     if (canZhaxi) {
-      body += `<button class="btn-crimson" id="mBtnZhaxi" style="padding:11px;font-size:14.5px;">★ 執行【扎西整編（1206）】（卸除大搬家輜重，軍委恢復高速 點移動力！）</button>`;
+      anyOption = true;
+      body += `<button class="btn-crimson" id="mBtnZhaxi" style="padding:11px;font-size:14.5px;">★ 執行【扎西整編（1206）】（卸除大搬家輜重，軍委恢復高速移動力！）</button>`;
     }
     for (const f of breakoutFerries) {
       if (tf.side === "red") {
+        anyOption = true;
         const hasChen = tf.leaders.includes("陳賡") && st.leaderUses["陳賡"] > 0;
         body += `<div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn-brass" data-seize-ek="${f.key}" style="flex:1;min-width:200px;padding:11px;font-size:14px;">🚣 於 ★${f.name} 奪取渡船檢定 (擲兩骰 ≥ 6)</button>
@@ -3445,25 +3529,79 @@
       }
     }
     for (const f of jinshaBurnFerries) {
+      anyOption = true;
       body += `<button class="btn-crimson" id="mBtnKmtBurn" style="padding:11px;font-size:14px;">🔥 於 ${f.name} 執行「毀船封渡」（+1 分）</button>`;
     }
-    if (coFriendly.length > 0) {
-      body += `<div style="background:#ebe1cc;padding:10px;border-radius:8px;"><b>同格收束點 10 公釐 兵力木塊調撥：</b><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">`;
-      for (const o of coFriendly) {
-        body += `<button class="btn-outline" style="color:#221a13;background:#fff;" data-give-to="${o.id}">${tf.name} 撥 1 塊 ➔ ${o.name} (${o.cubes}塊)</button>`;
-        body += `<button class="btn-outline" style="color:#221a13;background:#fff;" data-take-from="${o.id}">${o.name} (${o.cubes}塊) 撥 1 塊 ➔ ${tf.name}</button>`;
+
+    // v5.0 Rule #3: Town Recruit / Foraging
+    if (recruitChk.ok) {
+      anyOption = true;
+      const lbl =
+        tf.side === "red"
+          ? `🚩 於 ${hid} ${HEXES[hid].name || ""} 執行【打土豪籌糧擴紅】（＋1 顆木塊・觸發奪權）`
+          : `🚩 於 ${hid} ${HEXES[hid].name || ""} 執行【地方保安團整補】（＋1 顆木塊・觸發奪權）`;
+      body += `<button class="btn-brass" id="mBtnTownRecruit" style="padding:11px;font-size:14px;">${lbl}</button>`;
+    }
+
+    // v5.0 Rule #2: Red Engineer Pontoon Bridge & KMT Fortified Pillbox
+    if (adjUnbridged.length > 0) {
+      anyOption = true;
+      body += `<div style="background:#f3e5cc;border:1.5px solid #c78b36;padding:10px;border-radius:8px;"><b>🌉 紅軍工兵架設臨時浮橋（過河改 1 點免擲單骰・觸發奪權）：</b><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">`;
+      for (const e of adjUnbridged) {
+        body += `<button class="btn-crimson" data-build-pontoon="${e.ek}" style="padding:8px 12px;font-size:13px;">🌉 架浮橋：${e.fromHex} ↔ ${e.toHex} ${HEXES[e.toHex].name || ""}</button>`;
       }
       body += `</div></div>`;
     }
-    if (!hasRV && !canZhaxi && breakoutFerries.length === 0 && jinshaBurnFerries.length === 0 && coFriendly.length === 0) {
-      body += `<div style="padding:12px;background:#ebe1cc;border-radius:6px;">所在格目前無特殊整編項目（須同格有另一支友軍收束點圓柱方可轉移 10 公釐 兵力木塊，或抵達★渡口奪船、會合點、1206 扎西執行整編）。</div>`;
+    if (adjPontoons.length > 0) {
+      anyOption = true;
+      body += `<div style="display:flex;flex-wrap:wrap;gap:8px;">`;
+      for (const p of adjPontoons) {
+        body += `<button class="btn-outline" style="color:#8c1d15;background:#fff;" data-burn-pontoon="${p.ek}">🔥 拆除浮橋（${p.fromHex} ↔ ${p.toHex}・保權）</button>`;
+      }
+      body += `</div>`;
+    }
+    if (pillChk.ok) {
+      anyOption = true;
+      body += `<button class="btn-brass" id="mBtnBuildPillbox" style="padding:11px;font-size:14px;">🏰 於 ${hid} ${HEXES[hid].name || "要隘"} 執行【構築國軍碉堡群】（野戰掩護 －1・觸發奪權）</button>`;
+    }
+
+    // v5.0 Rule #1: True Split & Merge at Station
+    if (splitChk.ok) {
+      anyOption = true;
+      const minKeep = tf.isHQ ? 3 : 2;
+      const maxSp = Math.min(4, tf.cubes - minKeep);
+      const opts = [];
+      for (let k = 2; k <= maxSp; k++) opts.push(k);
+      body += `<div style="background:#ebe1cc;padding:10px;border-radius:8px;"><b>✂ 真・分兵分遣（建立獨立新縱隊收束點・保留主動權）：</b><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">`;
+      for (const amt of opts) {
+        body += `<button class="btn-outline" style="color:#221a13;background:#fff;" data-split-amt="${amt}">分出 ${amt} 塊新縱隊（本隊留 ${tf.cubes - amt} 塊）</button>`;
+      }
+      body += `</div></div>`;
+    }
+
+    if (coFriendly.length > 0) {
+      anyOption = true;
+      body += `<div style="background:#ebe1cc;padding:10px;border-radius:8px;"><b>🤝 同格收束點 10 公釐 兵力木塊調撥與整編合兵（保留主動權）：</b><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">`;
+      for (const o of coFriendly) {
+        body += `<button class="btn-outline" style="color:#221a13;background:#fff;" data-give-to="${o.id}">${tf.name} 撥 1 塊 ➔ ${o.name} (${o.cubes}塊)</button>`;
+        body += `<button class="btn-outline" style="color:#221a13;background:#fff;" data-take-from="${o.id}">${o.name} (${o.cubes}塊) 撥 1 塊 ➔ ${tf.name}</button>`;
+        if (ENG.canMergeTF(o.id, tf.id).ok) {
+          body += `<button class="btn-brass" style="padding:6px 10px;font-size:12.5px;" data-merge-from="${o.id}" data-merge-to="${tf.id}">🤝 合兵：將 ${o.name} 全數併入 ${tf.name}（合 ${tf.cubes + o.cubes} 塊）</button>`;
+        } else if (ENG.canMergeTF(tf.id, o.id).ok) {
+          body += `<button class="btn-brass" style="padding:6px 10px;font-size:12.5px;" data-merge-from="${tf.id}" data-merge-to="${o.id}">🤝 合兵：將 ${tf.name} 全數併入 ${o.name}（合 ${tf.cubes + o.cubes} 塊）</button>`;
+        }
+      }
+      body += `</div></div>`;
+    }
+    if (!anyOption) {
+      body += `<div style="padding:12px;background:#ebe1cc;border-radius:6px;">所在格目前無可執行之整編項目（須達 4–5 塊以上方可分兵、同格有友軍圓柱方可調撥／合兵，或抵達城鎮擴紅整補、赤水無橋岸架浮橋、要隘築碉堡、★渡口奪船、會合點或 1206 扎西整編）。</div>`;
     }
     body += `</div>`;
 
     openModal(
       `
       <div class="modal-hdr">
-        <h2>整編分合／會合點／渡口奪船</h2>
+        <h2>整編分合／浮橋碉堡／城鎮擴紅／渡口奪船</h2>
         <button class="btn-outline" id="mClose">關閉</button>
       </div>
       <div class="modal-body">${body}</div>
@@ -3475,6 +3613,31 @@
     if ($("mBtnRV")) $("mBtnRV").onclick = () => { closeModal(); ENG.actionTriggerRV(tf.id); };
     if ($("mBtnZhaxi")) $("mBtnZhaxi").onclick = () => { closeModal(); ENG.actionZhaxiReorg(tf.id); };
     if ($("mBtnKmtBurn")) $("mBtnKmtBurn").onclick = () => { closeModal(); ENG.actionKmtBurnBoatsSc11(tf.id); };
+    if ($("mBtnTownRecruit")) $("mBtnTownRecruit").onclick = () => { closeModal(); ENG.actionTownRecruit(tf.id); };
+    if ($("mBtnBuildPillbox")) $("mBtnBuildPillbox").onclick = () => { closeModal(); ENG.actionBuildPillbox(tf.id); };
+    $("modalCard").querySelectorAll("[data-build-pontoon]").forEach((b) => {
+      b.onclick = () => { closeModal(); ENG.actionBuildPontoon(tf.id, b.getAttribute("data-build-pontoon")); };
+    });
+    $("modalCard").querySelectorAll("[data-burn-pontoon]").forEach((b) => {
+      b.onclick = () => { closeModal(); ENG.actionBurnPontoon(tf.id, b.getAttribute("data-burn-pontoon")); };
+    });
+    $("modalCard").querySelectorAll("[data-split-amt]").forEach((b) => {
+      b.onclick = () => {
+        const res = ENG.actionSplitTF(tf.id, Number(b.getAttribute("data-split-amt")));
+        closeModal();
+        if (res && !res.ok) showBanner(res.msg, true);
+      };
+    });
+    $("modalCard").querySelectorAll("[data-merge-from]").forEach((b) => {
+      b.onclick = () => {
+        const fromId = b.getAttribute("data-merge-from");
+        const toId = b.getAttribute("data-merge-to");
+        const res = ENG.actionMergeTF(fromId, toId);
+        closeModal();
+        if (res && res.ok) selectTFUI(toId, false);
+        else if (res && !res.ok) showBanner(res.msg, true);
+      };
+    });
     $("modalCard").querySelectorAll("[data-seize-ek]").forEach((b) => {
       b.onclick = () => { closeModal(); ENG.actionSeizeBoats(tf.id, b.getAttribute("data-seize-ek"), false); };
     });
@@ -3518,26 +3681,39 @@
       const canFlank = b.phase === "fire" && pSide === "red" && ENG.canRedCloseAssault(b);
       const draftOrders = b.phase === "maneuver" ? ensureBattleManeuverDraft(b, pEchs) : null;
 
-      const renderEchelonCard = (ech, tf) => {
+      const renderEchelonCard = (ech, fallbackTf) => {
         if (ech.cubes <= 0) return "";
+        const tf = ENG.getTF(ech.ownerTfId) || fallbackTf;
         const isMine = ech.side === pSide;
+        const ownSideList = ech.side === "red" ? b.redEchelons : b.kmtEchelons;
+        const screened = ENG.isEchelonScreened(ech, ownSideList);
         const tac = ENG.getTacticalVal(tf);
         const pImg = ech.hasLeader && tf.leaders[0] ? `<img src="assets/portraits/${encodeURIComponent(tf.leaders[0])}.webp" alt="" />` : "";
         let cbs = "";
         for (let i = 0; i < ech.cubes; i++) cbs += `<span class="cube-icon cube-${ech.stick}"></span>`;
 
+        const oppAllList = pSide === "red" ? b.kmtEchelons : b.redEchelons;
         let controlHtml = "";
         if (isMine && b.phase === "fire" && enemyEchs.length > 0) {
           if (enemyEchs.length === 1) {
             const onlyE = enemyEchs[0];
             const rng = ENG.getBattleRange(ech.zone, onlyE.zone);
-            controlHtml = `<div style="font-size:11px;color:#5a4630;margin-top:3px;">🎯 目標：${onlyE.label}［${rng.label}］</div>`;
+            const zBonus = b.round >= 2 && ech.lastTargetId === onlyE.id && !onlyE.movedLastRound;
+            controlHtml = `<div style="font-size:11px;color:#5a4630;margin-top:3px;">🎯 目標：${onlyE.label}［${rng.label}］${
+              zBonus ? " <b style='color:#9c2216;'>🎯標定＋1</b>" : ""
+            }</div>`;
           } else {
             controlHtml = `<select class="b-tgt-select" data-ech-tgt="${ech.id}">
               ${enemyEchs
                 .map((en) => {
                   const rng = ENG.getBattleRange(ech.zone, en.zone);
-                  return `<option value="${en.id}" ${ech.targetId === en.id ? "selected" : ""}>🎯 打 ${en.label}(${en.cubes}塊)［${rng.label}］</option>`;
+                  const enScreened = ENG.isEchelonScreened(en, oppAllList);
+                  const zBonus = !enScreened && b.round >= 2 && ech.lastTargetId === en.id && !en.movedLastRound;
+                  return `<option value="${en.id}" ${ech.targetId === en.id ? "selected" : ""} ${enScreened ? "disabled" : ""}>${
+                    enScreened
+                      ? `🛡 [前衛遮蔽] ${en.label}(${en.cubes}塊)`
+                      : `🎯 打 ${en.label}(${en.cubes}塊)［${rng.label}］${zBonus ? "［標定＋1］" : ""}`
+                  }</option>`;
                 })
                 .join("")}
             </select>`;
@@ -3555,12 +3731,13 @@
         return `<div class="b-unit-chip ech-${ech.side}">
           ${pImg}
           <div>
-            <div>${ech.hasLeader ? "★ " : ""}${ech.label}</div>
+            <div>${ech.hasLeader ? "★ " : ""}${ech.label}${ech.isReinforcement ? ` <span class="mini-tag tag-zeroed">馳援</span>` : ""}</div>
             <div style="display:flex;gap:4px;align-items:center;margin-top:3px;flex-wrap:wrap;">
               ${cbs}
               <span><b>${ech.cubes}塊</b>(火力+${ech.cubes})</span>
               ${ech.hasLeader && tac !== 0 ? `<span class="mini-tag tag-intel">將領${tac > 0 ? "+" + tac : tac}</span>` : ""}
               ${ech.cover > 0 ? `<span class="mini-tag tag-evasive">掩護-${ech.cover}</span>` : ""}
+              ${screened ? `<span class="mini-tag tag-screen">🛡前衛遮蔽</span>` : ""}
               ${ech.flankUsed ? `<span class="mini-tag tag-contact">已穿插</span>` : ""}
             </div>
             ${controlHtml}
@@ -3613,16 +3790,35 @@
         `;
       }
 
+      const critRed = (b.criticalBreakPen && b.criticalBreakPen.red) || 0;
+      const critKmt = (b.criticalBreakPen && b.criticalBreakPen.kmt) || 0;
+      const pendReinfNames = [
+        ...((b.pendingReinforcements && b.pendingReinforcements.red) || []),
+        ...((b.pendingReinforcements && b.pendingReinforcements.kmt) || []),
+      ]
+        .map((id) => ENG.getTF(id))
+        .filter(Boolean)
+        .map((t) => t.name);
+
       openModal(
         `
         <div class="modal-hdr">
-          <h2>⚔ 三區梯隊山地野戰板 — ${b.hexId} ${h.name || ""}（第 ${b.round}/${b.maxRounds} 輪${b.surprise && b.round === 1 ? "・★奇襲先攻" : ""}）</h2>
+          <h2>⚔ 三區梯隊山地野戰板 — ${b.hexId} ${h.name || ""}（第 ${b.round}/${b.maxRounds} 輪${b.surprise && b.round === 1 ? "・★奇襲先攻" : ""}${
+          b.hasPillbox ? "・🏰碉堡-1" : ""
+        }）</h2>
         </div>
         <div class="modal-body">
           <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:12px;color:#5a4630;margin-bottom:6px;">
-            <span>🔵 <b>${kmtTF.name}</b>（移除 ${ENG.getTimeLapseMP(kmtTF)} 點移動力）</span>
-            <span>🔴 <b>${redTF.name}</b>（移除 ${ENG.getTimeLapseMP(redTF)} 點移動力）</span>
+            <span>🔵 <b>${kmtTF.name}</b>（移除 ${ENG.getTimeLapseMP(kmtTF)} 點${critKmt ? `｜<b style="color:#9e1b13;">💥脫離-${critKmt}</b>` : ""}）</span>
+            <span>🔴 <b>${redTF.name}</b>（移除 ${ENG.getTimeLapseMP(redTF)} 點${critRed ? `｜<b style="color:#9e1b13;">💥脫離-${critRed}</b>` : ""}）</span>
           </div>
+          ${
+            pendReinfNames.length > 0 && b.round === 1
+              ? `<div style="background:#f5e7c7;border:1px solid #c99235;color:#5d3808;border-radius:6px;padding:5px 9px;font-size:11.8px;margin-bottom:6px;">⏳ <b>第 2 輪同格友軍待命馳援：</b>${pendReinfNames.join(
+                  "、"
+                )} 將於第 2 輪開火前投入己方遠區參戰！</div>`
+              : ""
+          }
           <div class="battle-zones">
             <div class="b-zone z-kmt">
               <div class="b-zone-title">國方遠區<br/><span style="font-size:11px;font-weight:600;color:#3d587a;">極遠擲三骰取低2／遠距擲兩骰｜全在此區脫離+2</span></div>
@@ -4092,13 +4288,23 @@
     openModal(
       `
       <div class="modal-hdr">
-        <h2>《四渡赤水》第四版 核心規則與觸控速查</h2>
+        <h2>《四渡赤水》第五版 完整整合規則與觸控速查</h2>
         <button class="btn-outline" id="mClose">關閉</button>
       </div>
       <div class="modal-body" style="line-height:1.62;font-size:13.5px;">
-        <h3 style="color:#2d5a35;margin-bottom:5px;">★ 第四版 雙人對稱長軌跡・智慧電腦對手・觀戰解說＆快速推演系統</h3>
-        <p style="margin-bottom:10px;">▪ 全 12 個劇本均支援<b>🔴 扮演紅軍對國軍電腦</b>、<b>🔵 扮演國軍對紅軍電腦</b>、<b>⚔ 雙人同機對戰</b>，以及<b>👁 觀戰解說（電腦對電腦・逐動說明行動選擇與目的並顯示紅藍骰子）</b>與<b>⚡ 快速推演（極速／一鍵模擬全場）</b>！所有野戰縱隊開局即展開 <b>5～8 根長行軍軌跡</b>，且敵我兵力與將領全面<b>明牌公開</b>，將戰爭迷霧純粹聚焦在「空間行蹤不確定性、偵察兵、五城空軍偵察、情報鎖定與假主力」上。<br/>
-        ▪ 所有劇本皆採統一<b>《紅方淨分》</b>（正分 <b>+分</b> 利紅軍，負分 <b>-分</b> 利國軍），對照五階雙向《戰後簡報表》判定勝負。</p>
+        <h3 style="color:#2d5a35;margin-bottom:5px;">★ 第五版完整版：九項戰史與進階野戰規則全面整合</h3>
+        <p style="margin-bottom:10px;">▪ <b>五大戰略機制（於「3. 整編」或擲骰自然觸發）</b>：<br/>
+        　① <b>真・分兵與合兵（保留主動權）</b>：收束點達 4–5 顆木塊以上可分遣出獨立新縱隊（聲東擊西、化重為輕）；同格同色收束點亦可直接合兵整編集中主力。<br/>
+        　② <b>紅軍工兵架臨時浮橋 ＆ 國軍構築碉堡（觸發奪權）</b>：紅軍收束點可於無橋赤水河岸架通臨時浮橋（全圖上限 2 座；過河改固定 <b>1 點免擲單骰</b>，山洪或國軍進駐可毀）；國軍收束點可於城鎮／關隘築起永久碉堡（全圖上限 4 處；非奇襲野戰額外獲 <b>碉堡掩護 －1</b>，紅軍單獨進駐平毀）。<br/>
+        　③ <b>城鎮擴紅籌糧／保安團整補（每鎮每局限 1 次・觸發奪權）</b>：無敵軍同格之具名城鎮，收束點可徵補 <b>＋1 顆兵力木塊</b>（不超過色塊上限）。<br/>
+        　④ <b>二局常駐截電 ＆ 軍閥省外雙 1「保存實力」</b>：主動權易手每滿 <b>3 輪</b>，紅軍重整 <b>1 次「曾希聖・二局破密」</b>免費貼情報；白木塊地方軍閥出省作戰若於檢定／野戰擲出自然<b>紅1＋藍1</b>，即陽奉陰違放水落空或取消射擊並後撤 1 區！<br/>
+        　⑤ <b>紅藍雙 1／雙 6 動態山區天象</b>：戰略雙骰自然擲出<b>紅1＋藍1</b>觸發<b>🌧 黔北濃霧停飛</b>（國軍五大機場全線停飛至下次易手）；擲出<b>紅6＋藍6</b>觸發<b>🌊 赤水山洪暴漲</b>（下次無橋跨河移動力 －1 且沖毀 1 座臨時浮橋）。</p>
+
+        <p style="margin-bottom:10px;">▪ <b>四大進階山地野戰規則（自動生效於三區野戰板）</b>：<br/>
+        　⑥ <b>🛡 前衛遮蔽線</b>：己方於近區或貼近區尚有存活梯隊時，敵軍火力與穿插不可直接瞄準我方位於遠區的主將／旗艦梯隊。<br/>
+        　⑦ <b>💥 致命重創</b>：野戰命中時若保留雙骰為自然<b>紅6＋藍6</b>或總和 <b>≥ 14</b>，額外多拔 <b>1 顆木塊</b>並令敵方本場野戰脫離檢定永久 <b>－2</b>！<br/>
+        　⑧ <b>🎯 標定射界</b>：第 2 輪起連續射擊同一敵梯隊且該敵梯隊上輪未變更區位時，自動獲得 <b>標定射界 ＋1</b>（換區機動即消除敵標定）。<br/>
+        　⑨ <b>★ 第 2 輪友軍馳援入場</b>：開戰時與參戰方同格之友軍縱隊（每方最多 1 支）將於第 2 輪開火前自動投入己方遠區參戰，戰後各隊各自核算殘餘木塊！</p>
 
         <h3 style="color:#8c1d15;margin-bottom:5px;">零、主動權（非輪流制連續行動・奪權・爭權・失敗計數）</h3>
         <p style="margin-bottom:10px;">▪ <b>非輪流制連續行動</b>：本作<b>不是</b>「你走一步、我走一步」的回合制！誰持有<b>【主動權】</b>，誰就能連續執行一個又一個行動（在單人模式中，智慧電腦對手 執行保權行動後同樣<b>保留主動權並連續行動</b>），直到某個行動導致主動權易手。<br/>
@@ -4415,10 +4621,40 @@
               .join("")
           : `<tr><td colspan="7" style="text-align:center;padding:18px;color:#5a4a38;">正在載入基準統計資料，或請點擊上方按鈕直接於瀏覽器現場推演！</td></tr>`;
 
+      const v5Sum = rows.reduce(
+        (acc, r) => {
+          const v = r.v5Totals || {};
+          for (const k of Object.keys(acc)) acc[k] += v[k] || 0;
+          return acc;
+        },
+        {
+          splitsDone: 0,
+          mergesDone: 0,
+          pontoonsBuilt: 0,
+          pillboxesBuilt: 0,
+          townRecruits: 0,
+          erjuUsed: 0,
+          warlordMutinies: 0,
+          weatherFogCount: 0,
+          weatherFloodCount: 0,
+          criticalHits: 0,
+          zeroedInShots: 0,
+          round2Reinforcements: 0,
+        }
+      );
+      const hasV5Stats = totalGames > 0 && (v5Sum.erjuUsed > 0 || v5Sum.townRecruits > 0 || v5Sum.criticalHits > 0);
+      const v5BannerHtml = hasV5Stats
+        ? `<div style="background:#efe4ce;border:1.5px solid #c5aa7c;border-radius:8px;padding:8px 11px;margin-bottom:10px;font-size:11.8px;color:#3a2b1c;line-height:1.55;">
+            <b>🎯 第五版新規則電腦決策統計（累計 ${totalGames} 場）：</b>
+            ✂分兵 <b>${v5Sum.splitsDone}</b>｜🤝合兵 <b>${v5Sum.mergesDone}</b>｜🌉工兵浮橋 <b>${v5Sum.pontoonsBuilt}</b>｜🏰國軍碉堡 <b>${v5Sum.pillboxesBuilt}</b>｜🚩城鎮擴紅整補 <b>${v5Sum.townRecruits}</b>｜🏮二局破密 <b>${v5Sum.erjuUsed}</b><br/>
+            ⚠軍閥雙1放水 <b>${v5Sum.warlordMutinies}</b>｜🌧濃霧停飛 <b>${v5Sum.weatherFogCount}</b>｜🌊赤水山洪 <b>${v5Sum.weatherFloodCount}</b>｜💥致命重創 <b>${v5Sum.criticalHits}</b>｜🎯標定射界 <b>${v5Sum.zeroedInShots}</b>｜★第2輪馳援 <b>${v5Sum.round2Reinforcements}</b>
+          </div>`
+        : "";
+
       openModal(
         `
         <div class="modal-hdr">
-          <h2>📊 十二劇本百局自我對弈平衡實驗室</h2>
+          <h2>📊 十二劇本百局自我對弈平衡實驗室（第五版）</h2>
           <button class="btn-outline" id="mClose">關閉</button>
         </div>
         <div class="modal-body" style="font-size:12.8px;line-height:1.5;">
@@ -4433,6 +4669,7 @@
               <button class="btn-outline" id="btnBenchAll20">⚡ 全 12 劇本各跑 20 局</button>
             </div>
           </div>
+          ${v5BannerHtml}
 
           <div class="table-scroll">
             <table class="data-table">
@@ -4493,7 +4730,7 @@
 
     if (!UI.balanceData && typeof fetch === "function") {
       renderLab("正在讀取 1,200 局基準平衡報告…");
-      fetch("balance_baseline.json?v=4.3")
+      fetch("balance_baseline.json?v=5.0")
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
           if (data && Array.isArray(data.scenarios)) {
@@ -4521,6 +4758,19 @@
 
     $("tallyValue").textContent = st.tally > 0 ? `+${st.tally}` : "0";
     $("zhaxiValue").textContent = st.zhaxiDone ? "已整編 (輕裝)" : "未整編 (大搬家2移動力)";
+
+    const wp = $("weatherPill");
+    if (wp) {
+      const fog = Boolean(st.weather && st.weather.airGrounded);
+      const flood = Boolean(st.weather && st.weather.riverFlood);
+      if (fog || flood) {
+        wp.classList.remove("hidden");
+        wp.className = `track-pill weather-pill ${fog ? "is-fog" : "is-flood"}`;
+        $("weatherValue").textContent = fog && flood ? "濃霧停飛・山洪" : fog ? "🌧 濃霧停飛" : "🌊 山洪－1";
+      } else {
+        wp.classList.add("hidden");
+      }
+    }
 
     const score = ENG.computeScenarioScore();
     $("vpValue").textContent = `${score.total > 0 ? "+" : ""}${score.total} 分`;

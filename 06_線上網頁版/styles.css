@@ -2199,3 +2199,42 @@ body.tut-modal-open .modal-card {
   font-weight: 800;
   font-size: 11.5px;
 }
+
+/* =====================================================================
+   v5.0 COMPLETE EDITION: WEATHER PILL & ADVANCED BATTLE BADGES
+   ===================================================================== */
+.weather-pill {
+  padding: 3px 9px;
+  border: 1.5px solid #6fa6de;
+  background: linear-gradient(180deg, #273b56 0%, #18273a 100%);
+  color: #e6f3ff;
+}
+.weather-pill.is-flood {
+  border-color: #4cc2b8;
+  background: linear-gradient(180deg, #1b4447 0%, #122d30 100%);
+}
+.spec-weather-pill {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid #82b9f0;
+  background: rgba(45, 93, 148, 0.45);
+  color: #e3f2ff;
+  white-space: nowrap;
+}
+.spec-weather-pill.flood {
+  border-color: #62dbd1;
+  background: rgba(27, 118, 114, 0.48);
+  color: #dffefb;
+}
+.tag-screen {
+  background: #234d7c;
+  color: #e6f2ff;
+  border: 1px solid #75b0ed;
+}
+.tag-zeroed {
+  background: #8f2d14;
+  color: #fff3db;
+  border: 1px solid #f0b15a;
+}

@@ -11,8 +11,8 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png" />
-  <title>《四渡赤水》線上戰棋｜雙人長軌跡・智慧電腦對手雙端版</title>
-  <link rel="stylesheet" href="styles.css?v=4.5" />
+  <title>《四渡赤水》線上戰棋｜第五版完整規則・雙核智慧指揮版</title>
+  <link rel="stylesheet" href="styles.css?v=5.0" />
 </head>
 <body>
   <!-- TOP WAR-ROOM COMMAND BAR (Compact HUD on Mobile, Full Bar on Desktop) -->
@@ -20,7 +20,7 @@
     <div class="brand-group">
       <div class="game-seal" id="brandSealBtn" title="點擊切換劇本">赤水</div>
       <div class="brand-titles">
-        <h1 class="game-title">四渡赤水 <span class="ver-badge">雙端第四版</span></h1>
+        <h1 class="game-title">四渡赤水 <span class="ver-badge">第五版完整版</span></h1>
         <div id="topScenarioTitle" class="scenario-sub" title="點擊切換 12 個雙人對稱劇本">劇本 01（烏江一）：孤軍唱空城</div>
       </div>
     </div>
@@ -47,6 +47,13 @@
         <div>
           <div class="pill-lbl">軍委整編</div>
           <div id="zhaxiValue" class="pill-val">已整編 (輕裝)</div>
+        </div>
+      </div>
+
+      <div id="weatherPill" class="track-pill weather-pill hidden" title="紅藍雙 1 觸發黔北濃霧停飛（國軍五大機場停飛至下次易手）；雙 6 觸發赤水山洪暴漲（下次無橋跨河移動力 －1 並沖毀 1 座浮橋）">
+        <div>
+          <div class="pill-lbl">山區天象</div>
+          <div id="weatherValue" class="pill-val">🌧 濃霧停飛</div>
         </div>
       </div>
 
@@ -174,10 +181,10 @@
   <!-- INTERACTIVE 10-STEP TUTORIAL COACH OVERLAY -->
   <div id="tutorialCoach" class="tutorial-coach hidden"></div>
 
-  <script src="game_data.js?v=4.5"></script>
-  <script src="engine.js?v=4.5"></script>
-  <script src="ai_commander.js?v=4.5"></script>
-  <script src="tutorial.js?v=4.5"></script>
-  <script src="ui.js?v=4.5"></script>
+  <script src="game_data.js?v=5.0"></script>
+  <script src="engine.js?v=5.0"></script>
+  <script src="ai_commander.js?v=5.0"></script>
+  <script src="tutorial.js?v=5.0"></script>
+  <script src="ui.js?v=5.0"></script>
 </body>
 </html>

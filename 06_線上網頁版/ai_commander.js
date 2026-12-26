@@ -126,7 +126,12 @@
         burnedFerries: new Set(m.burnedFerries),
         kmtFortFerries: new Set(m.kmtFortFerries),
         tempAirbases: new Set(m.tempAirbases),
+        pontoonBridges: new Set(m.pontoonBridges || []),
+        pillboxes: new Set(m.pillboxes || []),
+        recruitedTowns: new Set(m.recruitedTowns || []),
       },
+      weather: st.weather ? { ...st.weather } : { airGrounded: false, riverFlood: false },
+      lastErjuRefreshHandover: st.lastErjuRefreshHandover || 0,
       scoutCap: { ...st.scoutCap },
       freeScoutKeepUsed: st.freeScoutKeepUsed,
       stats: { ...st.stats },
@@ -142,6 +147,20 @@
       battle: st.battle
         ? {
             ...st.battle,
+            participatingTfIds: st.battle.participatingTfIds
+              ? {
+                  red: [...(st.battle.participatingTfIds.red || [])],
+                  kmt: [...(st.battle.participatingTfIds.kmt || [])],
+                }
+              : { red: [st.battle.redId], kmt: [st.battle.kmtId] },
+            pendingReinforcements: st.battle.pendingReinforcements
+              ? {
+                  red: [...(st.battle.pendingReinforcements.red || [])],
+                  kmt: [...(st.battle.pendingReinforcements.kmt || [])],
+                }
+              : { red: [], kmt: [] },
+            escapedCubesByTf: { ...(st.battle.escapedCubesByTf || {}) },
+            criticalBreakPen: { ...(st.battle.criticalBreakPen || { red: 0, kmt: 0 }) },
             redEchelons: st.battle.redEchelons.map((e) => ({ ...e })),
             kmtEchelons: st.battle.kmtEchelons.map((e) => ({ ...e })),
             roundLog: [],
@@ -239,11 +258,20 @@
 
     val += redCubes * 1.45 - kmtCubes * 1.1;
 
-    // Boats & Zhaxi progress
+    // Boats, Zhaxi progress & v5.0 Strategic Assets (Pontoons, Pillboxes, Weather, Erju, Multi-column flexibility)
     if (st.zhaxiDone && st.scenarioNum === 7) val += 6;
     if (st.markers.boats.size > 0 && [2, 8, 9, 11, 12].includes(st.scenarioNum)) {
       val += st.markers.boats.size * 4.5;
     }
+    if (st.markers.pontoonBridges && st.markers.pontoonBridges.size > 0) {
+      val += st.markers.pontoonBridges.size * 2.2;
+    }
+    if (st.markers.pillboxes && st.markers.pillboxes.size > 0) {
+      val -= st.markers.pillboxes.size * 2.0;
+    }
+    if (st.weather && st.weather.airGrounded) val += 2.2;
+    if (eng.canUseSkill("red", "曾希聖")) val += 1.6;
+    if (redTFs.length >= 2 && redTFs.length <= 4) val += 1.2;
 
     // Initiative & Tally tempo
     val += st.initiative === "red" ? 1.8 : -1.8;
@@ -713,6 +741,124 @@
       }
     }
 
+    // 2g. v5.0 Strategic Options for Tree Search & Dual-Core Commander:
+    //     二局常駐截電、工兵架浮橋、構築碉堡、城鎮擴紅／整補、真分兵／合兵！
+    if (side === "red" && eng.canUseSkill("red", "曾希聖")) {
+      const unspottedK = opTFs
+        .filter((k) => !eng.isStation(k) && k.intelHexes.length === 0)
+        .sort((a, b) => b.cubes - a.cubes || b.hexes.length - a.hexes.length)[0];
+      if (unspottedK) {
+        const th = unspottedK.hexes[unspottedK.hexes.length - 1];
+        cands.push({
+          id: `erju_${unspottedK.id}_${th}`,
+          kind: "erju",
+          side: "red",
+          category: "二局破密",
+          label: `發動【曾希聖・二局破密】對【${unspottedK.name}】於 ${hexLabel(th)} 免費貼情報（保權）`,
+          purpose: `善用每 3 輪易手常駐重整之二局截電，不交主動權即為國軍主力貼上情報以利下步鎖定或反制。`,
+          focusHex: th,
+          exec: (e) => {
+            e.activateLeaderSkill("曾希聖", { side: "red", targetTfId: unspottedK.id, hexId: th });
+            e.state.aiConsecutiveKeeps = (e.state.aiConsecutiveKeeps || 0) + 1;
+          },
+        });
+      }
+    }
+
+    if (side === "red" && st.markers.pontoonBridges && st.markers.pontoonBridges.size < 2) {
+      for (const r of myTFs) {
+        if (!eng.isStation(r)) continue;
+        const adj = eng.getAdjacentUnbridgedEdges(r.hexes[0]);
+        if (adj.length > 0) {
+          const edge = adj[0];
+          cands.push({
+            id: `pontoon_${r.id}_${edge.ek}`,
+            kind: "pontoon",
+            side: "red",
+            category: "工兵架浮橋",
+            label: `令【${r.name}】工兵連於 ${hexLabel(edge.fromHex)} ↔ ${hexLabel(edge.toHex)} 架設【臨時浮橋】`,
+            purpose: `將無橋赤水河段化為固定 1 點通行的浮橋，免除跨河單骰風險並加速主力來回四渡。`,
+            focusHex: edge.fromHex,
+            exec: (e) => e.actionBuildPontoon(r.id, edge.ek),
+          });
+          break;
+        }
+      }
+    }
+
+    if (side === "kmt") {
+      const pCand = myTFs.find((k) => eng.canBuildPillbox(k).ok);
+      if (pCand) {
+        const hid = pCand.hexes[0];
+        cands.push({
+          id: `pillbox_${pCand.id}_${hid}`,
+          kind: "pillbox",
+          side: "kmt",
+          category: "構築碉堡",
+          label: `令【${pCand.name}】於要點 ${hexLabel(hid)} 執行【構築碉堡群】`,
+          purpose: `於城鎮或關隘築起永久碉堡群，提供山地野戰額外掩護 －1（可疊加關隘達 －2）鎖死紅軍攻勢。`,
+          focusHex: hid,
+          exec: (e) => e.actionBuildPillbox(pCand.id),
+        });
+      }
+    }
+
+    // Town Recruit (擴紅籌糧 / 保安團整補)
+    const recruitTF = myTFs.find((t) => eng.canRecruitAtTown(t).ok && t.cubes <= 7);
+    if (recruitTF) {
+      const hid = recruitTF.hexes[0];
+      cands.push({
+        id: `recruit_${recruitTF.id}_${hid}`,
+        kind: "town_recruit",
+        side,
+        category: side === "red" ? "擴紅籌糧" : "保安團整補",
+        label: `令【${recruitTF.name}】於 ${hexLabel(hid)} 執行【${side === "red" ? "打土豪擴紅籌糧" : "地方保安團整補"}】（＋1 塊）`,
+        purpose: `趁收束點穩駐未整補城鎮補充 1 顆兵力木塊，強化後續野戰持久戰力。`,
+        focusHex: hid,
+        exec: (e) => e.actionTownRecruit(recruitTF.id),
+      });
+    }
+
+    // True Split & Merge at Station (keeps Initiative when keeps < 2; guard against same-cycle split/merge oscillation!)
+    if (keeps < 2) {
+      const splitTF = myTFs.length <= 4 ? myTFs.find((t) => !t.isHQ && !t.splitDone && t.cubes >= 7 && eng.canSplitTF(t).ok) : null;
+      if (splitTF) {
+        cands.push({
+          id: `split_${splitTF.id}`,
+          kind: "split",
+          side,
+          category: "整編分兵",
+          label: `令【${splitTF.name}】（${splitTF.cubes} 塊）於 ${hexLabel(splitTF.hexes[0])} 分遣出 3 塊輕快支隊（保權）`,
+          purpose: `化重兵為雙路機動力，同時執行佯攻牽制、分頭包抄或加速搶占關鍵渡口。`,
+          focusHex: splitTF.hexes[0],
+          exec: (e) => {
+            e.actionSplitTF(splitTF.id, 3);
+            e.state.aiConsecutiveKeeps = (e.state.aiConsecutiveKeeps || 0) + 1;
+          },
+        });
+      }
+      for (const a of myTFs) {
+        if (!eng.isStation(a) || a.cubes > 2 || a.splitTurnHandover === st.handoverCount) continue;
+        const b = myTFs.find((x) => x.id !== a.id && x.splitTurnHandover !== st.handoverCount && eng.canMergeTF(a.id, x.id).ok);
+        if (b) {
+          cands.push({
+            id: `merge_${a.id}_${b.id}`,
+            kind: "merge",
+            side,
+            category: "整編合兵",
+            label: `於 ${hexLabel(a.hexes[0])} 將【${a.name}】併入【${b.name}】合兵集結（保權）`,
+            purpose: `將同格分散的受損殘部整編為高戰力主力，避免遭敵軍各個擊破。`,
+            focusHex: a.hexes[0],
+            exec: (e) => {
+              e.actionMergeTF(a.id, b.id);
+              e.state.aiConsecutiveKeeps = (e.state.aiConsecutiveKeeps || 0) + 1;
+            },
+          });
+          break;
+        }
+      }
+    }
+
     // 3. Trajectory Plotting Candidates (up to 3 diverse maneuvers when keeps < 3!)
     if (keeps < 3) {
       if (side === "red") {
@@ -922,7 +1068,7 @@
       });
     }
 
-    return cands.slice(0, 9);
+    return cands.slice(0, 12);
   }
 
   // =========================================================================
@@ -1069,12 +1215,22 @@
 
     const roleName = side === "red" ? "紅軍最高戰略總參謀（追求紅方淨分越高越好、保護軍委中樞、善用聲東擊西與長軌迷霧）" : "國軍追剿總部總參謀長（追求紅方淨分越低越好、善用機場空偵空襲與情報鎖定圍殲）";
 
+    const weatherTags = [];
+    if (st.weather && st.weather.airGrounded) weatherTags.push("🌧 黔北濃霧停飛（國軍五大機場全面停飛至下次易手）");
+    if (st.weather && st.weather.riverFlood) weatherTags.push("🌊 赤水山洪暴漲（下次無橋跨河移動力 －1）");
+    const pontoonsList = [...(st.markers.pontoonBridges || [])];
+    const pillboxesList = [...(st.markers.pillboxes || [])].map(hexLabel);
+
     return {
       systemInstruction: `你是《四渡赤水》戰棋的「${roleName}」。你必須從副官提供的合法候選編號中選擇 1 個最佳行動（choiceIndex 只能是 0 到 ${
         rankedTop.length - 1
       } 的整數）。請全程使用繁體中文，嚴禁使用任何英文縮寫（不要寫 AI、MP、VP、SI、VforI、IC、1d6、2d6、HQ、MCTS、LLM 等字樣），改用「移動力、勝利分、奪權、爭權、軍委中樞」等中文軍事術語。`,
       userPrompt: `【戰役劇本】劇本 ${String(sc.num).padStart(2, "0")}（${sc.code}）《${sc.title}》
 【當前紅方淨分】${score.total >= 0 ? "+" : ""}${score.total} 分（正分利紅、負分利國）｜【主動權易手】${st.handoverCount} 次｜【失敗計數】＋${st.tally}
+【當前山區天象】${weatherTags.length ? weatherTags.join("；") : "晴朗無異狀"}
+【場上工兵浮橋】${pontoonsList.length ? pontoonsList.join("、") : "無"}｜【國軍碉堡群】${pillboxesList.length ? pillboxesList.join("、") : "無"}｜【二局截電】${
+        eng.canUseSkill("red", "曾希聖") ? "就緒可用" : "待每3輪易手重整"
+      }
 【紅軍目標】${(sc.redObjective || sc.objective || "").replace(/\*\*/g, "").slice(0, 120)}
 【國軍目標】${(sc.kmtObjective || "").replace(/\*\*/g, "").slice(0, 120)}
 
@@ -1604,6 +1760,20 @@ ${candLines}
       let totalBattles = 0;
       let hqSurvive = 0;
       let hasHQ = false;
+      const v5Totals = {
+        splitsDone: 0,
+        mergesDone: 0,
+        pontoonsBuilt: 0,
+        pillboxesBuilt: 0,
+        townRecruits: 0,
+        erjuUsed: 0,
+        warlordMutinies: 0,
+        weatherFogCount: 0,
+        weatherFloodCount: 0,
+        criticalHits: 0,
+        zeroedInShots: 0,
+        round2Reinforcements: 0,
+      };
 
       const t0 = Date.now();
       try {
@@ -1618,6 +1788,10 @@ ${candLines}
           else balanced++;
           totalHandovers += eng.state.handoverCount || 0;
           totalBattles += eng.state.battlesFought || 0;
+          const stStats = eng.state.stats || {};
+          for (const k of Object.keys(v5Totals)) {
+            v5Totals[k] += stStats[k] || 0;
+          }
           const hqTF = eng.state.tfs.find((t) => t.isHQ);
           if (hqTF) {
             hasHQ = true;
@@ -1653,6 +1827,7 @@ ${candLines}
         avgHandovers: Number((totalHandovers / games).toFixed(1)),
         avgBattles: Number((totalBattles / games).toFixed(1)),
         hqSurvivePct: hasHQ ? Math.round((hqSurvive / games) * 100) : null,
+        v5Totals,
       };
     }
   }
