@@ -1521,6 +1521,137 @@ def draw_tapered_river(d, pts, is_major, out_scale, rname=None):
             d.line([pts[i], pts[i + 1]], fill=RIVER_HI, width=wh)
 
 
+def _closest_point_on_polyline(pt, poly):
+    """Return (dist, closest_xy) from pt to piecewise-linear polyline poly."""
+    px, py = pt
+    best_d2 = 1e18
+    best_xy = poly[0]
+    for i in range(len(poly) - 1):
+        ax, ay = poly[i]
+        bx, by = poly[i + 1]
+        vx, vy = bx - ax, by - ay
+        l2 = vx * vx + vy * vy
+        t = 0.0 if l2 < 1e-9 else max(0.0, min(1.0, ((px - ax) * vx + (py - ay) * vy) / l2))
+        qx, qy = ax + t * vx, ay + t * vy
+        d2 = (px - qx) ** 2 + (py - qy) ** 2
+        if d2 < best_d2:
+            best_d2 = d2
+            best_xy = (qx, qy)
+    return math.sqrt(best_d2), best_xy
+
+
+def draw_all_rivers_layered(d, rivers_list, out_scale, tr=None):
+    """Draw ALL rivers with true global hydrographic multi-pass layering & exact confluence centerline snapping.
+
+    Why global layering is essential:
+      - Pass 1 draws EVERY river's dark RIVER_BANK first;
+      - Pass 2 draws EVERY river's sky-blue RIVER_CORE on top of ALL banks;
+      - Pass 2.5 draws Yangtze's subtle mid-channel current ribbon;
+      - Pass 3 draws EVERY river's water shimmer highlight.
+    Combined with snapping every tributary confluence tip directly onto the trunk river's centerline
+    (where tributary bank radius < trunk bank radius), tributaries merge seamlessly into the trunk
+    with ZERO protruding dark bank caps or shoreline bumps!
+    """
+    if tr is None:
+        tr = lambda p: p
+
+    # Prepare transformed polylines & segment width tables
+    prepared = []
+    for riv in rivers_list:
+        raw_pts = [tr(p) for p in riv["coords"]]
+        if len(raw_pts) < 2:
+            continue
+        eff_name = riv.get("name") or ("金沙江—長江" if riv.get("is_major") else "赤水河")
+        prepared.append({
+            "name": eff_name,
+            "tier": river_tier(eff_name),
+            "pts": list(raw_pts),
+        })
+
+    # Snap tributary confluence endpoints seamlessly onto the Yangtze trunk centerline
+    trunk = next((r for r in prepared if r["tier"] == "yangtze"), None)
+    snap_thresh = 45.0 * out_scale
+    if trunk is not None:
+        trunk_pts = trunk["pts"]
+        for r in prepared:
+            if r is trunk:
+                continue
+            pts = r["pts"]
+            # Check both start & end (all 5 Yangtze tributaries flow into trunk at their end)
+            for is_end in (True, False):
+                idx = -1 if is_end else 0
+                dist, q = _closest_point_on_polyline(pts[idx], trunk_pts)
+                if dist <= snap_thresh:
+                    dx, dy = q[0] - pts[idx][0], q[1] - pts[idx][1]
+                    k_blend = min(7, len(pts) - 1)
+                    for step in range(k_blend):
+                        w = ((k_blend - step) / float(k_blend)) ** 2
+                        p_idx = (len(pts) - 1 - step) if is_end else step
+                        pts[p_idx] = (pts[p_idx][0] + dx * w, pts[p_idx][1] + dy * w)
+                    # Also trim any final point that somehow crossed past q, guaranteeing tip sits dead-center on trunk
+                    pts[idx] = q
+
+    # Compute per-segment tapered widths
+    for r in prepared:
+        pts = r["pts"]
+        n = len(pts)
+        arc = [0.0]
+        for i in range(1, n):
+            arc.append(arc[-1] + math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]))
+        tot_len = max(1.0, arc[-1])
+        seg_w = []
+        for i in range(n - 1):
+            t = (0.5 * (arc[i] + arc[i + 1])) / tot_len
+            wb_a1, wc_a1, wh_a1 = river_width_at(r["name"], t)
+            seg_w.append((wb_a1 * out_scale, wc_a1 * out_scale, wh_a1 * out_scale))
+        r["seg_w"] = seg_w
+
+    # Draw tributaries first, Yangtze trunk on top within each pass so main-stem currents stay continuous
+    ordered = sorted(prepared, key=lambda r: 1 if r["tier"] == "yangtze" else 0)
+
+    # GLOBAL PASS 1: Dark slate riverbanks for ALL rivers
+    for r in ordered:
+        pts, seg_w = r["pts"], r["seg_w"]
+        for i in range(len(pts) - 1):
+            wb = max(2, int(round(seg_w[i][0])))
+            d.line([pts[i], pts[i + 1]], fill=RIVER_BANK, width=wb)
+            r0 = wb * 0.50
+            d.ellipse([pts[i][0] - r0, pts[i][1] - r0, pts[i][0] + r0, pts[i][1] + r0], fill=RIVER_BANK)
+        wb_end = max(2, int(round(seg_w[-1][0])))
+        r_end = wb_end * 0.50
+        d.ellipse([pts[-1][0] - r_end, pts[-1][1] - r_end, pts[-1][0] + r_end, pts[-1][1] + r_end], fill=RIVER_BANK)
+
+    # GLOBAL PASS 2: Vintage sky-slate water core for ALL rivers (melts every confluence seamlessly!)
+    for r in ordered:
+        pts, seg_w = r["pts"], r["seg_w"]
+        for i in range(len(pts) - 1):
+            wc = max(1, int(round(seg_w[i][1])))
+            d.line([pts[i], pts[i + 1]], fill=RIVER_CORE, width=wc)
+            r0 = wc * 0.50
+            d.ellipse([pts[i][0] - r0, pts[i][1] - r0, pts[i][0] + r0, pts[i][1] + r0], fill=RIVER_CORE)
+        wc_end = max(1, int(round(seg_w[-1][1])))
+        rc_end = wc_end * 0.50
+        d.ellipse([pts[-1][0] - rc_end, pts[-1][1] - rc_end, pts[-1][0] + rc_end, pts[-1][1] + rc_end], fill=RIVER_CORE)
+
+    # GLOBAL PASS 2.5: Subtle mid-channel inner current ribbon for Yangtze / Jinsha trunk
+    if out_scale >= 0.35:
+        for r in ordered:
+            if r["tier"] != "yangtze":
+                continue
+            pts, seg_w = r["pts"], r["seg_w"]
+            for i in range(len(pts) - 1):
+                wm = max(2, int(round(seg_w[i][1] * 0.44)))
+                d.line([pts[i], pts[i + 1]], fill=RIVER_MID, width=wm)
+
+    # GLOBAL PASS 3: Crisp water shimmer highlight thread for ALL rivers
+    if out_scale >= 0.35:
+        for r in ordered:
+            pts, seg_w = r["pts"], r["seg_w"]
+            for i in range(len(pts) - 1):
+                wh = max(1, int(round(seg_w[i][2])))
+                d.line([pts[i], pts[i + 1]], fill=RIVER_HI, width=wh)
+
+
 # Classical military-survey hydrographic label placements across all 7 rivers
 # (river_key, display_text, t_min, t_max, font_px, char_step_px)
 RIVER_LABEL_SPECS = [

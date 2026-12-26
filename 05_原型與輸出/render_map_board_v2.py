@@ -263,10 +263,12 @@ def main():
     for sp in highway_splines:
         d.line(sp, fill=base.HW_FILL, width=6, joint="curve")
 
-    # Meandering rivers (3-tier 江/河 width hierarchy) & tangent-aligned bridges scaled to local bank width
+    # Meandering rivers (true global 4-pass layering + exact confluence centerline snapping!)
+    base.draw_all_rivers_layered(d, rivers, 1.0)
+
+    # Tangent-aligned bridges & ferries scaled to local bank width (drawn above all fused rivers)
     pills = []
     for riv in rivers:
-        base.draw_tapered_river(d, riv["coords"], riv["is_major"], 1.0, rname=riv["name"])
         for f in riv["ferries"]:
             mx, my = f["mid"]
             rtx, rty = f["river_tangent"]
