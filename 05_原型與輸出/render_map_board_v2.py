@@ -66,20 +66,20 @@ def draw_corner_cartouche(im, d, mx1, my1):
     base.draw_bold(d, (x0 + 38, y0 + 58), "四渡赤水｜川黔滇湘戰略地形全圖", base.f_song(54), base.INK, anchor="lm")
     d.text(
         (x0 + 40, y0 + 114),
-        "1935年1月—5月｜橫式 ISO A1（841×594 mm）｜25×15＝375 格（約 38.7 km）｜高度變化／山峰 2MP｜沿路減半｜無橋跨河擲 1d6",
-        font=base.f_hei(21), fill=base.MUTED, anchor="lm",
+        "1935年1月—5月｜橫式全開版圖（841×594 公釐）｜25×15＝375 格（約 38.7 公里）｜高度變化／山峰 2 點｜沿路減半｜無橋跨河擲一骰",
+        font=base.f_hei(20), fill=base.MUTED, anchor="lm",
     )
     d.line([(x0 + 34, y0 + 148), (x1 - 184, y0 + 148)], fill=(176, 156, 126), width=2)
 
     # 8-Level Elevation Bar
-    base.draw_bold(d, (x0 + 38, y0 + 180), "八級高程與移除軌跡 MP（同高 1MP／高度變化或山峰 2MP；沿道路減半 0.5/1MP；過橋渡口 1MP）：", base.f_song(24), base.INK, anchor="lm")
+    base.draw_bold(d, (x0 + 38, y0 + 180), "八級高程與移除軌跡移動力（同高 1 點／高度變化或山峰 2 點；沿道路減半 0.5/1 點；過橋渡口 1 點）：", base.f_song(24), base.INK, anchor="lm")
     bx = x0 + 38
     by = y0 + 206
     sw_w, sw_h = 236, 48
     for lv, m_rng, rgb, title, eff in base.LEVEL_SPECS:
         d.rectangle([bx, by, bx + sw_w, by + sw_h], fill=rgb, outline=(88, 70, 50), width=2)
         fg = (252, 248, 236) if lv >= 5 else base.INK
-        base.draw_bold(d, (bx + sw_w // 2, by + sw_h // 2), f"{title.split()[0]}（{m_rng}）", base.f_hei(19), fg, anchor="mm")
+        base.draw_bold(d, (bx + sw_w // 2, by + sw_h // 2), f"{title.split()[0]}（{m_rng}）", base.f_hei(17), fg, anchor="mm")
         eff_col = base.RED if ("+1" in eff or "山霧" in eff or "山峰" in eff or "+2" in eff) else base.MUTED
         d.text((bx + sw_w // 2, by + sw_h + 20), eff, font=base.f_hei(18), fill=eff_col, anchor="mm")
         bx += sw_w + 10
@@ -96,7 +96,7 @@ def draw_corner_cartouche(im, d, mx1, my1):
     d.line(r_pts_h, fill=base.RIVER_BANK, width=10, joint="curve")
     d.line(r_pts_h, fill=base.RIVER_CORE, width=6, joint="curve")
     d.rectangle([x0 + 82, ly + 2, x0 + 114, ly + 24], fill=base.BRIDGE_FILL, outline=base.BRIDGE_EDGE, width=3)
-    d.text((x0 + 172, ly + 20), "大江(禁無橋越)／赤水河(無橋涉水擲1d6)／過橋渡口 1MP（★須奪船）", font=base.f_hei(19), fill=base.INK, anchor="lm")
+    d.text((x0 + 172, ly + 20), "大江(禁無橋越)／赤水河(無橋涉水擲一骰)／過橋渡口 1 點（★須奪船）", font=base.f_hei(19), fill=base.INK, anchor="lm")
 
     # Highway, City, Pass, Airbase sample
     ly2 = ly + 64
@@ -104,7 +104,7 @@ def draw_corner_cartouche(im, d, mx1, my1):
     d.line(hw_pts, fill=base.HW_HALO, width=14, joint="curve")
     d.line(hw_pts, fill=base.HW_CASE, width=10, joint="curve")
     d.line(hw_pts, fill=base.HW_FILL, width=6, joint="curve")
-    d.text((x0 + 172, ly2 + 16), "1935 公路(沿路0.5/1MP)", font=base.f_hei(19), fill=base.INK, anchor="lm")
+    d.text((x0 + 172, ly2 + 16), "1935 公路(沿路0.5/1點)", font=base.f_hei(19), fill=base.INK, anchor="lm")
 
     base.draw_town_icon(d, x0 + 412, ly2 + 16, 14, is_walled_city=True)
     base.draw_pass_saddle_rotated(d, x0 + 458, ly2 + 16, 18, 0.0, (124, 30, 18), 4)
@@ -131,12 +131,12 @@ def draw_corner_cartouche(im, d, mx1, my1):
     sx0 = rx0 + 22
     cy_mid = ly + 112
     d.rectangle([sx0, cy_mid - px_5 // 2, sx0 + px_25, cy_mid + (px_5 - px_5 // 2)], fill=(166, 38, 30), outline=(42, 18, 12), width=3)
-    d.text((sx0 + px_25 // 2, cy_mid), "25×5mm 軌跡木條", font=base.f_hei(18), fill=(255, 248, 236), anchor="mm")
+    d.text((sx0 + px_25 // 2, cy_mid), "25×5 公釐 軌跡木條", font=base.f_hei(17), fill=(255, 248, 236), anchor="mm")
 
     # 10x10 mm cube swatch right beside 25mm stick
     cx_cube = sx0 + px_25 + 21
     d.rectangle([cx_cube, cy_mid - px_10 // 2, cx_cube + px_10, cy_mid + px_10 // 2], fill=(32, 74, 132), outline=(24, 18, 12), width=3)
-    d.text((cx_cube + px_10 // 2, cy_mid - 13), "10mm", font=base.f_num(20), fill=(255, 250, 240), anchor="mm")
+    d.text((cx_cube + px_10 // 2, cy_mid - 13), "10 公釐", font=base.f_hei(19), fill=(255, 250, 240), anchor="mm")
     d.text((cx_cube + px_10 // 2, cy_mid + 16), "兵力木塊", font=base.f_hei(17), fill=(255, 250, 240), anchor="mm")
 
     # Ø12 mm wooden cylinder swatch (收束點圓柱) right beside 10mm cube!
@@ -144,7 +144,7 @@ def draw_corner_cartouche(im, d, mx1, my1):
     r_cyl = px_12 // 2
     d.ellipse([cx_cyl, cy_mid - r_cyl, cx_cyl + px_12, cy_mid + r_cyl], fill=(166, 38, 30), outline=(42, 18, 12), width=3)
     d.ellipse([cx_cyl + 7, cy_mid - r_cyl + 7, cx_cyl + px_12 - 7, cy_mid + r_cyl - 7], outline=(236, 202, 124), width=2)
-    d.text((cx_cyl + r_cyl, cy_mid - 14), "Ø12mm", font=base.f_num(19), fill=(255, 250, 240), anchor="mm")
+    d.text((cx_cyl + r_cyl, cy_mid - 14), "徑12公釐", font=base.f_hei(18), fill=(255, 250, 240), anchor="mm")
     d.text((cx_cyl + r_cyl, cy_mid + 15), "收束點圓柱", font=base.f_hei(17), fill=(255, 250, 240), anchor="mm")
 
     tx_note = cx_cyl + px_12 + 16
@@ -155,7 +155,7 @@ def draw_corner_cartouche(im, d, mx1, my1):
     px_35 = int(round(35.0 * PX_PER_MM))
     hy = ly + 204
     d.line([(sx0, hy), (sx0 + px_35, hy)], fill=base.INK, width=4)
-    for tx_m, lbl_m in [(0, "0"), (px_10, "10"), (px_25, "25"), (px_35, "35.0 mm（單格對邊距）")]:
+    for tx_m, lbl_m in [(0, "0"), (px_10, "10"), (px_25, "25"), (px_35, "35.0 公釐（單格對邊距）")]:
         d.line([(sx0 + tx_m, hy - 9), (sx0 + tx_m, hy + 9)], fill=base.INK, width=3)
         d.text((sx0 + tx_m, hy + 23), lbl_m, font=base.f_hei(17), fill=base.INK, anchor="lm" if tx_m == px_35 else "mm")
 
@@ -322,15 +322,15 @@ def main():
                 m_nm, s_nm = h["name"][:-1].split("(", 1)
                 base.draw_halo_text(d, (cx, cy + 100), m_nm, base.f_song(31), ncol, halo=halo_c, r=3, anchor="mm")
                 base.draw_halo_text(d, (cx, cy + 132), f"（{s_nm}）", base.f_hei(19), (96, 42, 24), halo=halo_c, r=2, anchor="mm")
-                base.draw_halo_text(d, (cx, cy + 162), f"L{lv} / {h['elev']}m", base.f_hei(16), (54, 38, 22), halo=halo_c, r=2, anchor="mm")
+                base.draw_halo_text(d, (cx, cy + 162), f"{lv}級／{h['elev']}公尺", base.f_hei(16), (54, 38, 22), halo=halo_c, r=2, anchor="mm")
             else:
                 nsz = 35 if h["city"] else 29
                 base.draw_halo_text(d, (cx, cy + 108), h["name"], base.f_song(nsz), ncol, halo=halo_c, r=3, anchor="mm")
-                base.draw_halo_text(d, (cx, cy + 150), f"L{lv} / {h['elev']}m", base.f_hei(17), (54, 38, 22), halo=halo_c, r=2, anchor="mm")
+                base.draw_halo_text(d, (cx, cy + 150), f"{lv}級／{h['elev']}公尺", base.f_hei(17), (54, 38, 22), halo=halo_c, r=2, anchor="mm")
         else:
             prefix = "▲" if lv >= 4 else ""
             base.draw_halo_text(
-                d, (cx, cy + 148), f"{prefix}L{lv}({h['elev']}m)",
+                d, (cx, cy + 148), f"{prefix}{lv}級（{h['elev']}公尺）",
                 base.f_hei(16), (52, 36, 20), halo=halo_c, r=2, anchor="mm",
             )
 

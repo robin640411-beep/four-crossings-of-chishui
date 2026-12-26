@@ -73,17 +73,240 @@ V4_INTRO = {
 }
 
 
+SLOT_ZH = {
+    "TF-R1": "紅1號",
+    "TF-R2": "紅2號",
+    "TF-R3": "紅3號",
+    "TF-R4": "紅4號",
+    "TF-R5": "紅5號",
+    "TF-G1": "黑1號",
+    "TF-G2": "黑2號",
+    "TF-B1": "藍1號",
+    "TF-B2": "藍2號",
+    "TF-B3": "藍3號",
+    "TF-W1": "白1號",
+    "TF-W2": "白2號",
+    "TF-W3": "白3號",
+    "TF-W4": "白4號",
+    "TF-W5": "白5號",
+}
+
+CODE_ZH = {
+    "TUT-0": "教學",
+    "WJ-1": "烏江一",
+    "WJ-2": "烏江二",
+    "WJ-3": "烏江三",
+    "JS-1": "金沙一",
+    "JS-2": "金沙二",
+    "JS-3": "金沙三",
+    "CS-1": "赤水一",
+    "CS-2": "赤水二",
+    "CS-3": "赤水三",
+    "ZY-1": "遵義一",
+    "ZY-2": "遵義二",
+    "ZY-3": "遵義三",
+}
+
+
+def zh_clean(s: str) -> str:
+    """Remove ALL English abbreviations & parenthetical English terms from player-facing text."""
+    if not s or not isinstance(s, str):
+        return s
+    # Ordered longest-first replacements
+    reps = [
+        ("GMT Games《大西洋追逐戰》（*Atlantic Chase*）", "《大西洋追逐戰》"),
+        ("GMT《大西洋追逐戰》", "《大西洋追逐戰》"),
+        ("（*Atlantic Chase*）", ""),
+        ("（Net VP）", ""),
+        ("（VforI）", "（爭權）"),
+        ("（SI）", "（奪權）"),
+        ("（IC）", "（移交）"),
+        ("（AI）", ""),
+        ("（AI", "（自動對手"),
+        ("（Station）", ""),
+        ("（Trajectory）", ""),
+        ("（Intel）", ""),
+        ("（Contact）", ""),
+        ("（Evasive）", ""),
+        ("（Pass）", ""),
+        ("（Search）", ""),
+        ("（Engage）", ""),
+        ("（Signals）", ""),
+        ("（Completion）", ""),
+        ("（Reorganize）", ""),
+        ("（Time Lapse）", ""),
+        ("（Initiative）", ""),
+        ("（Tally）", ""),
+        ("（HQ）", ""),
+        ("（RV）", ""),
+        ("（CTF）", ""),
+        ("（GV）", ""),
+        ("（Far）", ""),
+        ("（Near）", ""),
+        ("（Close）", ""),
+        ("（Extreme）", ""),
+        ("（Long）", ""),
+        ("（Short）", ""),
+        ("（Point Blank）", ""),
+        ("ISO A1", "全開"),
+        ("橫式 A1", "橫式全開"),
+        ("A1 版圖", "全開版圖"),
+        ("A1 戰略", "全開戰略"),
+        ("A4 ", "標準頁"),
+        ("300 DPI", "高解析"),
+        ("v4.0 ", "第四版 "),
+        ("`v4.0`", "第四版"),
+        ("v4.0", "第四版"),
+        ("v3.4 ", ""),
+        ("`v3.4`", ""),
+        ("v3.4", ""),
+        ("v3.1", "新版"),
+        ("v3.0", "新版"),
+        ("v2.4", "新版"),
+        ("v2.3", "新版"),
+        ("`L_拔 ≠ L_留`", "拔除格與鄰格高程不同"),
+        ("`L4–L7`", "`4–7` 級"),
+        ("`L0–L3`", "`0–3` 級"),
+        ("L4–L7", "4–7 級"),
+        ("L0–L3", "0–3 級"),
+        ("L0-L3", "0–3 級"),
+        ("L4-L7", "4–7 級"),
+        ("10mm", "10 公釐"),
+        ("`10mm`", "10 公釐"),
+        ("25mm", "25 公釐"),
+        ("25×5mm", "25×5 公釐"),
+        ("Ø12mm", "直徑 12 公釐"),
+        ("35.0mm", "35.0 公釐"),
+        ("35.0 mm", "35.0 公釐"),
+        ("Net VP", "紅方淨分"),
+        ("紅方淨分 VP", "紅方淨分"),
+        ("淨分 VP", "淨分"),
+        ("總計 VP", "總計勝利分"),
+        ("VP 計分", "勝利分計分"),
+        ("VP 獎懲", "勝利分獎懲"),
+        ("VP", "分"),
+        ("可用 MP", "可用移動力"),
+        ("固定 MP", "固定移動力"),
+        ("陸地 MP", "陸地移動力"),
+        ("移除軌跡 MP", "移除軌跡移動力"),
+        ("時間推移 MP", "時間推移移動力"),
+        ("移動力（MP）", "移動力"),
+        ("移動力(MP)", "移動力"),
+        ("MP", "點移動力"),
+        ("點移動力點", "點移動力"),
+        ("3d6", "擲三骰"),
+        ("2d6", "擲兩骰"),
+        ("1d6", "擲一骰"),
+        ("VforI", "爭權"),
+        ("奪取主動權 SI", "奪取主動權"),
+        ("奪權 SI", "奪權"),
+        ("SI／爭權", "奪權／爭權"),
+        ("SI / 爭權", "奪權／爭權"),
+        ("可選 SI", "可選奪權"),
+        ("SI", "奪權"),
+        ("・IC）", "・移交）"),
+        ("（IC）", "（移交）"),
+        ("`IC`", "移交"),
+        ("智慧戰術 AI", "智慧電腦對手"),
+        ("智慧 AI", "智慧電腦對手"),
+        ("單人離線 AI", "離線自動對手"),
+        ("離線 AI", "離線自動對手"),
+        ("通用 AI", "通用自動對手"),
+        ("對抗 AI", "對抗自動對手"),
+        ("對戰 AI", "對戰自動對手"),
+        ("國軍 AI", "國軍自動對手"),
+        ("紅軍 AI", "紅軍自動對手"),
+        ("AI ", "自動對手"),
+        ("AI", "自動對手"),
+        (" vs ", " 對 "),
+        ("vs ", "對 "),
+        (" vs", " 對"),
+        ("CS 系列", "赤水系列"),
+        ("ZY 系列", "遵義系列"),
+        ("WJ 系列", "烏江系列"),
+        ("JS 系列", "金沙系列"),
+        ("WJ ", ""),
+        ("JS ", ""),
+        ("CS ", ""),
+        ("ZY ", ""),
+        ("出口 A：", "出口甲："),
+        ("出口 B：", "出口乙："),
+        ("出口 C：", "出口丙："),
+        ("出口 D：", "出口丁："),
+        ("增援群 A（", "增援群甲（"),
+        ("增援群 B（", "增援群乙（"),
+        ("增援群 A：", "增援群甲："),
+        ("增援群 B：", "增援群乙："),
+        ("終極假想劇本 B4《海上決戰》", "終極假想劇本《海上決戰》"),
+        ("國軍行動表每擲出一次 `B`（焚船令），", "國軍以收束點進駐金沙江渡口或封渡時，"),
+        ("昆明空軍雖超距但行動表 `A` 可派遠程偵察轟炸！", "昆明空軍可派遠程偵察與轟炸！"),
+        ("川軍行動表出現 `C` 時，川軍將試圖趕往", "川軍將隨時試圖趕往"),
+        ("於行動表 `R` 結果將自動嘗試奪取", "將立即嘗試奪取"),
+        ("必須擲 `1d6 = 6`", "必須擲一骰得 `6`"),
+        ("紅方 自動對手", "紅軍自動對手"),
+        ("國方 自動對手", "國軍自動對手"),
+        ("橫式全開 版圖", "橫式全開版圖"),
+        ("擲 `擲一骰", "擲一骰（"),
+        ("擲 擲一骰", "擲一骰"),
+        ("擲 擲兩骰", "擲兩骰"),
+        ("擲 擲三骰", "擲三骰"),
+        ("擲擲一骰", "擲一骰"),
+        ("擲擲兩骰", "擲兩骰"),
+        ("擲擲三骰", "擲三骰"),
+        ("方案 A", "梯隊分堆制"),
+        ("P.01", "第 1 頁"),
+        ("P.02", "第 2 頁"),
+        ("P.1", "第 1 頁"),
+        ("P.2", "第 2 頁"),
+        ("P.3", "第 3 頁"),
+        ("P.4", "第 4 頁"),
+        ("P.5", "第 5 頁"),
+        ("P.6", "第 6 頁"),
+        ("`Intel`", "「情報」"),
+        ("Intel", "情報"),
+        ("`Contact`", "「接觸」"),
+        ("Contact", "接觸"),
+        ("`Evasive`", "「迴避機動」"),
+        ("Evasive", "迴避機動"),
+    ]
+    for a, b in reps:
+        s = s.replace(a, b)
+    for k, v in CODE_ZH.items():
+        s = s.replace(k, v)
+    for k, v in SLOT_ZH.items():
+        s = s.replace(f"`{k}`", v).replace(k, v)
+    # Clean L0..L7 standalone
+    s = re.sub(r"\bL([0-7])\b", r"\1級", s)
+    # Clean duplicated spacing around 點移動力 / 分
+    s = s.replace("點點移動力", "點移動力").replace("移動力移動力", "移動力")
+    s = s.replace("1 點移動力", "1 點").replace("2 點移動力", "2 點").replace("0.5 點移動力", "0.5 點")
+    s = s.replace("`1 點移動力`", "`1` 點移動力").replace("`2 點移動力`", "`2` 點移動力").replace("`0.5 點移動力`", "`0.5` 點移動力")
+    return s
+
+
+def zh_clean_obj(obj):
+    if isinstance(obj, str):
+        return zh_clean(obj)
+    if isinstance(obj, list):
+        return [zh_clean_obj(x) for x in obj]
+    if isinstance(obj, tuple):
+        return tuple(zh_clean_obj(x) for x in obj)
+    if isinstance(obj, dict):
+        return {k: (v if k in ("slot_id", "default_side", "dual_playable") else zh_clean_obj(v)) for k, v in obj.items()}
+    return obj
+
+
 def _mp_for(stick: str, cubes: int, has_baggage: bool = False) -> str:
     if has_baggage:
-        return "`2 MP`（大搬家）"
+        return "`2` 點（大搬家）"
     if stick in ("red", "black"):
         m = 7 if cubes <= 2 else 6 if cubes <= 4 else 5 if cubes <= 6 else 4 if cubes <= 9 else 3
-        return f"`{m} MP`" + ("（山峰1MP）" if stick == "black" else "")
+        return f"`{m}` 點" + ("（山峰1點）" if stick == "black" else "")
     if stick == "white":
         m = 5 if cubes <= 2 else 4 if cubes <= 4 else 3 if cubes <= 9 else 2
-        return f"`{m} MP`"
+        return f"`{m}` 點"
     m = 4 if cubes <= 4 else 3 if cubes <= 6 else 2
-    return f"`{m} MP`"
+    return f"`{m}` 點"
 
 
 def _fmt_pos(hexes: list[str], hex_map: dict) -> str:
@@ -112,7 +335,8 @@ def _mk_tf(hex_map: dict, slot: str, stick: str, hexes: list[str], leaders: str,
         form += f"（{'・'.join(tags)}）"
     cubes_str = f"`{cubes}` 顆{cube_word}" + ("＋輜重" if has_baggage else "")
     return {
-        "slot": slot,
+        "slot_id": slot,
+        "slot": SLOT_ZH.get(slot, slot),
         "stick": stick_label,
         "pos": _fmt_pos(hexes, hex_map),
         "form": form,
@@ -556,10 +780,11 @@ def apply_v4_upgrades(scenarios_list: list[dict]) -> tuple[dict, list[dict]]:
             su["player_tfs"] = red_tfs
             su["enemy_tfs"] = kmt_tfs
 
-        # Replace legacy weather/dice action table & identify table with concise v4.0 tactical AI note
+        # Replace legacy weather/dice action table & identify table with concise tactical AI note
         sc["action_table"] = None
         sc["identify_table"] = None
         sc["dual_playable"] = True
+        sc = zh_clean_obj(sc)
         upgraded.append(sc)
 
-    return V4_INTRO, upgraded
+    return zh_clean_obj(V4_INTRO), upgraded

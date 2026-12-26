@@ -92,6 +92,13 @@
     return m ? m[1] : "1";
   }
 
+  function getTfShortZh(tf) {
+    if (!tf) return "";
+    if (tf.displaySlot) return tf.displaySlot.replace("號", "");
+    const colWord = tf.stick === "red" ? "紅" : tf.stick === "black" ? "黑" : tf.stick === "blue" ? "藍" : "白";
+    return `${colWord}${getTfStickNumber(tf)}`;
+  }
+
   function canonicalNormal(tx, ty) {
     const len = Math.hypot(tx, ty) || 1;
     let ux = tx / len;
@@ -1276,8 +1283,8 @@
     chip.innerHTML = `
       <div class="m-chip-avatar">${avatar}</div>
       <div class="m-chip-info" id="mChipOpenTfs">
-        <div class="m-chip-title">［木條 ${getTfStickNumber(tf)}］${tf.id.replace("TF-", "")} ${tf.name}（${tf.cubes}塊・${ENG.getTimeLapseMP(tf)}MP）</div>
-        <div class="m-chip-sub">${posDesc}${ENG.isRiverSpanning(tf) ? "｜無橋跨河1d6" : ""}${tf.hasBaggage ? "｜大搬家" : ""}${tf.evasive ? "｜迴避" : ""}</div>
+        <div class="m-chip-title">［木條 ${getTfStickNumber(tf)}］${getTfShortZh(tf)} ${tf.name}（${tf.cubes}塊・${ENG.getTimeLapseMP(tf)}移動力）</div>
+        <div class="m-chip-sub">${posDesc}${ENG.isRiverSpanning(tf) ? "｜無橋跨河擲一骰" : ""}${tf.hasBaggage ? "｜大搬家" : ""}${tf.evasive ? "｜迴避" : ""}</div>
       </div>
       ${
         myTFs.length > 1
@@ -1304,10 +1311,10 @@
   }
 
   function formatPlayModeLabel(st, compact = false) {
-    if (!st) return "🔴 扮紅 vs AI";
+    if (!st) return "🔴 扮紅 對電腦";
     if (st.mode === "hotseat") return compact ? "⚔ 雙人對戰" : "⚔ 雙人同機對戰（紅藍輪控）";
-    if (st.playerSide === "kmt") return compact ? "🔵 扮國 vs AI" : "🔵 單人：扮演國軍 vs 紅軍智慧 AI";
-    return compact ? "🔴 扮紅 vs AI" : "🔴 單人：扮演紅軍 vs 國軍智慧 AI";
+    if (st.playerSide === "kmt") return compact ? "🔵 扮國 對電腦" : "🔵 單人：扮演國軍 對 紅軍智慧電腦對手";
+    return compact ? "🔴 扮紅 對電腦" : "🔴 單人：扮演紅軍 對 國軍智慧電腦對手";
   }
 
   function cyclePlayMode() {
@@ -1334,14 +1341,14 @@
     openModal(
       `
       <div class="modal-hdr">
-        <h2>☰ 戰役指揮選單 (v4.0)</h2>
+        <h2>☰ 戰役指揮選單 (第四版)</h2>
         <button class="btn-outline" id="mClose">關閉</button>
       </div>
       <div class="modal-body" style="display:flex;flex-direction:column;gap:10px;">
         <button class="btn-tutorial" id="mmTutorial" style="padding:13px;font-size:15.5px;">🎓 一步一步新手實戰教學（10 步學會全部玩法）</button>
         <button class="btn-brass" id="mmScenarios" style="padding:12px;font-size:15px;">🗺 選擇劇本（12 個雙人對稱長軌跡劇本）</button>
         <button class="btn-crimson" id="mmDebrief" style="padding:12px;font-size:15px;">📜 查看即時紅方淨分與《戰後簡報表》</button>
-        <button class="btn-outline" id="mmBriefing" style="color:#221a13;background:#fff;padding:11px;font-size:14.5px;">📋 劇本簡報、雙方配置與通用離線 AI 卡</button>
+        <button class="btn-outline" id="mmBriefing" style="color:#221a13;background:#fff;padding:11px;font-size:14.5px;">📋 劇本簡報、雙方配置與通用離線自動對手 卡</button>
         <button class="btn-outline" id="mmRules" style="color:#221a13;background:#fff;padding:11px;font-size:14.5px;">📖 核心規則速查（主動權・雙端木條・時間推移・梯隊野戰）</button>
         <button class="btn-outline" id="mmMode" style="color:#221a13;background:#fff;padding:11px;font-size:14.5px;">🔄 切換陣營／模式（目前：${formatPlayModeLabel(st, false)}）</button>
         <button class="btn-outline" id="mmRestart" style="color:#a6221a;background:#fff;border-color:#a6221a;padding:11px;font-size:14.5px;">↺ 重新開始本劇本</button>
@@ -1455,7 +1462,7 @@
       const { tf, hid, cx, cy } = cyl;
       const stCol = STICK_STYLES[tf.stick] || STICK_STYLES.red;
       const isSel = tf.id === UI.selectedTfId;
-      const shortCode = tf.id.replace("TF-", "");
+      const shortCode = getTfShortZh(tf);
       const tfNum = getTfStickNumber(tf);
       const rCyl = cyl.r;
 
@@ -1557,7 +1564,7 @@
           style: "cursor:pointer",
         });
         const tip = svgEl("title");
-        tip.textContent = `${tf.id} ${tf.name}｜木條編號 ${tfNum}（共 ${totalSticks}/15 根・格 ${hid} ${HEXES[hid].name || ""}）`;
+        tip.textContent = `${getTfShortZh(tf)}號 ${tf.name}｜木條編號 ${tfNum}（共 ${totalSticks}/15 根・格 ${hid} ${HEXES[hid].name || ""}）`;
         sGrp.appendChild(tip);
 
         if (isSel) {
@@ -1888,7 +1895,7 @@
             gHighlights,
             eh.x,
             eh.y,
-            `✂ 拔 -${ENG.fmtMP(e.cost)}MP${e.reason ? `·${e.reason}` : ""}${e.hasIntel ? "(情報)" : ""}`,
+            `✂ 拔 -${ENG.fmtMP(e.cost)}點${e.reason ? `·${e.reason}` : ""}${e.hasIntel ? "(情報)" : ""}`,
             e.hasIntel ? "#b37409" : "#b82d18"
           );
         }
@@ -2109,10 +2116,10 @@
           <p style="margin:0;font-size:13.5px;color:#3b2d1f;">起飛基地：<b>${airCity}</b>｜目標：<b>${cand.targetTf.name}</b>（${
           isSt ? "收束點圓柱" : `${cand.targetTf.hexes.length} 根木條軌跡`
         }）</p>
-          <button class="btn-brass" id="airBtnRecon" style="padding:12px;font-size:14.5px;">🛩️ 執行【空軍偵察】（擲 2d6+${
+          <button class="btn-brass" id="airBtnRecon" style="padding:12px;font-size:14.5px;">🛩️ 執行【空軍偵察】（擲兩骰+${
             airInfo ? airInfo.mod : 1
-          }${HEXES[cand.hexId].lv === 0 ? "+1盆地" : ""} ≥ 7 掛上「${isSt ? "接觸" : "情報"}」標記，結尾 SI）</button>
-          <button class="btn-crimson" id="airBtnStrike" style="padding:12px;font-size:14.5px;">💣 執行【空襲轟炸】（依航跡總數查《空襲表》轟炸兵力木塊，結尾 VforI）</button>
+          }${HEXES[cand.hexId].lv === 0 ? "+1盆地" : ""} ≥ 7 掛上「${isSt ? "接觸" : "情報"}」標記，結尾 奪權）</button>
+          <button class="btn-crimson" id="airBtnStrike" style="padding:12px;font-size:14.5px;">💣 執行【空襲轟炸】（依航跡總數查《空襲表》轟炸兵力木塊，結尾 爭權）</button>
         </div>
       `,
         "user"
@@ -2252,11 +2259,11 @@
         if (side === st.playerSide) {
           st.reinforcements.forEach((rf, idx) => {
             const canDep = st.initiative === side;
-            html += `<button class="skill-btn" data-deploy-idx="${idx}" ${canDep ? "" : "disabled"}>＋調用：${rf.name} (-${rf.vpCost || 0}VP)</button>`;
+            html += `<button class="skill-btn" data-deploy-idx="${idx}" ${canDep ? "" : "disabled"}>＋調用：${rf.name} (-${rf.vpCost || 0}分)</button>`;
           });
         }
         if (st.scenarioNum === 9 && side === "red" && !st.stats.burnedBaggage) {
-          html += `<button class="skill-btn" id="btnBurnBaggage09" ${st.initiative === "red" ? "" : "disabled"}>🔥 火燒輜重輕裝 (-2VP)</button>`;
+          html += `<button class="skill-btn" id="btnBurnBaggage09" ${st.initiative === "red" ? "" : "disabled"}>🔥 火燒輜重輕裝 (-2分)</button>`;
         }
         html += `</div>`;
         hqCard.innerHTML = html;
@@ -2301,8 +2308,8 @@
         const cylHtml = isCylParked ? `<div>圓柱<br/>在座</div>` : isCylOnMap ? `<div>圓柱<br/>在圖</div>` : `<div>—</div>`;
 
         let tagsHtml = "";
-        if (ENG.isRiverSpanning(tf)) tagsHtml += `<span class="mini-tag tag-intel">無橋跨河擲1d6</span>`;
-        if (tf.hasBaggage) tagsHtml += `<span class="mini-tag tag-baggage">大搬家(2MP)</span>`;
+        if (ENG.isRiverSpanning(tf)) tagsHtml += `<span class="mini-tag tag-intel">無橋跨河擲一骰</span>`;
+        if (tf.hasBaggage) tagsHtml += `<span class="mini-tag tag-baggage">大搬家(2移動力)</span>`;
         if (tf.hasDecoy) tagsHtml += `<span class="mini-tag tag-decoy">假主力空城計</span>`;
         if (tf.evasive > 0) tagsHtml += `<span class="mini-tag tag-evasive">迴避機動</span>`;
         if (tf.contactHex) tagsHtml += `<span class="mini-tag tag-contact">接觸@${tf.contactHex}</span>`;
@@ -2322,7 +2329,7 @@
 
         card.innerHTML = `
           <div class="tf-card-hdr">
-            <span>［木條 ${getTfStickNumber(tf)}］${tf.id.replace("TF-", "")}｜${tf.name}</span>
+            <span>［木條 ${getTfStickNumber(tf)}］${getTfShortZh(tf)}｜${tf.name}</span>
             <span>${locTxt}</span>
           </div>
           <div class="tf-card-body">
@@ -2330,7 +2337,7 @@
             <div class="tf-info-col">
               <div class="tf-meta-row">
                 <span>${tf.unidentified ? "未辨識指揮官" : tf.leaders.join("、") || "地方指揮官"}</span>
-                ${!tf.eliminated && !tf.completed && !tf.offmap ? `<span class="mp-badge">移除 ${ENG.getTimeLapseMP(tf)} MP</span>` : ""}
+                ${!tf.eliminated && !tf.completed && !tf.offmap ? `<span class="mp-badge">移動力 ${ENG.getTimeLapseMP(tf)} 點</span>` : ""}
               </div>
               <div class="cubes-row">${cubesHtml}</div>
             </div>
@@ -2388,13 +2395,13 @@
       openModal(
         `
         <div class="modal-hdr">
-          <h2>★ 毛澤東【四渡奇謀】（預擲 2d6 調整航跡總數）</h2>
+          <h2>★ 毛澤東【四渡奇謀】（預擲兩骰 調整航跡總數）</h2>
           <button class="btn-outline" id="mClose">取消</button>
         </div>
         <div class="modal-body" style="display:flex;flex-direction:column;gap:10px;">
           <p>請選擇本次特技用於拉長迷霧閃避追兵，或壓縮航跡主動伏擊敵軍：</p>
-          <button class="btn-brass" id="maoPlus" style="padding:12px;font-size:15px;">▲ 增加航跡總數 (+2d6)：隱蔽行蹤、閃避敵軍搜索與空襲</button>
-          <button class="btn-crimson" id="maoMinus" style="padding:12px;font-size:15px;">▼ 減少航跡總數 (-2d6)：精準合圍、提升搜索或圍殲命中率</button>
+          <button class="btn-brass" id="maoPlus" style="padding:12px;font-size:15px;">▲ 增加航跡總數 (+擲兩骰)：隱蔽行蹤、閃避敵軍搜索與空襲</button>
+          <button class="btn-crimson" id="maoMinus" style="padding:12px;font-size:15px;">▼ 減少航跡總數 (-擲兩骰)：精準合圍、提升搜索或圍殲命中率</button>
         </div>
       `,
         "user"
@@ -2487,8 +2494,8 @@
               )}MP${e.reason ? `·${e.reason}` : ""}${e.hasIntel ? "・情報限制" : ""})</button>`
           )
           .join("")}
-        ${canLinBoost ? `<button class="btn-brass" id="btnLinTL">★ 林彪直取 6MP</button>` : ""}
-        ${canZhuBoost ? `<button class="btn-brass" id="btnZhuTL">★ 朱德改骰 6MP</button>` : ""}
+        ${canLinBoost ? `<button class="btn-brass" id="btnLinTL">★ 林彪直取 6移動力</button>` : ""}
+        ${canZhuBoost ? `<button class="btn-brass" id="btnZhuTL">★ 朱德改骰 6移動力</button>` : ""}
         <button class="btn-brass" id="btnAutoTimeLapse">⚡ 自動拔除</button>
         ${canStop ? `<button class="btn-outline" id="btnStopTimeLapse">✓ 保留情報段結束</button>` : ""}
       `;
@@ -2517,7 +2524,7 @@
     // 2. SOLITAIRE AI TURN (Continuous actions while Smart Tactical AI retains Initiative!)
     if (st.mode === "solitaire" && st.initiative === st.enemySide && !st.pendingInitiative && !st.battle) {
       dock.classList.add("dock-wrap-mode");
-      const oppLbl = st.enemySide === "red" ? "紅方智慧 AI" : "國方智慧 AI";
+      const oppLbl = st.enemySide === "red" ? "紅方智慧電腦對手" : "國方智慧電腦對手";
       const keepCnt = st.aiConsecutiveKeeps || 0;
       const isTut = st.scenarioNum === 0;
       const keepNote = isTut
@@ -2529,7 +2536,7 @@
           : `持有主動權（依戰場情勢自主決策：圍殲／鎖定／空偵／斥候／長軌包抄／收攏）`;
       dock.innerHTML = `
         <span style="color:#ebd096;font-weight:700;font-size:13px;">⚙ 【${oppLbl}】${keepNote}：</span>
-        <button class="btn-brass" id="btnAiStep">▶ AI 下一步</button>
+        <button class="btn-brass" id="btnAiStep">▶ 電腦下一步</button>
         <button class="btn-crimson" id="btnAiAuto">${UI.aiTimer ? "⏸ 暫停" : "⏩ 自動執行"}</button>
       `;
       $("btnAiStep").onclick = () => ENG.runAITurnStep();
@@ -2553,7 +2560,7 @@
 
       const statusHtml =
         extCount === 0
-          ? `【1. 行軍佈勢（免花 MP）】起點 <b style="color:#ffd24c;">${activeOrig}</b>：請點選地圖【終點格】（或從起點按住拖曳）先畫預覽虛線（上限 15 格）`
+          ? `【1. 行軍佈勢（免花移動力）】起點 <b style="color:#ffd24c;">${activeOrig}</b>：請點選地圖【終點格】（或從起點按住拖曳）先畫預覽虛線（上限 15 格）`
           : `【預覽虛線：<b style="color:#6df08c;font-size:15px;">${plannedCount} / 15</b> 格】按住虛線任一格可拖動改彎，調整完畢再鋪木條：`;
 
       let endSwitchHtml = "";
@@ -2680,9 +2687,9 @@
       {
         id: "march",
         name: "1. 行軍佈勢",
-        sub: selTF ? `免MP鋪軌(${ENG.getStickCount(selTF)}/15)` : "選中縱隊",
+        sub: selTF ? `免移動力鋪軌(${ENG.getStickCount(selTF)}/15)` : "選中縱隊",
         enabled: canMarch,
-        tip: "鋪設無方向情報木條（上限 15 根）：完全不花 MP、大江須經橋／渡口，赤水河可無橋涉水，保留主動權！",
+        tip: "鋪設無方向情報木條（上限 15 根）：完全不花移動力、大江須經橋／渡口，赤水河可無橋涉水，保留主動權！",
         fn: () => {
           UI.actionMode = null;
           setMobileDrawer("map");
@@ -2700,13 +2707,13 @@
         name: "2. 休整收攏",
         sub: canPass
           ? ENG.isRiverSpanning(selTF)
-            ? "無橋跨河1d6拔木條"
-            : `花${ENG.getTimeLapseMP(selTF)}MP拔木條`
+            ? "無橋跨河擲一骰拔木條"
+            : `花${ENG.getTimeLapseMP(selTF)}移動力拔木條`
           : anyTrajToPass
           ? "請選木條隊"
           : "移交主動權",
         enabled: true,
-        tip: "執行時間推移：花費移動力 MP（僅無橋涉水赤水河改擲 1d6；過橋／渡口 1 MP、高度變化或山峰 2 MP、沿公路減半 0.5/1 MP）拔除木條並移交主動權。",
+        tip: "執行時間推移：花費移動力 點移動力（僅無橋涉水赤水河改擲一骰；過橋／渡口 1 點、高度變化或山峰 2 點、沿公路減半 0.5/1 點）拔除木條並移交主動權。",
         fn: () => {
           UI.actionMode = null;
           setMobileDrawer("map");
@@ -2720,7 +2727,7 @@
         name: "3. 整編／會合",
         sub: "奪船/扎西/會合",
         enabled: canReorg,
-        tip: "收束點（圓柱）專用：奪船、扎西整編、啟動會合點或同格圓柱調撥 10mm 木塊。",
+        tip: "收束點（圓柱）專用：奪船、扎西整編、啟動會合點或同格圓柱調撥 10 公釐 木塊。",
         fn: () => openReorgModal(selTF),
       },
       {
@@ -2728,7 +2735,7 @@
         name: "4. 情報鎖定",
         sub: "強轉敵圓柱",
         enabled: hasSignals,
-        tip: "將附有情報標記之敵軌跡強制收束為收束點（圓柱），結尾對手擲奪取主動權（SI）。",
+        tip: "將附有情報標記之敵軌跡強制收束為收束點（圓柱），結尾對手擲奪取主動權（奪權）。",
         fn: () => {
           setMobileDrawer("map");
           toggleTargetMode("signals", "請點選紅框敵方「情報」軌跡格！");
@@ -2750,7 +2757,7 @@
         name: "6. 圍殲交戰",
         sub: "打同格敵圓柱",
         enabled: hasEngage,
-        tip: "攻擊同格敵方收束點（圓柱），進入方案 A【梯隊分堆制】三區山地野戰板！",
+        tip: "攻擊同格敵方收束點（圓柱），進入【梯隊分堆制】三區山地野戰板！",
         fn: () => {
           setMobileDrawer("map");
           toggleTargetMode("engage", "請點選紅框格對敵圓柱發動【圍殲交戰】！");
@@ -2821,9 +2828,9 @@
       {
         id: "breakout",
         name: "9. 戰略突圍",
-        sub: "≤6木條對手先SI",
+        sub: "≤6木條對手先奪權",
         enabled: canBreakout,
-        tip: "於突圍／會師目標格宣告突圍：對手先擲奪取主動權（SI），對手失敗則突圍成功並保權！",
+        tip: "於突圍／會師目標格宣告突圍：對手先擲奪取主動權（奪權），對手失敗則突圍成功並保權！",
         fn: () => {
           const r = ENG.actionBreakout(selTF.id);
           if (!r.ok) showBanner(r.msg, true);
@@ -2902,19 +2909,19 @@
     let html = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;flex-wrap:wrap;gap:4px;">
         <strong style="font-size:15px;color:#8c1d15;">${h.id} ${h.name || "山地野格"}</strong>
-        <span style="background:#35291e;color:#ebd096;padding:1px 7px;border-radius:4px;font-size:11.5px;">${h.prov}省｜${lvSpec.label} (${h.elev}m)</span>
+        <span style="background:#35291e;color:#ebd096;padding:1px 7px;border-radius:4px;font-size:11.5px;">${h.prov}省｜${lvSpec.label}（${h.elev}公尺）</span>
       </div>
       <div style="font-size:12px;color:#5a4a38;margin-bottom:6px;">
         ▪ 時間推移消耗：${
           h.peak || h.lv >= 4
             ? h.fog
-              ? "<b>▲ 標示山峰（≥5級永久山霧：無路一律 2 MP／沿公路 1 MP；禁空襲、迴避加倍、野戰 2 輪）</b>"
-              : "<b>▲ 標示山峰（4級高山：無路一律 2 MP／沿公路 1 MP；游擊 +2）</b>"
+              ? "<b>▲ 標示山峰（≥5級永久山霧：無路一律 2 點／沿公路 1 點；禁空襲、迴避加倍、野戰 2 輪）</b>"
+              : "<b>▲ 標示山峰（4級高山：無路一律 2 點／沿公路 1 點；游擊 +2）</b>"
             : h.lv === 0
-            ? "<b>0級淺綠盆地（同高 1 MP／沿公路 0.5 MP／高度變化 2 MP；國軍空襲與搜索 +1）</b>"
-            : "非山峰地形（同高無路 1 MP／沿公路 0.5 MP；相鄰高度變化無路 2 MP／沿公路 1 MP）"
+            ? "<b>0級淺綠盆地（同高 1 點／沿公路 0.5 點／高度變化 2 點；國軍空襲與搜索 +1）</b>"
+            : "非山峰地形（同高無路 1 點／沿公路 0.5 點；相鄰高度變化無路 2 點／沿公路 1 點）"
         }
-        ${h.hw ? "<br/>▪ <b style='color:#8a4f16;'>🛣 1935 公路經過</b>：與相鄰木條之間有公路穿過格邊（或最後 1 根轉圓柱）享沿路減半（同高 0.5 MP／變高或山峰 1 MP）" : ""}
+        ${h.hw ? "<br/>▪ <b style='color:#8a4f16;'>🛣 1935 公路經過</b>：與相鄰木條之間有公路穿過格邊（或最後 1 根轉圓柱）享沿路減半（同高 0.5 點／變高或山峰 1 點）" : ""}
         ${h.pass ? "<br/>▪ <b>雄關隘口 )(</b>：非奇襲山地野戰第 1 輪守軍各梯隊自動掩護 (-1)" : ""}
         ${
           h.air
@@ -2943,13 +2950,13 @@
     `;
 
     if (adjFerries.length > 0) {
-      html += `<div style="margin-bottom:6px;font-size:12px;"><b>鄰接橋樑／渡口（跨橋／渡口消耗固定 1 MP，免擲 1d6）：</b>`;
+      html += `<div style="margin-bottom:6px;font-size:12px;"><b>鄰接橋樑／渡口（跨橋／渡口消耗固定 1 點，免擲一骰）：</b>`;
       for (const f of adjFerries) {
         const hasBoat = st.markers.boats.has(f.key);
         const burned = st.markers.burnedFerries.has(f.key) || st.markers.kmtFortFerries.has(f.key);
         html += `<span style="display:inline-block;background:#e8dec8;padding:1px 6px;border-radius:4px;margin:2px;">${
           f.breakout ? "★" : ""
-        }${f.name}(${f.river})${burned ? " [已斷絕]" : hasBoat ? " [已奪渡船]" : f.breakout ? " [封江無船]" : " [橋/渡通行 1MP]"}</span>`;
+        }${f.name}(${f.river})${burned ? " [已斷絕]" : hasBoat ? " [已奪渡船]" : f.breakout ? " [封江無船]" : " [橋/渡通行 1移動力]"}</span>`;
       }
       html += `</div>`;
     }
@@ -2957,7 +2964,7 @@
     if (adjUnbridged.length > 0) {
       html += `<div style="margin-bottom:6px;font-size:12px;color:#1b4f9c;"><b>🌊 鄰接無橋赤水河段（往 ${adjUnbridged.join(
         "、"
-      )}）：</b>可強行涉水鋪軌跨河，但軌跡跨過無橋河段時，時間推移改擲 <b>1d6 MP</b>！</div>`;
+      )}）：</b>可強行涉水鋪軌跨河，但軌跡跨過無橋河段時，時間推移改擲 <b>擲一骰 點移動力</b>！</div>`;
     }
 
     if (tfsHere.length > 0) {
@@ -2968,7 +2975,7 @@
           : `無方向木條軌跡（共 ${t.hexes.length} 根${t.intelHexes.includes(h.id) ? "・附情報" : ""}）`;
         html += `<div style="padding:4px 7px;margin-top:4px;background:#efe6d2;border-radius:4px;border-left:3px solid ${
           STICK_STYLES[t.stick].fill
-        };"><b>${t.id.replace("TF-", "")} ${t.name}</b> — ${form}</div>`;
+        };"><b>${getTfShortZh(t)} ${t.name}</b> — ${form}</div>`;
       }
       html += `</div>`;
     }
@@ -3031,22 +3038,22 @@
       body += `<button class="btn-brass" id="mBtnRV" style="padding:11px;font-size:14.5px;">★ 啟動所在格【會合點】任務（宿營疑兵／籌糧／奪取糧庫）</button>`;
     }
     if (canZhaxi) {
-      body += `<button class="btn-crimson" id="mBtnZhaxi" style="padding:11px;font-size:14.5px;">★ 執行【扎西整編（1206）】（卸除大搬家輜重，軍委恢復高速 MP！）</button>`;
+      body += `<button class="btn-crimson" id="mBtnZhaxi" style="padding:11px;font-size:14.5px;">★ 執行【扎西整編（1206）】（卸除大搬家輜重，軍委恢復高速 點移動力！）</button>`;
     }
     for (const f of breakoutFerries) {
       if (tf.side === "red") {
         const hasChen = tf.leaders.includes("陳賡") && st.leaderUses["陳賡"] > 0;
         body += `<div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="btn-brass" data-seize-ek="${f.key}" style="flex:1;min-width:200px;padding:11px;font-size:14px;">🚣 於 ★${f.name} 奪取渡船檢定 (2d6 ≥ 6)</button>
+          <button class="btn-brass" data-seize-ek="${f.key}" style="flex:1;min-width:200px;padding:11px;font-size:14px;">🚣 於 ★${f.name} 奪取渡船檢定 (擲兩骰 ≥ 6)</button>
           ${hasChen ? `<button class="btn-crimson" data-chen-ek="${f.key}" style="flex:1;min-width:200px;padding:11px;font-size:14px;">★ 陳賡特技：自動奪船清民團！</button>` : ""}
         </div>`;
       }
     }
     for (const f of jinshaBurnFerries) {
-      body += `<button class="btn-crimson" id="mBtnKmtBurn" style="padding:11px;font-size:14px;">🔥 於 ${f.name} 執行「毀船封渡」（+1 VP）</button>`;
+      body += `<button class="btn-crimson" id="mBtnKmtBurn" style="padding:11px;font-size:14px;">🔥 於 ${f.name} 執行「毀船封渡」（+1 分）</button>`;
     }
     if (coFriendly.length > 0) {
-      body += `<div style="background:#ebe1cc;padding:10px;border-radius:8px;"><b>同格收束點 10mm 兵力木塊調撥：</b><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">`;
+      body += `<div style="background:#ebe1cc;padding:10px;border-radius:8px;"><b>同格收束點 10 公釐 兵力木塊調撥：</b><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">`;
       for (const o of coFriendly) {
         body += `<button class="btn-outline" style="color:#221a13;background:#fff;" data-give-to="${o.id}">${tf.name} 撥 1 塊 ➔ ${o.name} (${o.cubes}塊)</button>`;
         body += `<button class="btn-outline" style="color:#221a13;background:#fff;" data-take-from="${o.id}">${o.name} (${o.cubes}塊) 撥 1 塊 ➔ ${tf.name}</button>`;
@@ -3054,7 +3061,7 @@
       body += `</div></div>`;
     }
     if (!hasRV && !canZhaxi && breakoutFerries.length === 0 && jinshaBurnFerries.length === 0 && coFriendly.length === 0) {
-      body += `<div style="padding:12px;background:#ebe1cc;border-radius:6px;">所在格目前無特殊整編項目（須同格有另一支友軍收束點圓柱方可轉移 10mm 兵力木塊，或抵達★渡口奪船、會合點、1206 扎西執行整編）。</div>`;
+      body += `<div style="padding:12px;background:#ebe1cc;border-radius:6px;">所在格目前無特殊整編項目（須同格有另一支友軍收束點圓柱方可轉移 10 公釐 兵力木塊，或抵達★渡口奪船、會合點、1206 扎西執行整編）。</div>`;
     }
     body += `</div>`;
 
@@ -3202,7 +3209,7 @@
           <button class="btn-crimson" id="bBtnNextRound" style="padding:11px 16px;font-size:14px;flex:1;min-width:185px;">⚔ 繼續下一輪交戰（第 ${
             b.round + 1
           }/${b.maxRounds} 輪）</button>
-          <button class="btn-brass" id="bBtnBreakAway" style="padding:11px 16px;font-size:14px;flex:1;min-width:185px;">🏃 嘗試全軍脫離戰場 (2d6 ≥ 9)</button>
+          <button class="btn-brass" id="bBtnBreakAway" style="padding:11px 16px;font-size:14px;flex:1;min-width:185px;">🏃 嘗試全軍脫離戰場 (擲兩骰 ≥ 9)</button>
           ${
             canPartialEv
               ? `<button class="btn-outline" id="bBtnPartialEv" style="color:#1b5e32;border-color:#1b5e32;background:#fff;padding:10px 14px;font-size:13px;flex:1;min-width:200px;">★ 消耗迴避：撤出遠區 1 梯隊</button>`
@@ -3219,27 +3226,27 @@
         <div class="modal-body">
           <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:12px;color:#5a4630;margin-bottom:6px;">
             <span>🔵 <b>${kmtTF.name}</b>（移除 ${ENG.getTimeLapseMP(kmtTF)} MP）</span>
-            <span>🔴 <b>${redTF.name}</b>（移除 ${ENG.getTimeLapseMP(redTF)} MP）</span>
+            <span>🔴 <b>${redTF.name}</b>（移除 ${ENG.getTimeLapseMP(redTF)} 點移動力）</span>
           </div>
           <div class="battle-zones">
             <div class="b-zone z-kmt">
-              <div class="b-zone-title">國方遠區<br/><span style="font-size:11px;font-weight:600;color:#3d587a;">極遠3d6取低2／遠距2d6｜全在此區脫離+2</span></div>
+              <div class="b-zone-title">國方遠區<br/><span style="font-size:11px;font-weight:600;color:#3d587a;">極遠擲三骰取低2／遠距擲兩骰｜全在此區脫離+2</span></div>
               <div class="b-ech-list">${renderZoneEchelons(b.kmtEchelons, kmtTF, 0)}</div>
             </div>
             <div class="b-zone z-kmt">
-              <div class="b-zone-title">國方近區<br/><span style="font-size:11px;font-weight:600;color:#3d587a;">近距標準 2d6</span></div>
+              <div class="b-zone-title">國方近區<br/><span style="font-size:11px;font-weight:600;color:#3d587a;">近距標準 擲兩骰</span></div>
               <div class="b-ech-list">${renderZoneEchelons(b.kmtEchelons, kmtTF, 1)}</div>
             </div>
             <div class="b-zone z-close">
-              <div class="b-zone-title">🔥 共同貼近區<br/><span style="font-size:11px;font-weight:600;color:#7a4e12;">貼近肉搏 3d6取高2（遠↔貼近仍為遠距2d6）</span></div>
+              <div class="b-zone-title">🔥 共同貼近區<br/><span style="font-size:11px;font-weight:600;color:#7a4e12;">貼近肉搏 擲三骰取高2（遠↔貼近仍為遠距擲兩骰）</span></div>
               <div class="b-ech-list">${closeCards.length > 0 ? closeCards.join("") : `<span style="color:#7b6b58;font-size:12px;">—</span>`}</div>
             </div>
             <div class="b-zone z-red">
-              <div class="b-zone-title">紅方近區<br/><span style="font-size:11px;font-weight:600;color:#7a261e;">近距 2d6｜紅軍名將可發動穿插</span></div>
+              <div class="b-zone-title">紅方近區<br/><span style="font-size:11px;font-weight:600;color:#7a261e;">近距 擲兩骰｜紅軍名將可發動穿插</span></div>
               <div class="b-ech-list">${renderZoneEchelons(b.redEchelons, redTF, 1)}</div>
             </div>
             <div class="b-zone z-red">
-              <div class="b-zone-title">紅方遠區<br/><span style="font-size:11px;font-weight:600;color:#7a261e;">極遠3d6取低2／遠距2d6｜全在此區脫離+2</span></div>
+              <div class="b-zone-title">紅方遠區<br/><span style="font-size:11px;font-weight:600;color:#7a261e;">極遠擲三骰取低2／遠距擲兩骰｜全在此區脫離+2</span></div>
               <div class="b-ech-list">${renderZoneEchelons(b.redEchelons, redTF, 0)}</div>
             </div>
           </div>
@@ -3311,15 +3318,15 @@
         const eligibleForEv = st.tfs.filter((t) => !t.offmap && !t.eliminated && !t.completed && t.side === cSide && t.evasive === 0);
 
         hdrTitle = isInterception
-          ? `⚡ 攔截敵軍突圍／東調：奪取主動權 (2d6 + 計數 ≥ 9)`
-          : `⚡ 奪取主動權機會 (SI：2d6 + 失敗計數 ≥ 9)`;
+          ? `⚡ 攔截敵軍突圍／東調：奪取主動權 (擲兩骰 + 計數 ≥ 9)`
+          : `⚡ 奪取主動權機會 (奪權：擲兩骰 + 失敗計數 ≥ 9)`;
         descHtml = `
           <p style="font-size:13.8px;line-height:1.55;margin-bottom:8px;">
             觸發事件：<b>${p.reason}</b>｜當前主動方：<b>${actLbl}</b>｜<b>主動權失敗計數：+${st.tally}</b>
           </p>
           <div style="background:#efe6d2;padding:9px 11px;border-radius:7px;font-size:12.6px;line-height:1.52;margin-bottom:12px;color:#33261a;">
             非主動方（<b>${cLbl}</b>）請二選一：<br/>
-            ▪ <b>嘗試奪取主動權</b>：擲 <b>2d6 + 失敗計數(+${st.tally}) ≥ 9</b> 即搶過主動權並將計數歸 <b>0</b>${
+            ▪ <b>嘗試奪取主動權</b>：擲 <b>擲兩骰 + 失敗計數(+${st.tally}) ≥ 9</b> 即搶過主動權並將計數歸 <b>0</b>${
           isInterception ? "（同時<b>成功攔截取消</b>敵方突圍／東調！）" : ""
         }；若 <b>&lt; 9</b> 失敗，${actLbl}繼續保有主動權，且<b>失敗計數升為 +${st.tally + 1}</b>。<br/>
             ▪ <b>放棄奪權、拿取迴避</b>：不擲骰（失敗計數不增加），直接令 1 支未持迴避的我方縱隊獲得<b>「迴避機動」</b>標記${
@@ -3328,7 +3335,7 @@
           </div>
         `;
         btnsHtml = `
-          <button class="btn-crimson" id="iBtnRollSI" style="padding:11px 16px;font-size:14px;flex:1;min-width:200px;">🎲 擲 2d6 + ${st.tally} 奪取主動權</button>
+          <button class="btn-crimson" id="iBtnRollSI" style="padding:11px 16px;font-size:14px;flex:1;min-width:200px;">🎲 擲兩骰 + ${st.tally} 奪取主動權</button>
           ${
             evTF
               ? `<button class="btn-brass" id="iBtnRollSIEv" style="padding:11px 16px;font-size:14px;flex:1;min-width:200px;">🎲 消耗【${evTF.name}】迴避 (+${evBonus}) 奪權</button>`
@@ -3353,8 +3360,8 @@
         `;
       } else if (p.type === "SI" && !humanIsChallenger) {
         hdrTitle = isInterception
-          ? `⚡ 戰略突圍攔截檢定：對手奪取主動權 (2d6 + 計數 ≥ 9)`
-          : `⚡ 對手奪取主動權檢定 (SI：2d6 + 失敗計數 ≥ 9)`;
+          ? `⚡ 戰略突圍攔截檢定：對手奪取主動權 (擲兩骰 + 計數 ≥ 9)`
+          : `⚡ 對手奪取主動權檢定 (奪權：擲兩骰 + 失敗計數 ≥ 9)`;
         descHtml = `
           <p style="font-size:13.8px;line-height:1.55;margin-bottom:8px;">
             我方（<b>${actLbl}</b>）剛執行：<b>${p.reason}</b>｜當前<b>主動權失敗計數：+${st.tally}</b>
@@ -3362,10 +3369,10 @@
           <div style="background:#efe6d2;padding:9px 11px;border-radius:7px;font-size:12.6px;line-height:1.52;margin-bottom:12px;color:#33261a;">
             ${
               isInterception
-                ? `我方宣告突圍！非主動方（<b>${cLbl} AI</b>）現在擲 <b>2d6 + 計數(+${st.tally})${
+                ? `我方宣告突圍！非主動方（<b>${cLbl} 電腦</b>）現在擲 <b>擲兩骰 + 計數(+${st.tally})${
                     evTF ? ` + 迴避(+${evBonus})` : ""
-                  } ≥ 9</b> 嘗試攔截奪權：若 AI <b>&lt; 9</b> 失敗，<b>我方突圍成功並繼續保有主動權（失敗計數 +1）</b>！`
-                : `依單人虛擬對手規則，非主動方（<b>${cLbl} AI</b>）現在結算奪權反應：擲決策骰 <b>1–4</b> 時擲 <b>2d6 + 計數(+${st.tally})${
+                  } ≥ 9</b> 嘗試攔截奪權：若 電腦 <b>&lt; 9</b> 失敗，<b>我方突圍成功並繼續保有主動權（失敗計數 +1）</b>！`
+                : `依單人虛擬對手規則，非主動方（<b>${cLbl} 電腦</b>）現在結算奪權反應：擲決策骰 <b>1–4</b> 時擲 <b>擲兩骰 + 計數(+${st.tally})${
                     evTF ? ` + 迴避(+${evBonus})` : ""
                   } ≥ 9</b> 嘗試奪權（失敗則<b>我方繼續保權且失敗計數升為 +${st.tally + 1}</b>）；擲 <b>5–6</b> 則放棄奪權改拿迴避標記（我方保權、計數不加）。`
             }
@@ -3376,20 +3383,20 @@
         `;
       } else if (p.type === "VforI" && humanIsChallenger) {
         const canZhu = cSide === "red" && ENG.canUseSkill("red", "朱德");
-        hdrTitle = `⚔ 爭奪主動權 (VforI：雙方各擲 1d6 比大小)`;
+        hdrTitle = `⚔ 爭奪主動權 (爭權：雙方各擲一骰 比大小)`;
         descHtml = `
           <p style="font-size:13.8px;line-height:1.55;margin-bottom:8px;">
-            觸發事件：<b>${p.reason}</b>｜主動方：<b>${actLbl}</b> vs 非主動方：<b>${cLbl}（計數 +${st.tally}）</b>
+            觸發事件：<b>${p.reason}</b>｜主動方：<b>${actLbl}</b> 對 非主動方：<b>${cLbl}（計數 +${st.tally}）</b>
           </p>
           <div style="background:#efe6d2;padding:9px 11px;border-radius:7px;font-size:12.6px;line-height:1.52;margin-bottom:12px;color:#33261a;">
-            ▪ 主動方（<b>${actLbl}</b>）擲純 <b>1d6</b>（<b>平手由原主動方保住主動權！</b>）<br/>
-            ▪ 非主動方（<b>${cLbl}</b>）擲 <b>1d6 + 失敗計數(+${st.tally}) + 可選迴避</b>：若總和 <b>&gt;</b> 主動方即搶過主動權（計數歸 0）；若 <b>≤</b> 主動方則原方繼續行動且<b>失敗計數升為 +${
+            ▪ 主動方（<b>${actLbl}</b>）擲純 <b>擲一骰</b>（<b>平手由原主動方保住主動權！</b>）<br/>
+            ▪ 非主動方（<b>${cLbl}</b>）擲 <b>擲一骰 + 失敗計數(+${st.tally}) + 可選迴避</b>：若總和 <b>&gt;</b> 主動方即搶過主動權（計數歸 0）；若 <b>≤</b> 主動方則原方繼續行動且<b>失敗計數升為 +${
           st.tally + 1
         }</b>！
           </div>
         `;
         btnsHtml = `
-          <button class="btn-crimson" id="iBtnRollVie" style="padding:11px 16px;font-size:14px;flex:1;min-width:215px;">🎲 擲 1d6 + ${st.tally} 與對手爭奪主動權</button>
+          <button class="btn-crimson" id="iBtnRollVie" style="padding:11px 16px;font-size:14px;flex:1;min-width:215px;">🎲 擲一骰 + ${st.tally} 與對手爭奪主動權</button>
           ${
             evTF
               ? `<button class="btn-brass" id="iBtnRollVieEv" style="padding:11px 16px;font-size:14px;flex:1;min-width:205px;">🎲 消耗【${evTF.name}】迴避 (+${evBonus}) 爭權</button>`
@@ -3404,22 +3411,22 @@
       } else {
         // p.type === "VforI" && !humanIsChallenger (Human is Active Side defending Initiative vs Solitaire AI!)
         const canZhuKeep = actSide === "red" && ENG.canUseSkill("red", "朱德");
-        hdrTitle = `⚔ 爭奪主動權 (VforI：雙方各擲 1d6 比大小)`;
+        hdrTitle = `⚔ 爭奪主動權 (爭權：雙方各擲一骰 比大小)`;
         descHtml = `
           <p style="font-size:13.8px;line-height:1.55;margin-bottom:8px;">
-            觸發事件：<b>${p.reason}</b>｜我方（主動方 <b>${actLbl}</b>）保衛主動權 vs <b>${cLbl} AI（計數 +${st.tally}${
+            觸發事件：<b>${p.reason}</b>｜我方（主動方 <b>${actLbl}</b>）保衛主動權 對 <b>${cLbl} 電腦（計數 +${st.tally}${
           evTF ? `、必用迴避 +${evBonus}` : ""
         }）</b>
           </p>
           <div style="background:#efe6d2;padding:9px 11px;border-radius:7px;font-size:12.6px;line-height:1.52;margin-bottom:12px;color:#33261a;">
-            ▪ 我方（主動方 <b>${actLbl}</b>）擲純 <b>1d6</b>（<b>平手由我方保住主動權！</b>）<br/>
-            ▪ 對手（非主動方 <b>${cLbl} AI</b>）擲 <b>1d6 + 失敗計數(+${st.tally})${
+            ▪ 我方（主動方 <b>${actLbl}</b>）擲純 <b>擲一骰</b>（<b>平手由我方保住主動權！</b>）<br/>
+            ▪ 對手（非主動方 <b>${cLbl} 電腦</b>）擲 <b>擲一骰 + 失敗計數(+${st.tally})${
           evTF ? ` + 迴避(+${evBonus})` : ""
         }</b>：若我方骰數 <b>≥</b> 對手總和，<b>我方繼續保有主動權（失敗計數升為 +${st.tally + 1}）</b>；若對手總和 <b>&gt;</b> 我方，主動權易手且計數歸 0。
           </div>
         `;
         btnsHtml = `
-          <button class="btn-crimson" id="iBtnRollVie" style="padding:11px 18px;font-size:14.5px;flex:1;min-width:230px;">🎲 擲我方 1d6 結算爭奪主動權（平手保權）</button>
+          <button class="btn-crimson" id="iBtnRollVie" style="padding:11px 18px;font-size:14.5px;flex:1;min-width:230px;">🎲 擲我方 擲一骰 結算爭奪主動權（平手保權）</button>
           ${
             canZhuKeep
               ? `<button class="btn-brass" id="iBtnZhuVie" style="padding:11px 16px;font-size:14px;flex:1;min-width:210px;">★ 朱德特技：我方骰直取 6 保衛主動權！</button>`
@@ -3464,7 +3471,7 @@
           <div style="flex:1;min-width:220px;">
             <div style="font-size:12px;font-weight:900;color:#ffd875;margin-bottom:3px;">🎓 初次遊玩強烈推薦｜劇本 00（${tutSc.code}）</div>
             <div style="font-family:'Songti TC',serif;font-size:17px;font-weight:900;color:#fff7e6;margin-bottom:4px;">${tutSc.title}</div>
-            <div style="font-size:12.5px;color:#eadbc1;line-height:1.45;">一步一步互動高亮指引：親手學會無方向 15 根情報木條、高度變化／山峰／道路 0.5 MP 與無橋跨河 1d6、明牌四色 10mm 兵力木塊與三區梯隊野戰板！</div>
+            <div style="font-size:12.5px;color:#eadbc1;line-height:1.45;">一步一步互動高亮指引：親手學會無方向 15 根情報木條、高度變化／山峰／道路 0.5 點 與無橋跨河 擲一骰、明牌四色 10 公釐 兵力木塊與三區梯隊野戰板！</div>
           </div>
           <button class="btn-tutorial" style="padding:10px 16px;font-size:14px;flex-shrink:0;">▶ 立即開始教學</button>
         </div>`
@@ -3486,11 +3493,11 @@
             <span>${sc.kind.includes("假想") ? "【雙人可選・假想】" : "【雙人可選・史實】"}</span>
           </div>
           <div style="font-family:'Songti TC',serif;font-size:16px;font-weight:800;">${sc.title}</div>
-          <div style="font-size:11.5px;color:#655645;">${sc.date} ｜ 紅 ${redTfs.length} 隊(${redLens}) vs 國 ${kmtTfs.length} 隊(${kmtLens})</div>
+          <div style="font-size:11.5px;color:#655645;">${sc.date} ｜ 紅 ${redTfs.length} 隊(${redLens}) 對 國 ${kmtTfs.length} 隊(${kmtLens})</div>
           <div style="font-size:11.8px;line-height:1.4;color:#2b2219;">${objPreview}…</div>
           <div style="display:flex;gap:5px;margin-top:6px;flex-wrap:wrap;">
-            <button type="button" class="btn-crimson" style="flex:1;min-width:74px;padding:5px 6px;font-size:11.5px;" data-launch-sc="${sc.num}" data-launch-mode="solitaire" data-launch-side="red">🔴 扮紅 vs AI</button>
-            <button type="button" class="btn-outline" style="flex:1;min-width:74px;padding:5px 6px;font-size:11.5px;background:#1a4888;color:#fff;border-color:#133566;" data-launch-sc="${sc.num}" data-launch-mode="solitaire" data-launch-side="kmt">🔵 扮國 vs AI</button>
+            <button type="button" class="btn-crimson" style="flex:1;min-width:74px;padding:5px 6px;font-size:11.5px;" data-launch-sc="${sc.num}" data-launch-mode="solitaire" data-launch-side="red">🔴 扮紅 對電腦</button>
+            <button type="button" class="btn-outline" style="flex:1;min-width:74px;padding:5px 6px;font-size:11.5px;background:#1a4888;color:#fff;border-color:#133566;" data-launch-sc="${sc.num}" data-launch-mode="solitaire" data-launch-side="kmt">🔵 扮國 對電腦</button>
             <button type="button" class="btn-brass" style="flex:1;min-width:68px;padding:5px 6px;font-size:11.5px;" data-launch-sc="${sc.num}" data-launch-mode="hotseat" data-launch-side="red">⚔ 雙人對戰</button>
           </div>
         </div>`;
@@ -3500,7 +3507,7 @@
     openModal(
       `
       <div class="modal-hdr">
-        <h2>新手教學 ＆ 12 個雙人對稱長軌跡劇本（v4.0 全明牌・任選陣營）</h2>
+        <h2>新手教學 ＆ 12 個雙人對稱長軌跡劇本（第四版 全明牌・任選陣營）</h2>
         <button class="btn-outline" id="mClose">關閉</button>
       </div>
       <div class="modal-body">
@@ -3547,8 +3554,8 @@
       .filter((t) => t.side === "red")
       .map(
         (t) =>
-          `<tr><td><b>${t.id}</b> ${t.name}</td><td>${t.leaders.join("、") || "—"}（${t.cubes}塊）</td><td>${
-            t.isStation ? `收束點圓柱 @ ${t.hexes[0]}` : `${t.hexes.length} 根長軌（${t.hexes[0]}→${t.hexes[t.hexes.length - 1]}）`
+          `<tr><td><b>${t.displaySlot || getTfShortZh(t)}</b> ${t.name}</td><td>${t.leaders.join("、") || "—"}（${t.cubes}塊）</td><td>${
+            t.isStation ? `收束點圓柱＠${t.hexes[0]}` : `${t.hexes.length} 根長軌（${t.hexes[0]}→${t.hexes[t.hexes.length - 1]}）`
           }</td></tr>`
       )
       .join("");
@@ -3556,8 +3563,8 @@
       .filter((t) => t.side === "kmt")
       .map(
         (t) =>
-          `<tr><td><b>${t.id}</b> ${t.name}</td><td>${t.leaders.join("、") || "—"}（${t.cubes}塊）</td><td>${
-            t.isStation ? `收束點圓柱 @ ${t.hexes[0]}` : `${t.hexes.length} 根長軌（${t.hexes[0]}→${t.hexes[t.hexes.length - 1]}）`
+          `<tr><td><b>${t.displaySlot || getTfShortZh(t)}</b> ${t.name}</td><td>${t.leaders.join("、") || "—"}（${t.cubes}塊）</td><td>${
+            t.isStation ? `收束點圓柱＠${t.hexes[0]}` : `${t.hexes.length} 根長軌（${t.hexes[0]}→${t.hexes[t.hexes.length - 1]}）`
           }</td></tr>`
       )
       .join("");
@@ -3571,7 +3578,7 @@
           <table class="data-table">
             <thead>
               <tr>
-                <th>1d6</th>
+                <th>擲一骰</th>
                 <th class="${activeCol === 0 ? "active-col" : ""}">${at.cols[0]}</th>
                 <th class="${activeCol === 1 ? "active-col" : ""}">${at.cols[1]}</th>
                 <th class="${activeCol === 2 ? "active-col" : ""}">${at.cols[2]}</th>
@@ -3583,15 +3590,15 @@
           </table>
         </div>
         <div style="font-size:12px;margin-bottom:12px;">
-          ${at.codes.map(([k, v]) => `<div>▪ <b>${k.replace(/\*\*/g, "")}</b>：${v.replace(/`/g, "")}</div>`).join("")}
+          ${at.codes.map(([k, v]) => `<div>▪ <b>${k.replace(/\*\*/g, "")}</b>：${v.replace(/\x60/g, "")}</div>`).join("")}
         </div>`;
     } else if (aiCard) {
       aiSectionHtml = `
         <h3 style="margin:12px 0 5px;color:#1a4888;">🤖 ${aiCard.title}</h3>
-        <p style="font-size:12px;color:#55483a;margin-bottom:6px;">${aiCard.subtitle}（線上版已由智慧戰術 AI 自動執行，紙本實體單人遊玩可直接照此卡順序操作對手！）</p>
+        <p style="font-size:12px;color:#55483a;margin-bottom:6px;">${aiCard.subtitle}（線上版已由智慧電腦對手 自動執行，紙本實體單人遊玩可直接照此卡順序操作對手！）</p>
         <div class="table-scroll">
           <table class="data-table" style="margin-bottom:8px;">
-            <thead><tr><th style="width:140px;">國軍 AI 優先序</th><th>決策觸發與執行規則</th></tr></thead>
+            <thead><tr><th style="width:140px;">國軍 自動對手優先序</th><th>決策觸發與執行規則</th></tr></thead>
             <tbody>
               ${(aiCard.kmt_steps || []).map(([k, v]) => `<tr><td><b>${k}</b></td><td>${v}</td></tr>`).join("")}
             </tbody>
@@ -3599,7 +3606,7 @@
         </div>
         <div class="table-scroll">
           <table class="data-table" style="margin-bottom:8px;">
-            <thead><tr><th style="width:140px;">紅軍 AI 優先序</th><th>決策觸發與執行規則</th></tr></thead>
+            <thead><tr><th style="width:140px;">紅軍 自動對手優先序</th><th>決策觸發與執行規則</th></tr></thead>
             <tbody>
               ${(aiCard.red_steps || []).map(([k, v]) => `<tr><td><b>${k}</b></td><td>${v}</td></tr>`).join("")}
             </tbody>
@@ -3621,7 +3628,7 @@
           <table class="data-table">
             <thead><tr><th>${idt.headers[0]}</th><th>${idt.headers[1]}</th><th>${idt.headers[2]}</th></tr></thead>
             <tbody>
-              ${idt.rows.map((r) => `<tr><td><b>${r[0]}</b></td><td>${r[1].replace(/\*\*/g, "").replace(/`/g, "")}</td><td>${r[2].replace(/`/g, "")}</td></tr>`).join("")}
+              ${idt.rows.map((r) => `<tr><td><b>${r[0]}</b></td><td>${r[1].replace(/\*\*/g, "").replace(/\x60/g, "")}</td><td>${r[2].replace(/\x60/g, "")}</td></tr>`).join("")}
             </tbody>
           </table>
         </div>`
@@ -3632,13 +3639,13 @@
         ? `
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;margin-bottom:11px;">
           <div style="background:#fdf1ee;border-left:4px solid #a6221a;padding:8px 10px;border-radius:4px;">
-            <b style="color:#a6221a;">🔴 紅方作戰目標（追求高正分 +VP）</b><br/>${sc.redObjective.replace(/\*\*/g, "").replace(/`/g, "")}
+            <b style="color:#a6221a;">🔴 紅方作戰目標（追求高正分 +分）</b><br/>${sc.redObjective.replace(/\*\*/g, "").replace(/\x60/g, "")}
           </div>
           <div style="background:#eef4fc;border-left:4px solid #1a4888;padding:8px 10px;border-radius:4px;">
-            <b style="color:#1a4888;">🔵 國方作戰目標（壓低紅方淨分／負分 -VP）</b><br/>${sc.kmtObjective.replace(/\*\*/g, "").replace(/`/g, "")}
+            <b style="color:#1a4888;">🔵 國方作戰目標（壓低紅方淨分／負分 -分）</b><br/>${sc.kmtObjective.replace(/\*\*/g, "").replace(/\x60/g, "")}
           </div>
         </div>`
-        : `<p style="margin-bottom:11px;"><b>【作戰目標】</b>${sc.objective.replace(/`/g, "")}</p>`;
+        : `<p style="margin-bottom:11px;"><b>【作戰目標】</b>${sc.objective.replace(/\x60/g, "")}</p>`;
 
     openModal(
       `
@@ -3650,27 +3657,27 @@
         <blockquote style="background:#ebe1cc;border-left:4px solid #a6221a;padding:9px 12px;margin-bottom:10px;font-family:'Songti TC',serif;">
           ${sc.epigraph}
         </blockquote>
-        <p style="margin-bottom:9px;"><b>【戰役場景】</b>${sc.scene.replace(/`/g, "")}</p>
+        <p style="margin-bottom:9px;"><b>【戰役場景】</b>${sc.scene.replace(/\x60/g, "")}</p>
         ${objHtml}
 
         <h3 style="margin:10px 0 5px;color:#3a2b1d;">雙方明牌長軌跡初始配置</h3>
         <div class="table-scroll">
           <table class="data-table" style="margin-bottom:10px;">
-            <thead><tr><th>紅方縱隊（明牌）</th><th>將領與 10mm 木塊</th><th>開局位置／長軌</th></tr></thead>
+            <thead><tr><th>紅方縱隊（明牌）</th><th>將領與 10 公釐 木塊</th><th>開局位置／長軌</th></tr></thead>
             <tbody>${redRows}</tbody>
           </table>
         </div>
         <div class="table-scroll">
           <table class="data-table" style="margin-bottom:10px;">
-            <thead><tr><th>國方縱隊（明牌）</th><th>將領與 10mm 木塊</th><th>開局位置／長軌</th></tr></thead>
+            <thead><tr><th>國方縱隊（明牌）</th><th>將領與 10 公釐 木塊</th><th>開局位置／長軌</th></tr></thead>
             <tbody>${kmtRows}</tbody>
           </table>
         </div>
 
         <h3 style="margin:10px 0 5px;color:#8c1d15;">劇本特殊指示 ＆ 終局條件</h3>
-        <p style="margin-bottom:6px;"><b>【終局條件】</b>${sc.theEnd.replace(/\*\*/g, "").replace(/`/g, "")}</p>
+        <p style="margin-bottom:6px;"><b>【終局條件】</b>${sc.theEnd.replace(/\*\*/g, "").replace(/\x60/g, "")}</p>
         <ul style="padding-left:18px;margin-bottom:12px;">
-          ${sc.specialRules.map((r) => `<li>${r.replace(/\*\*/g, "").replace(/`/g, "")}</li>`).join("")}
+          ${sc.specialRules.map((r) => `<li>${r.replace(/\*\*/g, "").replace(/\x60/g, "")}</li>`).join("")}
         </ul>
 
         ${aiSectionHtml}
@@ -3686,39 +3693,39 @@
     openModal(
       `
       <div class="modal-hdr">
-        <h2>《四渡赤水》v4.0 核心規則與觸控速查</h2>
+        <h2>《四渡赤水》第四版 核心規則與觸控速查</h2>
         <button class="btn-outline" id="mClose">關閉</button>
       </div>
       <div class="modal-body" style="line-height:1.62;font-size:13.5px;">
-        <h3 style="color:#2d5a35;margin-bottom:5px;">★ v4.0 雙人對稱長軌跡 ＆ 全明牌智慧 AI 系統</h3>
-        <p style="margin-bottom:10px;">▪ 全 12 個劇本均支援<b>🔴 扮演紅軍 vs 國軍智慧 AI</b>、<b>🔵 扮演國軍 vs 紅軍智慧 AI</b> 與 <b>⚔ 雙人同機對戰</b>！所有野戰縱隊開局即展開 <b>5～8 根長行軍軌跡</b>，且敵我兵力與將領全面<b>明牌公開</b>，將戰爭迷霧純粹聚焦在「空間行蹤不確定性、偵察兵、五城空軍偵察、情報鎖定與假主力」上。<br/>
-        ▪ 所有劇本皆採統一<b>《紅方淨分》</b>（正分 <b>+VP</b> 利紅軍，負分 <b>-VP</b> 利國軍），對照五階雙向《戰後簡報表》判定勝負。</p>
+        <h3 style="color:#2d5a35;margin-bottom:5px;">★ 第四版 雙人對稱長軌跡 ＆ 全明牌智慧電腦對手 系統</h3>
+        <p style="margin-bottom:10px;">▪ 全 12 個劇本均支援<b>🔴 扮演紅軍 對 國軍智慧電腦對手</b>、<b>🔵 扮演國軍 對 紅軍智慧電腦對手</b> 與 <b>⚔ 雙人同機對戰</b>！所有野戰縱隊開局即展開 <b>5～8 根長行軍軌跡</b>，且敵我兵力與將領全面<b>明牌公開</b>，將戰爭迷霧純粹聚焦在「空間行蹤不確定性、偵察兵、五城空軍偵察、情報鎖定與假主力」上。<br/>
+        ▪ 所有劇本皆採統一<b>《紅方淨分》</b>（正分 <b>+分</b> 利紅軍，負分 <b>-分</b> 利國軍），對照五階雙向《戰後簡報表》判定勝負。</p>
 
-        <h3 style="color:#8c1d15;margin-bottom:5px;">零、主動權（非輪流制連續行動・奪權 SI・爭權 VforI・失敗計數）</h3>
-        <p style="margin-bottom:10px;">▪ <b>非輪流制連續行動</b>：本作<b>不是</b>「你走一步、我走一步」的回合制！誰持有<b>【主動權】</b>，誰就能連續執行一個又一個行動（在單人模式中，智慧戰術 AI 執行保權行動後同樣<b>保留主動權並連續行動</b>），直到某個行動導致主動權易手。<br/>
-        ▪ <b>三種結尾機制</b>：① <b>移交（IC）</b>：僅【2. 休整收攏】或整編失敗直接把主動權交給對手（失敗計數歸 0）；② <b>奪取主動權（SI）</b>：情報鎖定、搜索包抄、空軍偵察、偵察破敵或宣告突圍時，非主動方可選擇<b>擲 2d6 + 失敗計數 + 可選迴避 ≥ 9 奪權</b>（失敗則計數 +1），或<b>放棄奪權改拿 1 枚迴避機動</b>（計數不加）；③ <b>爭奪主動權（VforI）</b>：圍殲／山地野戰、空襲轟炸或行動中斷時，雙方各擲 <b>1d6</b>（非主動方加失敗計數與可選迴避，<b>平手由原主動方保權</b>；非主動方未贏則計數 +1）。</p>
+        <h3 style="color:#8c1d15;margin-bottom:5px;">零、主動權（非輪流制連續行動・奪權・爭權・失敗計數）</h3>
+        <p style="margin-bottom:10px;">▪ <b>非輪流制連續行動</b>：本作<b>不是</b>「你走一步、我走一步」的回合制！誰持有<b>【主動權】</b>，誰就能連續執行一個又一個行動（在單人模式中，智慧電腦對手 執行保權行動後同樣<b>保留主動權並連續行動</b>），直到某個行動導致主動權易手。<br/>
+        ▪ <b>三種結尾機制</b>：① <b>移交（移交）</b>：僅【2. 休整收攏】或整編失敗直接把主動權交給對手（失敗計數歸 0）；② <b>奪取主動權（奪權）</b>：情報鎖定、搜索包抄、空軍偵察、偵察破敵或宣告突圍時，非主動方可選擇<b>擲兩骰 + 失敗計數 + 可選迴避 ≥ 9 奪權</b>（失敗則計數 +1），或<b>放棄奪權改拿 1 枚迴避機動</b>（計數不加）；③ <b>爭奪主動權（爭權）</b>：圍殲／山地野戰、空襲轟炸或行動中斷時，雙方各擲 <b>擲一骰</b>（非主動方加失敗計數與可選迴避，<b>平手由原主動方保權</b>；非主動方未贏則計數 +1）。</p>
 
-        <h3 style="color:#a6221a;margin-bottom:5px;">一、鋪設軌跡（1. 行軍佈勢）＝ 橡皮筋預覽虛線、拖動改彎（≤15格），免花 MP！</h3>
+        <h3 style="color:#a6221a;margin-bottom:5px;">一、鋪設軌跡（1. 行軍佈勢）＝ 橡皮筋預覽虛線、拖動改彎（≤15格），免花移動力！</h3>
         <p style="margin-bottom:10px;">▪ <b>收束點（圓柱，算 0 段）</b>代表位置完全確定的部隊；<b>行軍軌跡（1～15 根無方向雙端編號木條）</b>代表敵我情報不確定的可能行蹤線。<br/>
-        ▪ 執行<b>【1. 行軍佈勢】</b>時：先點選終點格畫出<b>預覽虛線</b>（場上既有木條與圓柱會即時讓道），可<b>按住虛線任一格拖動改彎</b>或切換另一端同時延伸（上限 15 格），點擊確認才正式鋪上木條，<b>完全不消耗 MP</b>，結束後保留主動權！<br/>
-        ▪ <b>江 vs 河跨越鐵律</b>：<b>6 條大江（金沙江／長江／烏江／北盤江／岷江／沱江／嘉陵江）嚴禁無橋跨越，必須藉由橋或渡口通行</b>（★突圍渡口須紅方先奪船）；唯獨<b>赤水河</b>允許從無橋河段強行涉水跨河。</p>
+        ▪ 執行<b>【1. 行軍佈勢】</b>時：先點選終點格畫出<b>預覽虛線</b>（場上既有木條與圓柱會即時讓道），可<b>按住虛線任一格拖動改彎</b>或切換另一端同時延伸（上限 15 格），點擊確認才正式鋪上木條，<b>完全不消耗移動力</b>，結束後保留主動權！<br/>
+        ▪ <b>江 對 河跨越鐵律</b>：<b>6 條大江（金沙江／長江／烏江／北盤江／岷江／沱江／嘉陵江）嚴禁無橋跨越，必須藉由橋或渡口通行</b>（★突圍渡口須紅方先奪船）；唯獨<b>赤水河</b>允許從無橋河段強行涉水跨河。</p>
 
         <h3 style="color:#1a4888;margin-bottom:5px;">二、國軍五城機場（✈ 空偵／空襲 ≤3格）＆ 雙方圖板【偵察兵（🔭 斥候）】</h3>
-        <p style="margin-bottom:10px;">▪ <b>國軍 5 座常設機場</b>（<b>1602 重慶、1610 貴陽、0515 昆明、1304 瀘州、1104 宜賓</b>，印有飛機圓章）：未被紅軍圓柱單獨占領時，國軍可對 <b>≤ 3 格</b>非山霧紅軍執行<b>【7. 空偵／空襲】</b>——選<b>空軍偵察</b>（2d6+機場修正 ≥ 7 掛情報，結尾 SI）或<b>空襲轟炸</b>（查《空襲表》，結尾 VforI），並提供同格+3／1格+2／2-3格+1 空援。<br/>
-        ▪ <b>雙方圖板偵察兵（8. 派出偵察兵）</b>：紅方配 3～4 枚、國方配 2～3 枚。可放於距己方縱隊 <b>≤ 2 格</b>（無敵圓柱）之格位：<b>放入敵木條格或敵鋪軌經過立即掛上「情報」標記</b>，且我方於同格搜索／圍殲 <b>+1</b>！（每波主動權首次派往空地佈哨<b>保留主動權</b>；當場偵破敵軌或連派則觸發 SI；敵方收束點圓柱落腳該格即驅逐回預備區可再次派遣）。</p>
+        <p style="margin-bottom:10px;">▪ <b>國軍 5 座常設機場</b>（<b>1602 重慶、1610 貴陽、0515 昆明、1304 瀘州、1104 宜賓</b>，印有飛機圓章）：未被紅軍圓柱單獨占領時，國軍可對 <b>≤ 3 格</b>非山霧紅軍執行<b>【7. 空偵／空襲】</b>——選<b>空軍偵察</b>（擲兩骰+機場修正 ≥ 7 掛情報，結尾 奪權）或<b>空襲轟炸</b>（查《空襲表》，結尾 爭權），並提供同格+3／1格+2／2-3格+1 空援。<br/>
+        ▪ <b>雙方圖板偵察兵（8. 派出偵察兵）</b>：紅方配 3～4 枚、國方配 2～3 枚。可放於距己方縱隊 <b>≤ 2 格</b>（無敵圓柱）之格位：<b>放入敵木條格或敵鋪軌經過立即掛上「情報」標記</b>，且我方於同格搜索／圍殲 <b>+1</b>！（每波主動權首次派往空地佈哨<b>保留主動權</b>；當場偵破敵軌或連派則觸發 奪權；敵方收束點圓柱落腳該格即驅逐回預備區可再次派遣）。</p>
 
-        <h3 style="color:#1a4888;margin-bottom:5px;">三、v3.4 移動力（MP）＝ 時間推移（移除軌跡木條）與過橋／無橋跨河新規！</h3>
-        <p style="margin-bottom:10px;">▪ 在<b>【2. 休整收攏】</b>或搜索／圍殲後執行<b>時間推移（移除軌跡）</b>時，才花費 MP 從<b>任意一端（或兩端交替）</b>拔除木條；拔光剩 0 根時可自選任一剛拔除格放置收束點圓柱。<br/>
-        ▪ <b>可用 MP 來源</b>：未跨河或僅經由<b>橋樑／渡口</b>跨江河，使用四色木塊固定 MP；唯有軌跡涉過<b>無橋／無渡口的赤水河段</b>，才改擲純 <b>1d6（1～6 MP）</b>！<br/>
+        <h3 style="color:#1a4888;margin-bottom:5px;">三、移動力＝ 時間推移（移除軌跡木條）與過橋／無橋跨河新規！</h3>
+        <p style="margin-bottom:10px;">▪ 在<b>【2. 休整收攏】</b>或搜索／圍殲後執行<b>時間推移（移除軌跡）</b>時，才花費 點移動力 從<b>任意一端（或兩端交替）</b>拔除木條；拔光剩 0 根時可自選任一剛拔除格放置收束點圓柱。<br/>
+        ▪ <b>可用移動力 來源</b>：未跨河或僅經由<b>橋樑／渡口</b>跨江河，使用四色木塊固定移動力；唯有軌跡涉過<b>無橋／無渡口的赤水河段</b>，才改擲純 <b>擲一骰（1～6 點）</b>！<br/>
         ▪ <b>單步拔除消耗（完全對稱、不分上下山）</b>：<br/>
-        　① <b>過橋／渡口</b>（相鄰格邊為橋或渡口）：固定 <b>1 MP</b>（取代其他地形費率，且免擲 1d6）。<br/>
-        　② <b>高度變化（兩格高程不同）或標示山峰格（L4–L7）</b>：無公路 <b>2 MP</b>（黑木條游擊 1 MP）、<b>沿道路 1 MP</b>。<br/>
-        　③ <b>同高度非山峰格（L0–L3）</b>：無公路 <b>1 MP</b>、<b>沿道路 0.5 MP</b>（每 1 MP 可拔 2 根木條！）。<br/>
+        　① <b>過橋／渡口</b>（相鄰格邊為橋或渡口）：固定 <b>1 點</b>（取代其他地形費率，且免擲一骰）。<br/>
+        　② <b>高度變化（兩格高程不同）或標示山峰格（4–7 級）</b>：無公路 <b>2 點</b>（黑木條游擊 1 點）、<b>沿道路 1 點</b>。<br/>
+        　③ <b>同高度非山峰格（0–3 級）</b>：無公路 <b>1 點</b>、<b>沿道路 0.5 點</b>（每 1 點 可拔 2 根木條！）。<br/>
         　※ <b>沿道路判定</b>：拔除格與相鄰保留木條之間有公路線穿過共同格邊即算沿路；拔最後第 1 根轉圓柱時，該格內有公路即算沿路。</p>
 
-        <h3 style="color:#8c1d15;margin-bottom:5px;">四、四色 10mm 木塊真實兵力規模與【梯隊分堆制】山地野戰</h3>
-        <p style="margin-bottom:10px;">▪ <b>黑木塊＝300人/顆</b>（游擊隊，1–2塊7MP／3–4塊6MP）｜<b>紅木塊＝1,000人/顆</b>（主力團，1–2塊7MP／3–4塊6MP／5–6塊5MP／7–9塊4MP／10–12塊3MP）｜<b>白木塊＝2,500人/顆</b>（軍閥，1–2塊5MP／3–4塊4MP／5–9塊3MP／10–12塊2MP）｜<b>藍木塊＝3,000人/顆</b>（中央軍，1–4塊4MP／5–6塊3MP／7–12塊2MP，極遠/遠距火力+1）。<br/>
-        ▪ 進入<b>三區山地野戰板</b>時，每支縱隊按 <b>每 3 顆木塊一組（餘 1–2 顆自成一組）</b> 分為多個<b>「戰鬥梯隊」</b>，木塊數直接等於該梯隊火力加值（+1～+3）；每輪依序結算<b>① 開火射擊（9–11拔1塊、≥12拔2塊）➔ ② 近戰穿插 ➔ ③ 慢速先動／快速後動機動 ➔ ④ 2d6≥9 脫離戰鬥</b>！</p>
+        <h3 style="color:#8c1d15;margin-bottom:5px;">四、四色 10 公釐 木塊真實兵力規模與【梯隊分堆制】山地野戰</h3>
+        <p style="margin-bottom:10px;">▪ <b>黑木塊＝300人/顆</b>（游擊隊，1–2塊7移動力／3–4塊6移動力）｜<b>紅木塊＝1,000人/顆</b>（主力團，1–2塊7移動力／3–4塊6移動力／5–6塊5移動力／7–9塊4移動力／10–12塊3移動力）｜<b>白木塊＝2,500人/顆</b>（軍閥，1–2塊5移動力／3–4塊4移動力／5–9塊3移動力／10–12塊2移動力）｜<b>藍木塊＝3,000人/顆</b>（中央軍，1–4塊4移動力／5–6塊3移動力／7–12塊2移動力，極遠/遠距火力+1）。<br/>
+        ▪ 進入<b>三區山地野戰板</b>時，每支縱隊按 <b>每 3 顆木塊一組（餘 1–2 顆自成一組）</b> 分為多個<b>「戰鬥梯隊」</b>，木塊數直接等於該梯隊火力加值（+1～+3）；每輪依序結算<b>① 開火射擊（9–11拔1塊、≥12拔2塊）➔ ② 近戰穿插 ➔ ③ 慢速先動／快速後動機動 ➔ ④ 擲兩骰≥9 脫離戰鬥</b>！</p>
 
         <h3 style="color:#316439;margin-bottom:5px;">📱 手機觸控手勢</h3>
         <p>▪ <b>單指拖曳</b>移動版圖、<b>雙指捏合</b>無段縮放、<b>單指輕點</b>延伸兩端木條或雙向拔除木條；左上角膠囊可一鍵<b>「換隊」</b>。</p>
@@ -3733,7 +3740,7 @@
     const st = ENG.state;
     const sc = st.scenario;
     const score = ENG.computeScenarioScore();
-    const scoreStr = score.total > 0 ? `+${score.total} VP` : `${score.total} VP`;
+    const scoreStr = score.total > 0 ? `+${score.total} 分` : `${score.total} 分`;
 
     openModal(
       `
@@ -3744,20 +3751,20 @@
       <div class="modal-body" style="font-size:13.5px;line-height:1.58;">
         <div style="background:#2b2118;color:#fff6e2;padding:10px 14px;border-radius:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:12px;">
           <div>
-            <div>${st.ended ? `🏁 終局結算：${st.endReason}` : "📊 當前戰局即時預估計分（統一紅方淨分：+VP 利紅 / -VP 利國）"}</div>
+            <div>${st.ended ? `🏁 終局結算：${st.endReason}` : "📊 當前戰局即時預估計分（統一紅方淨分：+分 利紅 / -分 利國）"}</div>
             <div style="font-size:12px;color:#d6c29d;margin-top:2px;">目前模式：${formatPlayModeLabel(st, false)} ｜ 主動權易手：${st.handoverCount || 0} 次</div>
           </div>
           <strong style="font-size:20px;color:#ffd269;">紅方淨分：${scoreStr}</strong>
         </div>
 
-        <h3 style="margin-bottom:5px;">紅方淨分 VP 明細</h3>
+        <h3 style="margin-bottom:5px;">紅方淨分 明細</h3>
         <table class="data-table">
           <thead><tr><th>計分項目</th><th style="width:96px;">紅方淨分</th></tr></thead>
           <tbody>
             ${
               score.items.length > 0
-                ? score.items.map((it) => `<tr><td>${it.label}</td><td><b>${it.pts > 0 ? "+" + it.pts : it.pts} VP</b></td></tr>`).join("")
-                : `<tr><td>尚無得分或扣分項目</td><td>0 VP</td></tr>`
+                ? score.items.map((it) => `<tr><td>${it.label}</td><td><b>${it.pts > 0 ? "+" + it.pts : it.pts} 分</b></td></tr>`).join("")
+                : `<tr><td>尚無得分或扣分項目</td><td>0 分</td></tr>`
             }
           </tbody>
         </table>
@@ -3809,10 +3816,10 @@
     $("initValue").textContent = st.initiative === "red" ? "紅方" : "國方";
 
     $("tallyValue").textContent = st.tally > 0 ? `+${st.tally}` : "0";
-    $("zhaxiValue").textContent = st.zhaxiDone ? "已整編 (輕裝)" : "未整編 (大搬家2MP)";
+    $("zhaxiValue").textContent = st.zhaxiDone ? "已整編 (輕裝)" : "未整編 (大搬家2移動力)";
 
     const score = ENG.computeScenarioScore();
-    $("vpValue").textContent = `${score.total > 0 ? "+" : ""}${score.total} VP`;
+    $("vpValue").textContent = `${score.total > 0 ? "+" : ""}${score.total} 分`;
     if ($("btnToggleMode")) {
       $("btnToggleMode").textContent = formatPlayModeLabel(st, true);
     }

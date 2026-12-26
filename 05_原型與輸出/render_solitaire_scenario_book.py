@@ -159,7 +159,7 @@ def make_page(page_no, title, subtitle, header_bg=(48, 38, 30), badge_text=None,
         d.rounded_rectangle([bx1, 104, bx2, 148], radius=10, fill=badge_bg, outline=GOLD_LIGHT, width=2)
         d.text(((bx1 + bx2) // 2, 126), clean(badge_text), font=f_hei(21), fill=(255, 250, 238), anchor="mm")
 
-    d.text((PW - 108, 126 if badge_text else 143), f"P.{page_no:02d} / {TOTAL_PAGES}", font=f_hei(24), fill=(246, 238, 218), anchor="rm")
+    d.text((PW - 108, 126 if badge_text else 143), f"第 {page_no:02d} / {TOTAL_PAGES} 頁", font=f_hei(24), fill=(246, 238, 218), anchor="rm")
     return im, d
 
 
@@ -261,14 +261,14 @@ def build_page1_toc(data):
     im, d = make_page(
         1,
         "《四渡赤水》雙人暨單人戰役劇本書（全 12 劇本）",
-        "v4.0 雙人對稱長軌跡全明牌開局｜任選紅／國方對抗智慧 AI 或雙人對戰｜四色 15 木條・10mm 木塊・跨河擲骰制",
-        badge_text="v4.0 雙人劇本集",
+        "第四版雙人對稱長軌跡全明牌開局｜任選紅／國方對抗電腦對手或雙人對戰｜四色 15 木條・10 公釐木塊・無橋跨河擲一骰制",
+        badge_text="第四版雙人劇本集",
         badge_bg=RED,
     )
     x, w = 86, PW - 172
     y = 224
 
-    y = section_bar(d, x, y, w, "一、v4.0 設計理念：雙人對稱長軌跡 × 全明牌制 × 依縱隊規模由少至多進階", accent=RED, h=56, font_sz=30)
+    y = section_bar(d, x, y, w, "一、設計理念：雙人對稱長軌跡 × 全明牌制 × 依縱隊規模由少至多進階", accent=RED, h=56, font_sz=30)
     y = draw_box_paragraphs(
         d, x, y, w,
         [intro["why_non_chronological"]],
@@ -283,7 +283,7 @@ def build_page1_toc(data):
         k_tfs = sc["setup"].get("kmt_tfs", sc["setup"]["enemy_tfs"])
         kind_short = "歷史假想" if "假想" in sc["kind"] else "史實局部"
         area_s = sc["theater_focus"].replace("（全圖 375 格自由機動）", "")
-        pg_s = f"P.{2*sc['num']+1:02d}–{2*sc['num']+2:02d}"
+        pg_s = f"第{2*sc['num']+1:02d}–{2*sc['num']+2:02d}頁"
         toc_rows.append([
             f"劇本 {sc['num']:02d}",
             sc["code"],
@@ -291,14 +291,14 @@ def build_page1_toc(data):
             sc["date"].replace("1935 年 ", ""),
             kind_short,
             "紅/國皆可",
-            f"紅{len(r_tfs)} vs 國{len(k_tfs)}",
+            f"紅{len(r_tfs)}對國{len(k_tfs)}",
             area_s,
             pg_s,
         ])
 
     y = draw_table(
         d, x, y,
-        [146, 118, 558, 286, 156, 166, 186, 532, 160],
+        [146, 118, 558, 286, 156, 166, 186, 512, 180],
         ["編號", "代號", "劇本名稱", "1935 年時空", "性質", "可玩陣營", "雙邊縱隊", "主戰場焦點（全圖 375 格開放）", "頁碼"],
         toc_rows,
         header_bg=BORDER, font_sz=24, line_h=35, pad_y=18, first_col_color=RED, hdr_h=54,
@@ -317,7 +317,7 @@ def build_page1_toc(data):
     )
 
     assert y <= PH - 110, f"Page 1 overflow: y={y}"
-    footer(d, "《四渡赤水》v4.0 劇本書 P.01｜全 12 劇本支援雙人對戰或任選一方單人對抗 AI（翻開 P.02 查閱一頁式通用離線 AI 決策卡）")
+    footer(d, "《四渡赤水》第四版劇本書 第 1 頁｜全 12 劇本支援雙人對戰或任選一方單人對抗自動對手（翻開第 2 頁查閱通用離線自動對手決策卡）")
     return im, y
 
 
@@ -328,33 +328,33 @@ def build_page2_terminology(data):
         2,
         ai_card["title"],
         ai_card["subtitle"],
-        badge_text="通用離線 AI 卡",
+        badge_text="通用離線對戰卡",
         badge_bg=BLUE,
     )
     x, w = 86, PW - 172
     y = 228
 
-    y = section_bar(d, x, y, w, "一、扮演紅軍時：國軍 AI 決策流程（由上而下執行第一條成立的行動；每波主動權最多連續鋪軌 3 次）", accent=BLUE, h=54, font_sz=28)
+    y = section_bar(d, x, y, w, "一、扮演紅軍時：國軍自動對手決策流程（由上而下執行第一條成立的行動；每波主動權最多連續鋪軌 3 次）", accent=BLUE, h=54, font_sz=28)
     y = draw_table(
         d, x, y,
         [360, 1948],
-        ["國軍 AI 優先序", "觸發條件與執行準則（藍木條中央軍 ＋ 白木條地方軍閥 ＋ 五城機場空軍 ＋ 圖板偵察兵）"],
+        ["國軍自動對手優先序", "觸發條件與執行準則（藍木條中央軍 ＋ 白木條地方軍閥 ＋ 五城機場空軍 ＋ 圖板偵察兵）"],
         ai_card["kmt_steps"],
         header_bg=BLUE, font_sz=24, line_h=35, pad_y=16, first_col_color=BLUE, hdr_h=50,
     )
 
     y += 26
-    y = section_bar(d, x, y, w, "二、扮演國軍時：紅軍 AI 決策流程（由上而下執行第一條成立的行動；每波主動權最多連續鋪軌 3 次）", accent=RED, h=54, font_sz=28)
+    y = section_bar(d, x, y, w, "二、扮演國軍時：紅軍自動對手決策流程（由上而下執行第一條成立的行動；每波主動權最多連續鋪軌 3 次）", accent=RED, h=54, font_sz=28)
     y = draw_table(
         d, x, y,
         [360, 1948],
-        ["紅軍 AI 優先序", "觸發條件與執行準則（紅木條正規軍 ＋ 黑木條游擊隊 ＋ 紅軍偵察兵 ＋ 會合點／扎西／奪船／突圍）"],
+        ["紅軍自動對手優先序", "觸發條件與執行準則（紅木條正規軍 ＋ 黑木條游擊隊 ＋ 紅軍偵察兵 ＋ 會合點／扎西／奪船／突圍）"],
         ai_card["red_steps"],
         header_bg=RED, font_sz=24, line_h=35, pad_y=16, first_col_color=RED, hdr_h=50,
     )
 
     y += 26
-    y = section_bar(d, x, y, w, "三、AI 主動權（SI / VforI）、山地野戰與 v4.0 核心新規摘要", accent=GREEN, h=54, font_sz=28)
+    y = section_bar(d, x, y, w, "三、自動對手主動權（奪權／爭權）、山地野戰與核心新規摘要", accent=GREEN, h=54, font_sz=28)
     notes = [f"▪ {ln}" for ln in ai_card["initiative_and_battle"]]
     notes.extend([f"▪ 【{k}】{v}" for k, v in intro["terminology"]])
     y = draw_box_paragraphs(
@@ -362,7 +362,7 @@ def build_page2_terminology(data):
     )
 
     assert y <= PH - 110, f"Page 2 overflow: y={y}"
-    footer(d, "《四渡赤水》v4.0 劇本書 P.02｜實體桌遊單人遊玩時直接翻開本頁即可通吃全部 12 劇本；線上版已由智慧戰術 AI 自動演算")
+    footer(d, "《四渡赤水》第四版劇本書 第 2 頁｜實體桌遊單人遊玩時直接翻開本頁即可通吃全部 12 劇本；線上版已由智慧電腦對手自動演算")
     return im, y
 
 
@@ -405,8 +405,8 @@ def render_scenario_left_page(sc, page_no, scale_mode=0):
         d, x, y, w,
         [
             f"【戰役場景】{sc['scene']}",
-            f"【紅方目標（追求高正分 +VP）】{sc.get('red_objective', sc['objective'])}",
-            f"【國方目標（壓低紅方淨分／負分 -VP）】{sc.get('kmt_objective', '')}",
+            f"【紅方目標（追求高正分）】{sc.get('red_objective', sc['objective'])}",
+            f"【國方目標（壓低紅方淨分／負分）】{sc.get('kmt_objective', '')}",
         ],
         bg=(252, 249, 242), border_col=BORDER, font=f_hei(fs_body), line_h=lh_body, pad_y=16,
     )
@@ -432,7 +432,7 @@ def render_scenario_left_page(sc, page_no, scale_mode=0):
     y = draw_table(
         d, x, y,
         [142, 174, 626, 404, 412, 280, 270],
-        ["紅方槽位", "木條(上限)", "起始長軌跡／落點（全明牌）", "起始形態", "將領(戰術值)", "10mm 木塊", "陸地 MP"],
+        ["紅方編號", "木條(上限)", "起始長軌跡／落點（全明牌）", "起始形態", "將領(戰術值)", "10公釐木塊", "陸地移動力"],
         r_rows,
         header_bg=RED, font_sz=fs_tbl, line_h=lh_tbl, pad_y=py_tbl,
         first_col_color=RED, hdr_h=46, center_cols={0, 1, 5, 6},
@@ -445,13 +445,13 @@ def render_scenario_left_page(sc, page_no, scale_mode=0):
     y = draw_table(
         d, x, y,
         [142, 174, 626, 404, 412, 280, 270],
-        ["國方槽位", "木條(上限)", "起始長軌跡／落點（全明牌）", "起始形態", "將領(戰術值)", "10mm 木塊", "陸地 MP"],
+        ["國方編號", "木條(上限)", "起始長軌跡／落點（全明牌）", "起始形態", "將領(戰術值)", "10公釐木塊", "陸地移動力"],
         k_rows,
         header_bg=BLUE, font_sz=fs_tbl, line_h=lh_tbl, pad_y=py_tbl,
         first_col_color=BLUE, hdr_h=46, center_cols={0, 1, 5, 6},
     )
 
-    footer(d, f"《四渡赤水》v4.0 劇本書｜劇本 {sc['num']:02d}（{sc['code']}）左頁：場景、雙邊目標與雙方明牌長軌跡配置")
+    footer(d, f"《四渡赤水》第四版劇本書｜劇本 {sc['num']:02d}（{sc['code']}）左頁：場景、雙邊目標與雙方明牌長軌跡配置")
     return im, y
 
 
@@ -462,7 +462,7 @@ def render_scenario_right_page(sc, page_no, scale_mode=0):
     im, d = make_page(
         page_no,
         f"劇本 {sc['num']:02d}（{sc['code']}）：特殊規則・計分・五階戰後簡報",
-        f"《{sc['title']}》｜雙人對戰／單人離線 AI（照 P.02 通用決策卡）｜統一《紅方淨分》結算",
+        f"《{sc['title']}》｜雙人對戰／單人離線自動對手（照第 2 頁通用決策卡）｜統一《紅方淨分》結算",
         header_bg=h_bg,
         badge_text=f"{sc['code']} 規則與計分",
         badge_bg=BORDER,
@@ -488,7 +488,7 @@ def render_scenario_right_page(sc, page_no, scale_mode=0):
     y += gap
 
     # Unified Red Net VP Scoring
-    y = section_bar(d, x, y, w, "四、統一《紅方淨分（Net VP）》計分細則（正分 +VP 利紅軍｜負分 -VP 利國軍）", accent=GREEN, h=bar_h, font_sz=min(30, fs_body + 1))
+    y = section_bar(d, x, y, w, "四、統一《紅方淨分》計分細則（正分利紅軍｜負分利國軍）", accent=GREEN, h=bar_h, font_sz=min(30, fs_body + 1))
     y = draw_box_paragraphs(
         d, x, y, w, [f"▪ {s}" for s in sc["scoring"]],
         bg=GREEN_SOFT, border_col=GREEN, font=f_hei(fs_body), line_h=lh_body, pad_y=20,
@@ -512,12 +512,12 @@ def render_scenario_right_page(sc, page_no, scale_mode=0):
     y = draw_box_paragraphs(
         d, x, y, w,
         [
-            "【雙人對戰 ＆ 單人離線 AI 提示】本劇本全面取消繁瑣天氣骰表與敵方盲抽辨識表：雙人對戰可直接依左頁雙方明牌長軌跡開局；實體單人遊玩時任選紅方或國方，並翻開 P.02《通用離線單人 AI 決策卡》依優先序操作對手即可；線上網頁版則由內建智慧戰術 AI 自動接管任一非玩家方，隨時一鍵切換陣營或雙人同機！",
+            "【雙人對戰 ＆ 單人離線對戰提示】本劇本全面取消繁瑣天氣骰表與敵方盲抽辨識表：雙人對戰可直接依左頁雙方明牌長軌跡開局；實體單人遊玩時任選紅方或國方，並翻開第 2 頁《通用離線自動對手決策卡》依優先序操作對手即可；線上網頁版則由內建智慧電腦對手自動接管任一非玩家方，隨時一鍵切換陣營或雙人同機！",
         ],
         bg=AMBER_BG, border_col=GOLD, font=f_hei(fs_body - 2), line_h=lh_body - 3, pad_y=18, text_col=BORDER,
     )
 
-    footer(d, f"《四渡赤水》v4.0 劇本書｜劇本 {sc['num']:02d}（{sc['code']}）右頁：特殊規則、統一紅方淨分與五階戰後簡報")
+    footer(d, f"《四渡赤水》第四版劇本書｜劇本 {sc['num']:02d}（{sc['code']}）右頁：特殊規則、統一紅方淨分與五階戰後簡報")
     return im, y
 
 

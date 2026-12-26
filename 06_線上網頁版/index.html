@@ -11,8 +11,8 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png" />
-  <title>《四渡赤水》線上戰棋 v4.0｜雙人長軌跡・智慧 AI 雙端版</title>
-  <link rel="stylesheet" href="styles.css?v=4.0" />
+  <title>《四渡赤水》線上戰棋｜雙人長軌跡・智慧電腦對手雙端版</title>
+  <link rel="stylesheet" href="styles.css?v=4.1" />
 </head>
 <body>
   <!-- TOP WAR-ROOM COMMAND BAR (Compact HUD on Mobile, Full Bar on Desktop) -->
@@ -20,8 +20,8 @@
     <div class="brand-group">
       <div class="game-seal" id="brandSealBtn" title="點擊切換劇本">赤水</div>
       <div class="brand-titles">
-        <h1 class="game-title">四渡赤水 <span class="ver-badge">v4.0 雙端版</span></h1>
-        <div id="topScenarioTitle" class="scenario-sub" title="點擊切換 12 個雙人對稱劇本">劇本 01（WJ-1）：孤軍唱空城</div>
+        <h1 class="game-title">四渡赤水 <span class="ver-badge">雙端第四版</span></h1>
+        <div id="topScenarioTitle" class="scenario-sub" title="點擊切換 12 個雙人對稱劇本">劇本 01（烏江一）：孤軍唱空城</div>
       </div>
     </div>
 
@@ -42,7 +42,7 @@
         </div>
       </div>
 
-      <div id="zhaxiPill" class="track-pill desktop-only-pill" title="扎西整編狀態：完成後卸除軍委「大搬家輜重」，軍委縱隊恢復高速時間推移 MP">
+      <div id="zhaxiPill" class="track-pill desktop-only-pill" title="扎西整編狀態：完成後卸除軍委「大搬家輜重」，軍委縱隊恢復高速時間推移移動力">
         <img src="assets/markers/zhaxi.png" alt="扎西整編" class="pill-icon" />
         <div>
           <div class="pill-lbl">軍委整編</div>
@@ -51,20 +51,20 @@
       </div>
 
       <div id="vpPill" class="track-pill vp-pill clickable" title="點擊查看即時紅方淨分明細與五階雙向《戰後簡報表》">
-        <img src="assets/markers/vp_1.png" alt="VP" class="pill-icon" />
+        <img src="assets/markers/vp_1.png" alt="勝利分" class="pill-icon" />
         <div>
           <div class="pill-lbl">紅方淨分</div>
-          <div id="vpValue" class="pill-val">0 VP</div>
+          <div id="vpValue" class="pill-val">0 分</div>
         </div>
       </div>
     </div>
 
     <div class="top-actions desktop-actions">
-      <button id="btnStartTutorial" class="btn-tutorial" title="10 步互動實戰演練，親手學會主動權連續行動與奪權爭權、無方向15木條、雙端時間推移拔木條、跨河擲1d6與梯隊山地野戰">🎓 新手教學</button>
+      <button id="btnStartTutorial" class="btn-tutorial" title="10 步互動實戰演練，親手學會主動權連續行動與奪權爭權、無方向15木條、雙端時間推移拔木條、無橋跨河擲一骰與梯隊山地野戰">🎓 新手教學</button>
       <button id="btnOpenScenarios" class="btn-brass">選擇劇本 (12)</button>
-      <button id="btnOpenBriefing" class="btn-outline">劇本簡報＆AI卡</button>
+      <button id="btnOpenBriefing" class="btn-outline">劇本簡報＆對戰卡</button>
       <button id="btnOpenRules" class="btn-outline">規則速查</button>
-      <button id="btnToggleMode" class="btn-outline" title="點擊循環切換：扮紅軍 vs 國軍 AI ／ 扮國軍 vs 紅軍 AI ／ 雙人同機對戰">🔴 扮紅 vs AI</button>
+      <button id="btnToggleMode" class="btn-outline" title="點擊循環切換：扮紅軍對國軍電腦 ／ 扮國軍對紅軍電腦 ／ 雙人同機對戰">🔴 扮紅對電腦</button>
       <button id="btnDebrief" class="btn-crimson">戰後簡報結算</button>
     </div>
   </header>
@@ -77,7 +77,7 @@
     <!-- LEFT SIDEBAR / MOBILE DRAWER 1: TASK FORCE DISPLAY (縱隊展示板) -->
     <aside id="leftDrawer" class="sidebar left-sidebar">
       <div class="panel-hdr">
-        <span>🚩 縱隊展示板（15木條＋圓柱＋10mm木塊）</span>
+        <span>🚩 縱隊展示板（15木條＋圓柱＋10公釐木塊）</span>
         <button class="btn-drawer-close mobile-only" data-close-drawer="1">✕ 收合看地圖</button>
       </div>
       <div id="tfDisplayList" class="tf-list"></div>
@@ -87,7 +87,7 @@
     <section class="board-area">
       <div id="mapViewport" class="map-viewport">
         <div id="mapStage" class="map-stage">
-          <img id="mapImage" src="assets/map_board.webp?v=4.0" alt="四渡赤水 A1 戰略地形版圖" draggable="false" />
+          <img id="mapImage" src="assets/map_board.webp?v=4.1" alt="四渡赤水全開戰略地形版圖" draggable="false" />
           <svg id="boardSvg" viewBox="0 0 9933 7016" xmlns="http://www.w3.org/2000/svg"></svg>
         </div>
       </div>
@@ -167,9 +167,9 @@
   <!-- INTERACTIVE 10-STEP TUTORIAL COACH OVERLAY -->
   <div id="tutorialCoach" class="tutorial-coach hidden"></div>
 
-  <script src="game_data.js?v=4.0"></script>
-  <script src="engine.js?v=4.0"></script>
-  <script src="tutorial.js?v=4.0"></script>
-  <script src="ui.js?v=4.0"></script>
+  <script src="game_data.js?v=4.1"></script>
+  <script src="engine.js?v=4.1"></script>
+  <script src="tutorial.js?v=4.1"></script>
+  <script src="ui.js?v=4.1"></script>
 </body>
 </html>
