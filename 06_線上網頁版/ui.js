@@ -44,6 +44,12 @@
     lastFastSummary: null,
     commanderThinking: false,
     balanceData: null,
+    hasStartedMatch: false,
+    lobbyOpen: false,
+    lobbyScenario: 1,
+    lobbyMode: "solitaire",
+    lobbySide: "red",
+    lobbyFilter: "all",
     mobileTab: "map", // 'map' | 'tfs' | 'hex' | 'log'
     seenLogSeq: 0,
     modalKind: null, // 'battle' | 'initiative' | 'user' | null
@@ -4122,87 +4128,307 @@
     }
   }
 
-  function openScenarioModal() {
-    const tutSc = DATA.scenarios.find((sc) => sc.num === 0);
-    const tutBannerHtml = tutSc
-      ? `<div class="tut-featured-banner" data-pick-sc="0">
-          <div style="flex:1;min-width:220px;">
-            <div style="font-size:12px;font-weight:900;color:#ffd875;margin-bottom:3px;">🎓 初次遊玩強烈推薦｜劇本 00（${tutSc.code}）</div>
-            <div style="font-family:'Songti TC',serif;font-size:17px;font-weight:900;color:#fff7e6;margin-bottom:4px;">${tutSc.title}</div>
-            <div style="font-size:12.5px;color:#eadbc1;line-height:1.45;">一步一步互動高亮指引：親手學會無方向 15 根情報木條、高度變化／山峰／道路 0.5 點 與無橋跨河 擲一骰、明牌四色 10 公釐 兵力木塊與三區梯隊野戰板！</div>
-          </div>
-          <button class="btn-tutorial" style="padding:10px 16px;font-size:14px;flex-shrink:0;">▶ 立即開始教學</button>
-        </div>`
-      : "";
+  const LOBBY_MODES = [
+    {
+      key: "solitaire_red",
+      mode: "solitaire",
+      side: "red",
+      cls: "mode-red",
+      title: "🔴 扮演紅軍",
+      sub: "對戰電腦國軍",
+      desc: "由你指揮中央紅軍，電腦接管國軍圍追堵截。",
+    },
+    {
+      key: "solitaire_kmt",
+      mode: "solitaire",
+      side: "kmt",
+      cls: "mode-kmt",
+      title: "🔵 扮演國軍",
+      sub: "對戰電腦紅軍",
+      desc: "由你調度國軍與各省軍閥，圍堵電腦紅軍突圍。",
+    },
+    {
+      key: "hotseat",
+      mode: "hotseat",
+      side: "red",
+      cls: "mode-hotseat",
+      title: "⚔ 雙人對戰",
+      sub: "同機雙方對弈",
+      desc: "紅國雙方皆由玩家輪流操作，適合面對面對戰推演。",
+    },
+    {
+      key: "spectator",
+      mode: "spectator",
+      side: "red",
+      cls: "mode-spectator",
+      title: "👁 觀戰模式",
+      sub: "電腦對弈解說",
+      desc: "紅國皆由智慧核心自動對戰，附完整戰術解說與紅藍骰顯示。",
+    },
+    {
+      key: "fast",
+      mode: "fast",
+      side: "red",
+      cls: "mode-fast",
+      title: "⚡ 快速推演",
+      sub: "電腦極速完賽",
+      desc: "極速推進整場電腦對戰，快速觀察局勢演變與最終計分。",
+    },
+  ];
 
-    const cardsHtml = DATA.scenarios
-      .filter((sc) => sc.num >= 1)
+  function getLobbySelectedModeObj() {
+    if (UI.lobbyScenario === 0) return LOBBY_MODES[0];
+    return (
+      LOBBY_MODES.find((m) => m.mode === UI.lobbyMode && (m.mode !== "solitaire" || m.side === UI.lobbySide)) ||
+      LOBBY_MODES[0]
+    );
+  }
+
+  function getAiCoreShortTag() {
+    if (!window.ChishuiCommander) return "規則";
+    const c = window.ChishuiCommander.getConfig();
+    const s = (t) => (t === "hybrid" ? "核" : t === "mcts" ? "樹" : "規");
+    return c.redTier !== c.kmtTier ? `紅${s(c.redTier)}/國${s(c.kmtTier)}` : c.redTier === "hybrid" ? "雙核" : c.redTier === "mcts" ? "雙樹" : "規則";
+  }
+
+  function syncLobbySelectionUI() {
+    const el = $("homeLobby");
+    if (!el || !UI.lobbyOpen) return;
+    const sc = DATA.scenarios.find((s) => s.num === UI.lobbyScenario) || DATA.scenarios.find((s) => s.num === 1);
+    const isTut = sc.num === 0;
+    const modeObj = getLobbySelectedModeObj();
+
+    el.querySelectorAll("[data-lobby-sc]").forEach((card) => {
+      const n = Number(card.getAttribute("data-lobby-sc"));
+      card.classList.toggle("is-selected", n === sc.num);
+    });
+
+    el.querySelectorAll("[data-lobby-mode]").forEach((btn) => {
+      const key = btn.getAttribute("data-lobby-mode");
+      const active = key === modeObj.key;
+      btn.classList.toggle("is-active", active);
+      btn.disabled = isTut && key !== "solitaire_red";
+    });
+
+    const tagEl = $("lobbyPickedTag");
+    const nameEl = $("lobbyPickedName");
+    const descEl = $("lobbyModeDesc");
+    const startBtn = $("lobbyBtnStart");
+    if (tagEl) tagEl.textContent = isTut ? "🎓 互動教學" : `劇本 ${String(sc.num).padStart(2, "0")}｜${sc.code}`;
+    if (nameEl) nameEl.textContent = sc.title;
+    if (descEl) {
+      descEl.textContent = isTut
+        ? "教學劇本固定由紅方指導官一步一步引導操作（約 8 分鐘學會全規則）。"
+        : `${modeObj.title}：${modeObj.desc}`;
+    }
+    if (startBtn) {
+      startBtn.textContent = isTut ? "🎓 開始教學" : "▶ 開始遊戲";
+      startBtn.classList.toggle("is-tutorial", isTut);
+    }
+    const aiBtn = $("lobbyBtnAi");
+    if (aiBtn) aiBtn.textContent = `🧠 智慧核心(${getAiCoreShortTag()})`;
+  }
+
+  function renderHomeLobby() {
+    const el = $("homeLobby");
+    if (!el) return;
+    const prevBody = el.querySelector(".lobby-body");
+    const prevScroll = prevBody ? prevBody.scrollTop : 0;
+
+    const tutSc = DATA.scenarios.find((sc) => sc.num === 0);
+    const allMain = DATA.scenarios.filter((sc) => sc.num >= 1);
+    const filtered =
+      UI.lobbyFilter === "all"
+        ? allMain
+        : allMain.filter((sc) => (sc.series || "").includes(UI.lobbyFilter) || (sc.code || "").includes(UI.lobbyFilter));
+
+    const filters = [
+      { key: "all", label: `全部劇本 (${allMain.length})` },
+      { key: "赤水", label: "赤水系列" },
+      { key: "遵義", label: "遵義系列" },
+      { key: "烏江", label: "烏江系列" },
+      { key: "金沙", label: "金沙系列" },
+    ];
+
+    const tutCardHtml =
+      tutSc && UI.lobbyFilter === "all"
+        ? `<div class="lobby-tut-card ${UI.lobbyScenario === 0 ? "is-selected" : ""}" data-lobby-sc="0">
+            <div class="lobby-tut-meta">
+              <div class="lobby-tut-eyebrow">🎓 初次遊玩推薦｜劇本 00（${tutSc.code}）</div>
+              <div class="lobby-tut-title">${tutSc.title}</div>
+              <div class="lobby-tut-desc">十步互動高亮指引：親手體驗無方向 15 根情報木條、高度變化與無橋跨河擲一骰、四色 10 公釐兵力木塊與三區梯隊野戰。</div>
+            </div>
+            <span class="lobby-check-pill">✓ 已選取</span>
+          </div>`
+        : "";
+
+    const cardsHtml = filtered
       .map((sc) => {
         const defKmt = (sc.defaultSide || sc.structured.playerSide) === "kmt";
         const redTfs = sc.structured.tfs.filter((t) => t.side === "red");
         const kmtTfs = sc.structured.tfs.filter((t) => t.side === "kmt");
         const redLens = redTfs.map((t) => (t.isStation ? "圓" : `${t.hexes.length}條`)).join("/");
         const kmtLens = kmtTfs.map((t) => (t.isStation ? "圓" : `${t.hexes.length}條`)).join("/");
-        const objPreview = (sc.redObjective || sc.objective || "").replace(/\*\*/g, "").slice(0, 62);
+        const isWhatIf = sc.kind.includes("假想");
+        const objPreview = (sc.redObjective || sc.objective || "").replace(/\*\*/g, "").slice(0, 68);
+        const selCls = UI.lobbyScenario === sc.num ? "is-selected" : "";
         return `
-        <div class="sc-card ${defKmt ? "kmt-side" : ""}" data-pick-sc="${sc.num}" data-pick-mode="solitaire" data-pick-side="${defKmt ? "kmt" : "red"}">
-          <div style="display:flex;justify-content:space-between;font-size:11.5px;font-weight:800;color:${defKmt ? "#1a4888" : "#a6221a"};">
-            <span>劇本 ${String(sc.num).padStart(2, "0")}｜${sc.code}</span>
-            <span>${sc.kind.includes("假想") ? "【雙人可選・假想】" : "【雙人可選・史實】"}</span>
+        <div class="lobby-sc-card ${defKmt ? "is-kmt-featured" : ""} ${selCls}" data-lobby-sc="${sc.num}">
+          <div class="lobby-sc-top">
+            <span class="lobby-sc-code">劇本 ${String(sc.num).padStart(2, "0")}｜${sc.code}</span>
+            <div class="lobby-sc-badges">
+              <span class="lobby-kind-pill ${isWhatIf ? "is-whatif" : ""}">${isWhatIf ? "歷史假想" : "史實戰役"}</span>
+              <span class="lobby-check-pill">✓ 已選取</span>
+            </div>
           </div>
-          <div style="font-family:'Songti TC',serif;font-size:16px;font-weight:800;">${sc.title}</div>
-          <div style="font-size:11.5px;color:#655645;">${sc.date} ｜ 紅 ${redTfs.length} 隊(${redLens}) 對 國 ${kmtTfs.length} 隊(${kmtLens})</div>
-          <div style="font-size:11.8px;line-height:1.4;color:#2b2219;">${objPreview}…</div>
-          <div style="display:flex;gap:5px;margin-top:6px;flex-wrap:wrap;">
-            <button type="button" class="btn-crimson" style="flex:1;min-width:72px;padding:5px 6px;font-size:11.5px;" data-launch-sc="${sc.num}" data-launch-mode="solitaire" data-launch-side="red">🔴 扮紅對電腦</button>
-            <button type="button" class="btn-outline" style="flex:1;min-width:72px;padding:5px 6px;font-size:11.5px;background:#1a4888;color:#fff;border-color:#133566;" data-launch-sc="${sc.num}" data-launch-mode="solitaire" data-launch-side="kmt">🔵 扮國對電腦</button>
-            <button type="button" class="btn-brass" style="flex:1;min-width:66px;padding:5px 6px;font-size:11.5px;" data-launch-sc="${sc.num}" data-launch-mode="hotseat" data-launch-side="red">⚔ 雙人對戰</button>
-          </div>
-          <div style="display:flex;gap:5px;margin-top:2px;flex-wrap:wrap;">
-            <button type="button" class="btn-outline" style="flex:1;min-width:102px;padding:5px 6px;font-size:11.5px;background:#2f2419;color:#ffe296;border-color:#c8973e;" data-launch-sc="${sc.num}" data-launch-mode="spectator" data-launch-side="red">👁 觀戰解說（電腦對戰）</button>
-            <button type="button" class="btn-outline" style="flex:1;min-width:102px;padding:5px 6px;font-size:11.5px;background:#4c1d18;color:#ffe5cf;border-color:#d96c5a;" data-launch-sc="${sc.num}" data-launch-mode="fast" data-launch-side="red">⚡ 快速推演（電腦對戰）</button>
-          </div>
+          <div class="lobby-sc-title">${sc.title}</div>
+          <div class="lobby-sc-force">${sc.date} ｜ 紅 ${redTfs.length} 隊(${redLens}) 對 國 ${kmtTfs.length} 隊(${kmtLens})</div>
+          <div class="lobby-sc-obj">${objPreview}…</div>
         </div>`;
       })
       .join("");
 
-    openModal(
-      `
-      <div class="modal-hdr">
-        <h2>新手教學 ＆ 12 個雙人對稱長軌跡劇本（第四版 全明牌・任選陣營）</h2>
-        <button class="btn-outline" id="mClose">關閉</button>
+    const modeButtonsHtml = LOBBY_MODES.map(
+      (m) => `
+      <button type="button" class="lobby-mode-btn ${m.cls}" data-lobby-mode="${m.key}">
+        <span class="lobby-mode-title">${m.title}</span>
+        <span class="lobby-mode-sub">${m.sub}</span>
+      </button>`
+    ).join("");
+
+    const canResume = Boolean(UI.hasStartedMatch && ENG.state);
+
+    el.innerHTML = `
+      <div class="lobby-hdr">
+        <div class="lobby-hdr-inner">
+          <div class="lobby-brand">
+            <div class="lobby-seal">赤水</div>
+            <div class="lobby-title-wrap">
+              <div class="lobby-title">赤水追擊戰 <span class="ver-badge">第五版完整版</span></div>
+              <div class="lobby-subtitle">1935 川黔滇湘情報軌跡戰棋｜全 12 戰役開放對弈・每局動態任務與雙腦智慧核心</div>
+            </div>
+          </div>
+          <div class="lobby-hdr-actions">
+            <button type="button" class="lobby-util-btn" id="lobbyBtnAi">🧠 智慧核心(${getAiCoreShortTag()})</button>
+            <button type="button" class="lobby-util-btn" id="lobbyBtnBalance">📊 百局平衡</button>
+            <button type="button" class="lobby-util-btn" id="lobbyBtnRules">📖 規則速查</button>
+            ${canResume ? `<button type="button" class="lobby-util-btn lobby-resume-btn" id="lobbyBtnResume">✕ 返回戰局</button>` : ""}
+          </div>
+        </div>
       </div>
-      <div class="modal-body">
-        ${tutBannerHtml}
-        <p style="margin-bottom:12px;font-size:13px;line-height:1.5;">${DATA.intro.why_non_chronological.replace(/\*\*/g, "")}</p>
-        <div class="scenario-grid">${cardsHtml}</div>
+
+      <div class="lobby-body">
+        <div class="lobby-body-inner">
+          <div class="lobby-filter-bar">
+            <div class="lobby-filter-pills">
+              ${filters
+                .map(
+                  (f) =>
+                    `<button type="button" class="lobby-filter-btn ${UI.lobbyFilter === f.key ? "is-active" : ""}" data-lobby-filter="${f.key}">${f.label}</button>`
+                )
+                .join("")}
+            </div>
+            <div class="lobby-step-hint">① 點選上方劇本　② 挑選下方模式　③ 點擊「開始遊戲」出征</div>
+          </div>
+          ${tutCardHtml}
+          <div class="lobby-grid">${cardsHtml}</div>
+        </div>
       </div>
-    `,
-      "user"
-    );
-    $("mClose").onclick = closeModal;
-    $("modalCard").querySelectorAll("[data-launch-sc]").forEach((btn) => {
-      btn.onclick = (ev) => {
-        ev.stopPropagation();
-        const num = Number(btn.getAttribute("data-launch-sc"));
-        const mode = btn.getAttribute("data-launch-mode") || "solitaire";
-        const side = btn.getAttribute("data-launch-side") || "red";
-        closeModal();
-        setMobileDrawer("map");
-        loadScenarioUI(num, mode, side);
+
+      <div class="lobby-dock">
+        <div class="lobby-dock-inner">
+          <div class="lobby-dock-summary">
+            <div class="lobby-dock-picked">
+              <span class="lobby-dock-tag" id="lobbyPickedTag"></span>
+              <span class="lobby-dock-scname" id="lobbyPickedName"></span>
+            </div>
+            <div class="lobby-dock-modedesc" id="lobbyModeDesc"></div>
+          </div>
+          <div class="lobby-dock-controls">
+            <div class="lobby-modes">${modeButtonsHtml}</div>
+            <button type="button" class="lobby-start-btn" id="lobbyBtnStart">▶ 開始遊戲</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const newBody = el.querySelector(".lobby-body");
+    if (newBody && prevScroll > 0) newBody.scrollTop = prevScroll;
+
+    el.querySelectorAll("[data-lobby-sc]").forEach((card) => {
+      card.onclick = () => {
+        UI.lobbyScenario = Number(card.getAttribute("data-lobby-sc"));
+        syncLobbySelectionUI();
       };
     });
-    $("modalCard").querySelectorAll("[data-pick-sc]").forEach((el) => {
-      el.onclick = () => {
-        const num = Number(el.getAttribute("data-pick-sc"));
-        const mode = el.getAttribute("data-pick-mode") || "solitaire";
-        const side = el.getAttribute("data-pick-side") || null;
-        closeModal();
-        setMobileDrawer("map");
-        if (num === 0 && window.ChishuiTutorial) window.ChishuiTutorial.start();
-        else loadScenarioUI(num, mode, side);
+
+    el.querySelectorAll("[data-lobby-filter]").forEach((btn) => {
+      btn.onclick = () => {
+        UI.lobbyFilter = btn.getAttribute("data-lobby-filter") || "all";
+        renderHomeLobby();
       };
     });
+
+    el.querySelectorAll("[data-lobby-mode]").forEach((btn) => {
+      btn.onclick = () => {
+        if (btn.disabled) return;
+        const key = btn.getAttribute("data-lobby-mode");
+        const found = LOBBY_MODES.find((m) => m.key === key);
+        if (!found) return;
+        UI.lobbyMode = found.mode;
+        UI.lobbySide = found.side;
+        syncLobbySelectionUI();
+      };
+    });
+
+    if ($("lobbyBtnAi")) $("lobbyBtnAi").onclick = () => openAiConfigModal();
+    if ($("lobbyBtnBalance")) $("lobbyBtnBalance").onclick = () => openBalanceLabModal();
+    if ($("lobbyBtnRules")) $("lobbyBtnRules").onclick = () => openRulesModal();
+    if ($("lobbyBtnResume")) $("lobbyBtnResume").onclick = () => closeHomeLobby();
+
+    $("lobbyBtnStart").onclick = () => {
+      const scNum = UI.lobbyScenario;
+      const mode = UI.lobbyMode;
+      const side = UI.lobbySide;
+      closeHomeLobby();
+      setMobileDrawer("map");
+      if (scNum === 0 && window.ChishuiTutorial) {
+        window.ChishuiTutorial.start();
+      } else {
+        loadScenarioUI(scNum, mode, side);
+      }
+    };
+
+    syncLobbySelectionUI();
+  }
+
+  function openHomeLobby(isInitial = false) {
+    stopAiAuto();
+    stopSpectatorPlay();
+    if (UI.modalKind === "user") closeModal();
+    if (!isInitial && ENG.state) {
+      UI.lobbyScenario = ENG.state.scenarioNum;
+      if (ENG.state.scenarioNum >= 1) {
+        UI.lobbyMode = ENG.state.mode || "solitaire";
+        UI.lobbySide = ENG.state.playerSide || "red";
+      }
+    }
+    UI.lobbyOpen = true;
+    const el = $("homeLobby");
+    if (el) {
+      el.classList.remove("hidden");
+      renderHomeLobby();
+    }
+  }
+
+  function closeHomeLobby() {
+    UI.lobbyOpen = false;
+    const el = $("homeLobby");
+    if (el) el.classList.add("hidden");
+  }
+
+  function openScenarioModal() {
+    openHomeLobby(false);
   }
 
   function openBriefingModal() {
@@ -4750,6 +4976,7 @@
         CMD.updateConfig(collectCurrent());
         closeModal();
         renderAll();
+        if (UI.lobbyOpen) syncLobbySelectionUI();
         showBanner(`已套用【${CMD.getTierLabel(false)}】！`, false);
       };
     };
@@ -4766,7 +4993,7 @@
 
     const renderLab = (statusMsg = "") => {
       const st = ENG.state;
-      const curSc = st && st.scenarioNum >= 1 ? st.scenarioNum : 1;
+      const curSc = st && st.scenarioNum >= 1 ? st.scenarioNum : UI.lobbyScenario >= 1 ? UI.lobbyScenario : 1;
       const rows = (UI.balanceData && UI.balanceData.scenarios) || [];
       const totalGames = rows.reduce((s, r) => s + (r.games || 0), 0);
 
@@ -5001,6 +5228,8 @@
     selectTF: selectTFUI,
     setMobileDrawer,
     loadScenario: (num, mode = null, side = null) => loadScenarioUI(num, mode, side),
+    openLobby: (isInitial = false) => openHomeLobby(isInitial),
+    closeLobby: () => closeHomeLobby(),
     openDebrief: () => openDebriefModal(),
     openBriefing: () => openBriefingModal(),
     openAiConfig: () => openAiConfigModal(),
@@ -5017,6 +5246,8 @@
   function loadScenarioUI(num, modeOverride = null, sideOverride = null) {
     stopAiAuto();
     stopSpectatorPlay();
+    UI.hasStartedMatch = true;
+    closeHomeLobby();
     UI.actionMode = null;
     UI.relocateScoutFromHex = null;
     UI.battleManeuverDraft = null;
@@ -5120,7 +5351,9 @@
     } else if (params.has("sc") && !Number.isNaN(Number(params.get("sc")))) {
       loadScenarioUI(Number(params.get("sc")), urlMode, urlSide);
     } else {
-      loadScenarioUI(1, urlMode, urlSide);
+      if (urlMode) UI.lobbyMode = urlMode;
+      if (urlSide) UI.lobbySide = urlSide;
+      openHomeLobby(true);
     }
   });
 })();
