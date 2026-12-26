@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Render Full 300 DPI Clean Table-Free Landscape ISO A1 Master Map (841x594 mm = 9933x7016 px)
-for 《四渡赤水》 v2.0 (25x15 = 375 hexes, 35.0 mm flat-to-flat hexes for 25 mm wooden trajectory sticks).
+for 《赤水追擊戰》 v2.0 (25x15 = 375 hexes, 35.0 mm flat-to-flat hexes for 25 mm wooden trajectory sticks).
 
 Approved Cartographic Specification:
   - Clean full-bleed map: ZERO action tables, ZERO battle board, ZERO city garrison boxes, ZERO campaign boundary boxes.
@@ -63,7 +63,7 @@ def draw_corner_cartouche(im, d, mx1, my1):
     draw_compass_rose(d, x1 - 104, y0 + 114, 58)
 
     # Title & theater specs
-    base.draw_bold(d, (x0 + 38, y0 + 58), "四渡赤水｜川黔滇湘戰略地形全圖", base.f_song(54), base.INK, anchor="lm")
+    base.draw_bold(d, (x0 + 38, y0 + 58), "赤水追擊戰｜川黔滇湘戰略地形全圖", base.f_song(54), base.INK, anchor="lm")
     d.text(
         (x0 + 40, y0 + 114),
         "1935年1月—5月｜橫式全開版圖（841×594 公釐）｜25×15＝375 格（約 38.7 公里）｜高度變化／山峰 2 點｜沿路減半｜無橋跨河擲一骰",
@@ -162,14 +162,14 @@ def draw_corner_cartouche(im, d, mx1, my1):
 
 def export_pdfs(im, master_png):
     print("5/5 Exporting Single-Sheet Landscape ISO A1 PDF & 9xA4 TRUE 1:1 Tiled PDF (exact 35.0mm hexes)...")
-    a1_pdf = OUT_DIR / "四渡赤水_v2_寫實地形版圖_A1_單張列印.pdf"
+    a1_pdf = OUT_DIR / "赤水追擊戰_v2_寫實地形版圖_A1_單張列印.pdf"
     c_pdf = rl_canvas.Canvas(str(a1_pdf), pagesize=landscape(A1))
     pw, ph = landscape(A1)
     c_pdf.drawImage(str(master_png), 0, 0, width=pw, height=ph, preserveAspectRatio=False)
     c_pdf.showPage()
     c_pdf.save()
 
-    tiled_pdf = OUT_DIR / "四渡赤水_v2_寫實地形版圖_9xA4_1比1拼接列印.pdf"
+    tiled_pdf = OUT_DIR / "赤水追擊戰_v2_寫實地形版圖_9xA4_1比1拼接列印.pdf"
     c_tile = rl_canvas.Canvas(str(tiled_pdf), pagesize=landscape(A4))
     apw, aph = landscape(A4)
     margin = 4 * mm
@@ -200,7 +200,7 @@ def export_pdfs(im, master_png):
             c_tile.setFont("Helvetica", 6.5)
             c_tile.drawString(
                 margin, 1.4 * mm,
-                f"Four Crossings of Chishui ISO A1 TRUE 1:1 Tile R{gy+1}-C{gx+1} (35.0mm hex / 25.0mm stick / 10mm cube | overlap X={overlap_x_mm:.1f}mm Y={overlap_y_mm:.1f}mm | Print 100%)",
+                f"Chishui Pursuit ISO A1 TRUE 1:1 Tile R{gy+1}-C{gx+1} (35.0mm hex / 25.0mm stick / 10mm cube | overlap X={overlap_x_mm:.1f}mm Y={overlap_y_mm:.1f}mm | Print 100%)",
             )
             c_tile.showPage()
             tmp.unlink(missing_ok=True)
@@ -209,13 +209,15 @@ def export_pdfs(im, master_png):
 
 
 def main():
-    master_png = OUT_DIR / "四渡赤水_v2_寫實地形版圖_A1_300DPI.png"
-    preview_png = OUT_DIR / "四渡赤水_v2_寫實地形版圖_預覽.png"
-    core_png = OUT_DIR / "四渡赤水_v2_寫實地形版圖_赤水核心放大.png"
+    master_png = OUT_DIR / "赤水追擊戰_v2_寫實地形版圖_A1_300DPI.png"
+    legacy_master = OUT_DIR / "四渡赤水_v2_寫實地形版圖_A1_300DPI.png"
+    preview_png = OUT_DIR / "赤水追擊戰_v2_寫實地形版圖_預覽.png"
+    core_png = OUT_DIR / "赤水追擊戰_v2_寫實地形版圖_赤水核心放大.png"
 
-    if "--cartouche-only" in sys.argv and master_png.exists():
+    if "--cartouche-only" in sys.argv and (master_png.exists() or legacy_master.exists()):
         print("Fast cartouche update on existing 300 DPI master A1 PNG...")
-        im = Image.open(master_png).convert("RGB")
+        src_png = master_png if master_png.exists() else legacy_master
+        im = Image.open(src_png).convert("RGB")
         d = ImageDraw.Draw(im)
         mx0, my0, mx1, my1 = base.MAP_BOX
         draw_corner_cartouche(im, d, mx1, my1)

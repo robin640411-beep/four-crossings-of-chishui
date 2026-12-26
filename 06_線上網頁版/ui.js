@@ -1,6 +1,6 @@
 // -*- coding: utf-8 -*-
 /**
- * 《四渡赤水》桌面與手機雙端響應式戰棋互動介面 (ui.js v3.1)
+ * 《赤水追擊戰》桌面與手機雙端響應式戰棋互動介面 (ui.js v5.3)
  *  - 100% 對齊 v3.1 核心規則：
  *    0. 純正《大西洋追逐戰》主動權系統：非輪流制連續行動（單人 AI 行軍佈勢保留主動權並連續查《行動表》），
  *       全互動式雙向【奪取主動權（SI：2d6+計數≥9 或放棄奪權拿迴避）】與【爭奪主動權（VforI：雙方 1d6 比大小，平手原方保權）】彈窗！
@@ -4371,7 +4371,7 @@
     openModal(
       `
       <div class="modal-hdr">
-        <h2>《四渡赤水》第五版 完整整合規則與觸控速查</h2>
+        <h2>《赤水追擊戰》第五版 完整整合規則與觸控速查</h2>
         <button class="btn-outline" id="mClose">關閉</button>
       </div>
       <div class="modal-body" style="line-height:1.62;font-size:13.5px;">
@@ -4907,7 +4907,7 @@
 
     if (!UI.balanceData && typeof fetch === "function") {
       renderLab("正在讀取 1,200 局基準平衡報告…");
-      fetch("balance_baseline.json?v=5.2")
+      fetch("balance_baseline.json?v=5.3")
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
           if (data && Array.isArray(data.scenarios)) {

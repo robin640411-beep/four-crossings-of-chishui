@@ -1,6 +1,6 @@
 // -*- coding: utf-8 -*-
 /**
- * 《四渡赤水》雙核智慧指揮引擎 (ChishuiCommander v1.0)
+ * 《赤水追擊戰》雙核智慧指揮引擎 (ChishuiCommander v5.3)
  * 結合兩大高階人工智慧路線：
  *  1. 樹搜索推演核心（資訊集蒙地卡羅前瞻搜索，純本地免金鑰）：
  *     - 針對當前局面枚舉多樣化合法戰術候選（突圍、整編、圍殲、情報鎖定、空偵空襲、偵察兵、多路鋪軌與佯攻、主樞脫險、主動收攏）
@@ -1363,7 +1363,7 @@
       : "";
 
     return {
-      systemInstruction: `你是《四渡赤水》戰棋的「${roleName}」。你必須從副官提供的合法候選編號中選擇 1 個最佳行動（choiceIndex 只能是 0 到 ${
+      systemInstruction: `你是《赤水追擊戰》戰棋的「${roleName}」。你必須從副官提供的合法候選編號中選擇 1 個最佳行動（choiceIndex 只能是 0 到 ${
         rankedTop.length - 1
       } 的整數）。請全程使用繁體中文，嚴禁使用任何英文縮寫（不要寫 AI、MP、VP、SI、VforI、IC、1d6、2d6、HQ、MCTS、LLM 等字樣），改用「移動力、勝利分、奪權、爭權、軍委中樞」等中文軍事術語。`,
       userPrompt: `【戰役劇本】劇本 ${String(sc.num).padStart(2, "0")}（${sc.code}）《${sc.title}》
@@ -1958,7 +1958,7 @@ ${candLines}
         return { ok: false, msg: "請先輸入谷歌雙子星金鑰後再測試連線。" };
       }
       const miniBrief = {
-        systemInstruction: "你是《四渡赤水》戰棋測試總參謀，請以繁體中文回覆。",
+        systemInstruction: "你是《赤水追擊戰》戰棋測試總參謀，請以繁體中文回覆。",
         userPrompt: "請從 [0] 穩健進軍 與 [1] 迂迴包抄 中選出編號 0，並回傳簡短戰略說明。",
       };
       try {

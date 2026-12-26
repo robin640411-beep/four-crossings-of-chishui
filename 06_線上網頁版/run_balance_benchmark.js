@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // -*- coding: utf-8 -*-
 /**
- * 《四渡赤水》12 劇本百局自我對弈平衡推演腳本 (100 局 × 12 劇本 = 1,200 場完整對局)
+ * 《赤水追擊戰》12 劇本百局自我對弈平衡推演腳本 (100 局 × 12 劇本 = 1,200 場完整對局)
  * 同時驗證「樹搜索推演核心（資訊集蒙地卡羅）」對抗「規則戰術核心」的實戰強度提升！
  * 輸出：
  *  - 03_劇本設計/balance_report_1200.md（繁體中文完整平衡診斷報告）
@@ -40,7 +40,7 @@ const ENG = sandbox.ChishuiEngine;
 const CMD = sandbox.ChishuiCommander;
 
 const GAMES_PER_SC = Number(process.argv[2] || 100);
-console.log(`=== 開始執行《四渡赤水》第五版完整規則 12 劇本自我對弈推演（每劇本 ${GAMES_PER_SC} 局，共 ${GAMES_PER_SC * 12} 場完整對局）===`);
+console.log(`=== 開始執行《赤水追擊戰》第五版完整規則 12 劇本自我對弈推演（每劇本 ${GAMES_PER_SC} 局，共 ${GAMES_PER_SC * 12} 場完整對局）===`);
 const tStart = Date.now();
 const rows = [];
 const grandV5 = {
@@ -158,7 +158,7 @@ fs.writeFileSync(path.join(WEB_DIR, "balance_baseline.json"), JSON.stringify(out
 
 // Save Markdown Balance Report in 03_劇本設計/
 const mdLines = [
-  `# 《四渡赤水》第五版完整規則・十二劇本 ${GAMES_PER_SC * 12} 局自我對弈平衡與決策分析報告`,
+  `# 《赤水追擊戰》第五版完整規則・十二劇本 ${GAMES_PER_SC * 12} 局自我對弈平衡與決策分析報告`,
   ``,
   `- **推演規模**：全 12 個雙人對稱長軌跡劇本（全面整合 5 項戰略新規則 ＋ 4 項進階山地野戰規則），每劇本 **${GAMES_PER_SC} 局**，合計 **${
     GAMES_PER_SC * 12

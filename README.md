@@ -1,4 +1,4 @@
-# 《四渡赤水》（Four Crossings of the Chishui River, 1935） `v3.1`
+# 《赤水追擊戰》（Chishui Pursuit: 1935 四渡赤水戰役） `v5.3`
 
 > **線上立即遊玩（GitHub Pages 雙端響應式版）**：https://robin640411-beep.github.io/four-crossings-of-chishui/  
 > **🎓 互動式十步新手實戰教學直達**：https://robin640411-beep.github.io/four-crossings-of-chishui/?tutorial=1

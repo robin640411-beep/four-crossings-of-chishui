@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Render 300 DPI 26-Page A4 Portrait Solitaire Scenario Book (2480 x 3508 px) for 《四渡赤水》 v2.3:
-  Output PDF: 05_原型與輸出/四渡赤水_單人劇本書_12劇本_A4_300DPI.pdf
+Render 300 DPI 26-Page A4 Portrait Solitaire Scenario Book (2480 x 3508 px) for 《赤水追擊戰》 v5.3:
+  Output PDF: 05_原型與輸出/赤水追擊戰_單人劇本書_12劇本_A4_300DPI.pdf
   Preview PNGs: 05_原型與輸出/solo_book_pages/solo_p01.png .. solo_p26.png
 
 Structure (mirrors GMT Games' Atlantic Chase: Solitaire Scenarios):
@@ -260,7 +260,7 @@ def build_page1_toc(data):
     scenarios = data["scenarios"]
     im, d = make_page(
         1,
-        "《四渡赤水》雙人暨單人戰役劇本書（全 12 劇本）",
+        "《赤水追擊戰》雙人暨單人戰役劇本書（全 12 劇本）",
         "第四版雙人對稱長軌跡全明牌開局｜任選紅／國方對抗電腦對手或雙人對戰｜四色 15 木條・10 公釐木塊・無橋跨河擲一骰制",
         badge_text="第四版雙人劇本集",
         badge_bg=RED,
@@ -317,7 +317,7 @@ def build_page1_toc(data):
     )
 
     assert y <= PH - 110, f"Page 1 overflow: y={y}"
-    footer(d, "《四渡赤水》第四版劇本書 第 1 頁｜全 12 劇本支援雙人對戰或任選一方單人對抗自動對手（翻開第 2 頁查閱通用離線自動對手決策卡）")
+    footer(d, "《赤水追擊戰》第五版劇本書 第 1 頁｜全 12 劇本支援雙人對戰或任選一方單人對抗自動對手（翻開第 2 頁查閱通用離線自動對手決策卡）")
     return im, y
 
 
@@ -362,7 +362,7 @@ def build_page2_terminology(data):
     )
 
     assert y <= PH - 110, f"Page 2 overflow: y={y}"
-    footer(d, "《四渡赤水》第四版劇本書 第 2 頁｜實體桌遊單人遊玩時直接翻開本頁即可通吃全部 12 劇本；線上版已由智慧電腦對手自動演算")
+    footer(d, "《赤水追擊戰》第五版劇本書 第 2 頁｜實體桌遊單人遊玩時直接翻開本頁即可通吃全部 12 劇本；線上版已由智慧電腦對手自動演算")
     return im, y
 
 
@@ -451,7 +451,7 @@ def render_scenario_left_page(sc, page_no, scale_mode=0):
         first_col_color=BLUE, hdr_h=46, center_cols={0, 1, 5, 6},
     )
 
-    footer(d, f"《四渡赤水》第四版劇本書｜劇本 {sc['num']:02d}（{sc['code']}）左頁：場景、雙邊目標與雙方明牌長軌跡配置")
+    footer(d, f"《赤水追擊戰》第五版劇本書｜劇本 {sc['num']:02d}（{sc['code']}）左頁：場景、雙邊目標與雙方明牌長軌跡配置")
     return im, y
 
 
@@ -517,7 +517,7 @@ def render_scenario_right_page(sc, page_no, scale_mode=0):
         bg=AMBER_BG, border_col=GOLD, font=f_hei(fs_body - 2), line_h=lh_body - 3, pad_y=18, text_col=BORDER,
     )
 
-    footer(d, f"《四渡赤水》第四版劇本書｜劇本 {sc['num']:02d}（{sc['code']}）右頁：特殊規則、統一紅方淨分與五階戰後簡報")
+    footer(d, f"《赤水追擊戰》第五版劇本書｜劇本 {sc['num']:02d}（{sc['code']}）右頁：特殊規則、統一紅方淨分與五階戰後簡報")
     return im, y
 
 
@@ -550,7 +550,7 @@ def main():
         pages.append((f"solo_p{p_right:02d}.png", im_r))
         print(f"Scenario {sc['num']:02d} ({sc['code']}): Left P.{p_left:02d} y={yl} (mode {ml}) | Right P.{p_right:02d} y={yr} (mode {mr})")
 
-    pdf_path = OUT_DIR / "四渡赤水_單人劇本書_12劇本_A4_300DPI.pdf"
+    pdf_path = OUT_DIR / "赤水追擊戰_單人劇本書_12劇本_A4_300DPI.pdf"
     c = rl_canvas.Canvas(str(pdf_path), pagesize=A4)
     apw, aph = A4
     for fname, img in pages:

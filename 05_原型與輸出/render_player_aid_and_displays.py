@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render crisp 300 DPI 6-page A4 Portrait Player Aid Suite (2480 x 3508 px) for 《四渡赤水》 v2.4:
+"""Render crisp 300 DPI 6-page A4 Portrait Player Aid Suite (2480 x 3508 px) for 《赤水追擊戰》 v5.3:
   Core Mechanics:
     - Four-Color 25x5mm Wooden Sticks (15 per Task Force) + Four-Color Ø12mm Wooden Cylinders (1 per Task Force = 收束點):
         Red = 紅軍正規, Black = 紅軍游擊, Blue = 國軍中央軍, White = 地方軍閥
@@ -359,7 +359,7 @@ def build_page1():
                 ry += 24
         ry += 12
 
-    footer(d, "《四渡赤水》玩家幫助卡 第 1 頁｜收束點以同色木製圓柱表示（算 0 段），兵力以 10 公釐木塊表示")
+    footer(d, "《赤水追擊戰》玩家幫助卡 第 1 頁｜收束點以同色木製圓柱表示（算 0 段），兵力以 10 公釐木塊表示")
     return im
 
 
@@ -513,7 +513,7 @@ def build_page2():
         header_bg=BLUE, font_sz=18, line_h=24, pad_y=6, first_col_color=BLUE, hdr_h=38,
     )
 
-    footer(d, "《四渡赤水》玩家幫助卡 第 2 頁｜取消天氣系統，將擲骰不確定性完全聚焦於「四渡赤水／南渡烏江／巧渡金沙江」之跨河行動")
+    footer(d, "《赤水追擊戰》玩家幫助卡 第 2 頁｜取消天氣系統，將擲骰不確定性完全聚焦於「四渡赤水／南渡烏江／巧渡金沙江」之跨河行動")
     return im
 
 
@@ -693,7 +693,7 @@ def build_page3():
             d.text((bx + cs_w // 2, sy + 160), bmp, font=f_hei(22), fill=INK, anchor="mm")
         draw_cylinder_socket(d, sx + 848, sy + 84, sx + kw - 14, sy + kh - 14, kcol, (252, 250, 244), side_text=True)
 
-    footer(d, "《四渡赤水》玩家幫助卡 第 3 頁｜木製圓柱在地圖上代表「收束點（算 0 段）」，鋪設木條時收回本板圓柱座")
+    footer(d, "《赤水追擊戰》玩家幫助卡 第 3 頁｜木製圓柱在地圖上代表「收束點（算 0 段）」，鋪設木條時收回本板圓柱座")
     return im
 
 
@@ -778,7 +778,7 @@ def build_page4():
         header_bg=GREEN, font_sz=18, line_h=25, pad_y=6, first_col_color=GREEN,
     )
 
-    footer(d, "《四渡赤水》玩家幫助卡 第 4 頁｜小部隊木塊少跑得快、大兵團木塊多火力猛但爬山與渡河笨重，自然重現運動戰精髓")
+    footer(d, "《赤水追擊戰》玩家幫助卡 第 4 頁｜小部隊木塊少跑得快、大兵團木塊多火力猛但爬山與渡河笨重，自然重現運動戰精髓")
     return im
 
 
@@ -844,7 +844,7 @@ def build_page5():
         header_bg=GREEN, font_sz=16, line_h=22, pad_y=6, first_col_color=GREEN, hdr_h=38,
     )
 
-    footer(d, "《四渡赤水》玩家幫助卡 第 5 頁｜全 12 劇本支援雙人對戰與任選陣營單人自動對手，詳見《雙人暨單人戰役劇本書（全 12 劇本）》")
+    footer(d, "《赤水追擊戰》玩家幫助卡 第 5 頁｜全 12 劇本支援雙人對戰與任選陣營單人自動對手，詳見《雙人暨單人戰役劇本書（全 12 劇本）》")
     return im
 
 
@@ -994,7 +994,7 @@ def build_page6():
             d.text((x0 + 22, hy), wl, font=f_hei(19), fill=INK)
             hy += 27
 
-    footer(d, "《四渡赤水》玩家幫助卡 第 6 頁｜22 位歷史將領肖像算子與圖像化戰術標記（標準列印紙 100% 實際大小列印）")
+    footer(d, "《赤水追擊戰》玩家幫助卡 第 6 頁｜22 位歷史將領肖像算子與圖像化戰術標記（標準列印紙 100% 實際大小列印）")
     return im
 
 
@@ -1007,7 +1007,7 @@ def main():
         ("aid_p05_ai_campaigns.png", build_page5()),
         ("aid_p06_counters.png", build_page6()),
     ]
-    pdf_path = OUT_DIR / "四渡赤水_戰役輔助與展示板_A4_300DPI.pdf"
+    pdf_path = OUT_DIR / "赤水追擊戰_戰役輔助與展示板_A4_300DPI.pdf"
     c = rl_canvas.Canvas(str(pdf_path), pagesize=A4)
     apw, aph = A4
     for fname, img in pages:
@@ -1017,7 +1017,7 @@ def main():
         c.showPage()
     c.save()
     # Also save standalone single-page Counter Cutout Sheet PDF (P.6)
-    c6_pdf = OUT_DIR / "四渡赤水_將領肖像與圖示算子剪裁版_A4_300DPI.pdf"
+    c6_pdf = OUT_DIR / "赤水追擊戰_將領肖像與圖示算子剪裁版_A4_300DPI.pdf"
     c6 = rl_canvas.Canvas(str(c6_pdf), pagesize=A4)
     c6.drawImage(str(OUT_DIR / "aid_p06_counters.png"), 0, 0, width=apw, height=aph, preserveAspectRatio=False)
     c6.showPage()

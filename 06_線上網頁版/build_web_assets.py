@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Build optimized static web assets & machine-verified game_data.js for 《四渡赤水》 Online Web Wargame:
+Build optimized static web assets & machine-verified game_data.js for 《赤水追擊戰》 Online Web Wargame:
   - 06_線上網頁版/assets/map_board.webp (4966 x 3508 px crisp 0.5x retina board)
   - 06_線上網頁版/assets/portraits/<leader>.webp (22 vintage 1935 portraits)
   - 06_線上網頁版/assets/markers/<kind>.png (18 illustrated tactical marker icons)
@@ -20,7 +20,7 @@ import counter_artwork as ca
 
 TOPO_JSON = ROOT / "01_歷史與資料" / "map_topology_v2.json"
 SOLO_JSON = ROOT / "03_劇本設計" / "solitaire_scenarios_12.json"
-MAP_PNG = ROOT / "05_原型與輸出" / "四渡赤水_v2_寫實地形版圖_A1_300DPI.png"
+MAP_PNG = ROOT / "05_原型與輸出" / "赤水追擊戰_v2_寫實地形版圖_A1_300DPI.png"
 PORTRAITS_SRC = ROOT / "05_原型與輸出" / "portraits"
 
 WEB_DIR = ROOT / "06_線上網頁版"
@@ -502,10 +502,10 @@ def build_game_data():
             "scaleTag": "新手教學｜紅方 3 縱隊對國方 2 縱隊（含十步即時高亮指引）",
             "playerSideLabel": "紅方（教學指導官全程引導）",
             "theaterFocus": "扎西—敘永—古藺—赤水河—習水—松坎—綏陽—婁山關—遵義—息烽—貴陽大縱深走廊",
-            "epigraph": "「地圖上的木條不是死板的腳印，而是橫跨數百里、讓四十萬敵軍摸不清虛實的情報迷陣；把木條拔短收束的瞬間，就是紅軍鐵拳出擊之時！」——《四渡赤水》戰術講武堂",
+            "epigraph": "「地圖上的木條不是死板的腳印，而是橫跨數百里、讓四十萬敵軍摸不清虛實的情報迷陣；把木條拔短收束的瞬間，就是紅軍鐵拳出擊之時！」——《赤水追擊戰》戰術講武堂",
             "scene": (
                 "1935 年 2 月下旬，完成扎西整編的紅軍正準備二渡赤水殺回黔北！"
-                "在本互動教學劇本中，教學指導官將一步一步帶領你親手操作《四渡赤水》的長軌跡與主動權系統："
+                "在本互動教學劇本中，教學指導官將一步一步帶領你親手操作《赤水追擊戰》的長軌跡與主動權系統："
                 "體驗「免花移動力從軌跡兩端同時延伸，一口氣拉出橫跨川黔 8～10 根木條的聲東擊西大迂迴迷霧線」、「四色 10 公釐木塊真實人數決定時間推移（移除軌跡）移動力」、"
                 "親手對紅九軍團 8 根跨河長軌跡擲一骰拔除川南舊尾收過赤水河、觀看貴陽吳奇偉縱隊跨烏江一口氣鋪出 9 根藍木條並親手擲兩骰奪回主動權、"
                 "派出紅軍偵察兵與發動「情報鎖定」瞬間收束王家烈橫貫黔北的 7 根白木條防線，最後將 8 顆紅木塊分堆為「3+3+2 三個戰鬥梯隊」攻克婁山關奪下遵義！"
