@@ -21,9 +21,19 @@
   const DATA = window.GAME_DATA;
   const HEXES = DATA.hexes;
   const IMPASSABLE = new Set(DATA.impassable);
+  const UNBRIDGED_RIVERS = new Set(DATA.unbridgedRivers || []);
   const FERRIES = DATA.ferries;
   const HIGHWAYS = new Set(DATA.highways);
   const LEADERS = DATA.leaders;
+
+  function roundHalf(v) {
+    return Math.round(v * 2) / 2;
+  }
+
+  function fmtMP(v) {
+    const r = roundHalf(v);
+    return Number.isInteger(r) ? String(r) : r.toFixed(1);
+  }
 
   const TROOP_PER_CUBE = {
     black: 300,
@@ -352,6 +362,10 @@
       return null;
     }
 
+    fmtMP(v) {
+      return fmtMP(v);
+    }
+
     checkStepLegality(tf, fromHex, toHex) {
       const hFrom = HEXES[fromHex];
       const hTo = HEXES[toHex];
@@ -360,7 +374,7 @@
       }
       const ek = edgeKey(fromHex, toHex);
       if (IMPASSABLE.has(ek)) {
-        return { ok: false, reason: "無渡口之湍急河段嚴禁跨越" };
+        return { ok: false, reason: "江面寬闊湍急，未經橋樑或渡口嚴禁跨越！" };
       }
       if (this.state.markers.burnedFerries.has(ek)) {
         return { ok: false, reason: "此處浮橋／渡船已遭焚毀斷絕" };
@@ -372,10 +386,23 @@
           reason: `★${ferry.name}預設封江無船！須先於渡口收束點（圓柱）執行「整編 → 奪取渡船」放置「已奪渡船」標記`,
         };
       }
-      return { ok: true, ferry, ek };
+      const unbridgedRiver = UNBRIDGED_RIVERS.has(ek);
+      return { ok: true, ferry, unbridgedRiver, ek };
     }
 
+    /**
+     * v3.4：僅當軌跡跨越「非橋／非渡口」的赤水河涉水段時，時間推移才改擲 1d6 MP！
+     * 凡經由橋樑或渡口跨江／跨河，不需擲 1d6，且該過橋步直接固定消耗 1 MP。
+     */
     isRiverSpanning(tf) {
+      if (!tf || this.isStation(tf) || tf.hexes.length < 2) return false;
+      for (let i = 0; i < tf.hexes.length - 1; i++) {
+        if (UNBRIDGED_RIVERS.has(edgeKey(tf.hexes[i], tf.hexes[i + 1]))) return true;
+      }
+      return false;
+    }
+
+    hasBridgeCrossing(tf) {
       if (!tf || this.isStation(tf) || tf.hexes.length < 2) return false;
       for (let i = 0; i < tf.hexes.length - 1; i++) {
         if (FERRIES[edgeKey(tf.hexes[i], tf.hexes[i + 1])]) return true;
@@ -384,19 +411,48 @@
     }
 
     /**
-     * 移除端點木條 hOut（緊鄰保留格為 hIn）所需花費之 MP：
-     * 無公路上山（hIn.lv > hOut.lv）且非黑木條 = 2 MP；平地／下山／公路／黑木條／最後第 1 根木條 = 1 MP
+     * v3.4 完全對稱（不分上下山）移除端點木條 hOut（緊鄰保留格為 hIn）所需花費之 MP：
+     *  1. 跨過橋樑或渡口（FERRIES）：固定 1 MP（取代原本費率且免擲 1d6）
+     *  2. 高度變化（hOut.lv !== hIn.lv）或標示山峰格（L4–L7）：無公路 2 MP（黑木條游擊 1 MP）、沿道路 1 MP
+     *  3. 同高度非山峰格（L0–L3）：無公路 1 MP、沿道路 0.5 MP
+     *  * 沿道路判定：有相鄰保留格 hIn 時看共同格邊是否有公路穿過；拔最後第 1 根轉圓柱時看 hOut 格內有無公路。
      */
     getRemovalStepCost(tf, hOut, hIn) {
-      if (!hIn) return 1;
       const outH = HEXES[hOut];
-      const inH = HEXES[hIn];
-      if (!outH || !inH) return 1;
-      const ek = edgeKey(hOut, hIn);
-      if (inH.lv > outH.lv && !HIGHWAYS.has(ek) && tf.stick !== "black") {
-        return 2;
+      if (!outH) return 1;
+      const inH = hIn ? HEXES[hIn] : null;
+      const ek = inH ? edgeKey(hOut, hIn) : null;
+
+      if (ek && FERRIES[ek]) {
+        return 1;
       }
-      return 1;
+
+      const onRoad = inH ? HIGHWAYS.has(ek) : Boolean(outH.hw);
+      const hasElevChange = Boolean(inH && outH.lv !== inH.lv);
+      const isPeak = Boolean(outH.peak || outH.lv >= 4);
+      const isDifficult = hasElevChange || isPeak;
+
+      if (tf && tf.stick === "black") {
+        return !isDifficult && onRoad ? 0.5 : 1;
+      }
+      if (isDifficult) {
+        return onRoad ? 1 : 2;
+      }
+      return onRoad ? 0.5 : 1;
+    }
+
+    getRemovalStepReason(tf, hOut, hIn) {
+      const outH = HEXES[hOut];
+      if (!outH) return "";
+      const inH = hIn ? HEXES[hIn] : null;
+      const ek = inH ? edgeKey(hOut, hIn) : null;
+      if (ek && FERRIES[ek]) return "橋/渡口";
+      const onRoad = inH ? HIGHWAYS.has(ek) : Boolean(outH.hw);
+      const hasElevChange = Boolean(inH && outH.lv !== inH.lv);
+      const isPeak = Boolean(outH.peak || outH.lv >= 4);
+      if (isPeak) return onRoad ? "公路山峰" : tf && tf.stick === "black" ? "游擊山峰" : "山峰";
+      if (hasElevChange) return onRoad ? "公路變高" : tf && tf.stick === "black" ? "游擊變高" : "高度變化";
+      return onRoad ? "平地公路" : "同高平地";
     }
 
     // -----------------------------------------------------------------
@@ -536,7 +592,7 @@
           const crossPx = Math.abs((hNb.x - pFrom.x) * vy - (hNb.y - pFrom.y) * vx) / vLen;
           const alongFrac = ((hNb.x - pFrom.x) * vx + (hNb.y - pFrom.y) * vy) / (vLen * vLen);
           const overshootPen = alongFrac < -0.05 || alongFrac > 1.05 ? 2.5 : 0;
-          const riverPen = leg.ferry ? 0.35 : 0;
+          const riverPen = leg.unbridgedRiver ? 1.8 : leg.ferry ? 0.35 : 0;
           let turnPen = 0;
           if (hPrev) {
             const ix = hCur.x - hPrev.x;
@@ -1139,19 +1195,19 @@
 
     beginInteractiveTimeLapse(tf, reasonLabel = "時間推移", launchHex = null) {
       const spanning = this.isRiverSpanning(tf);
+      const bridged = this.hasBridgeCrossing(tf);
       let mp = 0;
       let dieRolled = null;
 
       if (spanning) {
         let die = d6();
         if (this.state.scenarioNum === 0 && tf.side === "red") {
-          die = Math.max(5, die); // Tutorial Step 5 safeguard: roll 5-6 MP to pull 4-5 sticks off R4's 8-stick river tail across Chishui!
+          die = Math.max(5, die); // Tutorial Step 5 safeguard: roll 5-6 MP to pull 4-5 sticks off R4's unbridged Chishui tail!
         }
         if (this.state.activeBuffs.dieTo6 && tf.side === this.state.playerSide) {
           die = 6;
           this.state.activeBuffs.dieTo6 = false;
         }
-        // Scenario 7 Dong Zhentang bridge cover (+1)
         const dongBonus =
           this.state.scenarioNum === 7 &&
           tf.side === "red" &&
@@ -1165,16 +1221,20 @@
         this.log(
           reasonLabel,
           tf.side,
-          `<b>${tf.name}</b> 軌跡橫跨河流，擲跨河移除骰 1d6 = <b>${die}</b>${
+          `<b>${tf.name}</b> 軌跡涉過<b>無橋赤水河段</b>，擲無橋跨河骰 1d6 = <b>${die}</b>${
             dongBonus ? "（董振堂掩護+1）" : ""
-          }${debuff ? `（拆橋干擾${debuff}）` : ""} ➔ 本次可用 <b>${mp} MP</b> 移除木條！`
+          }${debuff ? `（拆橋干擾${debuff}）` : ""} ➔ 本次可用 <b>${fmtMP(mp)} MP</b> 移除木條！`
         );
       } else {
-        mp = this.getTimeLapseMP(tf);
+        const debuff = bridged ? tf.riverDebuff || 0 : 0;
+        if (bridged) tf.riverDebuff = 0;
+        mp = Math.max(0, this.getTimeLapseMP(tf) + debuff);
         this.log(
           reasonLabel,
           tf.side,
-          `<b>${tf.name}</b>（${tf.cubes} 顆木塊）未跨河時間推移 ➔ 獲得固定 <b>${mp} MP</b> 移除木條！`
+          `<b>${tf.name}</b>（${tf.cubes} 顆木塊）${
+            bridged ? "經由橋／渡口跨江河免擲骰" : "未涉無橋河段"
+          }${debuff ? `（拆橋干擾${debuff}）` : ""} ➔ 獲得固定 <b>${fmtMP(mp)} MP</b> 移除木條！`
         );
       }
 
@@ -1235,7 +1295,7 @@
     getRemovableEnds(tl = this.state.activeTimeLapse) {
       if (!tl || tl.awaitingStationPick) return [];
       const tf = this.getTF(tl.tfId);
-      if (!tf || tf.hexes.length === 0 || tl.mpLeft <= 0) return [];
+      if (!tf || tf.hexes.length === 0 || tl.mpLeft <= 1e-6) return [];
 
       const baseMp = this.getTimeLapseMP(tf);
       const intelCap = baseMp <= 3 ? 1 : 2;
@@ -1256,7 +1316,7 @@
         // Launch point must be removed last
         if (tl.launchHex && tf.hexes.length > 1 && c.hexId === tl.launchHex) continue;
         const cost = this.getRemovalStepCost(tf, c.hexId, c.nextHexId);
-        if (tl.mpLeft < cost) continue;
+        if (tl.mpLeft + 1e-6 < cost) continue;
         const hasIntel = tf.intelHexes.includes(c.hexId);
         if (hasIntel) {
           // Can only invoke Intel Limit if 0 intel removed so far AND total removed won't exceed intelCap!
@@ -1266,6 +1326,7 @@
         legal.push({
           ...c,
           cost,
+          reason: this.getRemovalStepReason(tf, c.hexId, c.nextHexId),
           hasIntel,
           invokesIntelLimit: hasIntel,
         });
@@ -1291,7 +1352,7 @@
         return { ok: false, msg: "請點選軌跡兩端標示可拔除的高亮木條格" };
       }
 
-      tl.mpLeft -= picked.cost;
+      tl.mpLeft = roundHalf(tl.mpLeft - picked.cost);
       if (picked.end === "start" || picked.end === "only") {
         tf.hexes.shift();
       } else {
@@ -1430,16 +1491,18 @@
     autoResolveTimeLapse(tf, reasonLabel = "AI 時間推移", keepNearHex = null, launchHex = null) {
       if (!tf || this.isStation(tf) || tf.hexes.length === 0) return;
       const spanning = this.isRiverSpanning(tf);
+      const bridged = this.hasBridgeCrossing(tf);
       const baseMp = this.getTimeLapseMP(tf);
       const intelCap = baseMp <= 3 ? 1 : 2;
-      let mp = spanning ? Math.max(0, d6() + (tf.riverDebuff || 0)) : baseMp;
-      const rollNote = spanning ? `【跨河擲 1d6 → ${mp} MP】` : `【固定 ${mp} MP】`;
-      tf.riverDebuff = 0;
+      const debuff = spanning || bridged ? tf.riverDebuff || 0 : 0;
+      if (spanning || bridged) tf.riverDebuff = 0;
+      let mp = spanning ? Math.max(0, d6() + debuff) : Math.max(0, baseMp + debuff);
+      const rollNote = spanning ? `【無橋跨河擲 1d6 → ${fmtMP(mp)} MP】` : `【固定 ${fmtMP(mp)} MP】`;
 
       const removed = [];
       let intelRemoved = 0;
 
-      while (tf.hexes.length > 0 && mp > 0) {
+      while (tf.hexes.length > 0 && mp > 1e-6) {
         if (intelRemoved >= 1 && removed.length >= intelCap) break;
         const cands =
           tf.hexes.length === 1
@@ -1455,7 +1518,7 @@
             cost: this.getRemovalStepCost(tf, c.hexId, c.nextHexId),
             hasIntel: tf.intelHexes.includes(c.hexId),
           }))
-          .filter((c) => c.cost <= mp && (!c.hasIntel || (intelRemoved === 0 && removed.length + 1 <= intelCap)));
+          .filter((c) => c.cost <= mp + 1e-6 && (!c.hasIntel || (intelRemoved === 0 && removed.length + 1 <= intelCap)));
 
         if (legal.length === 0) break;
         // Prefer removing the end FURTHEST from keepNearHex so AI closes in on its objective!
@@ -1469,7 +1532,7 @@
         });
 
         const pick = legal[0];
-        mp -= pick.cost;
+        mp = roundHalf(mp - pick.cost);
         if (pick.end === "start" || pick.end === "only") tf.hexes.shift();
         else tf.hexes.pop();
         removed.push(pick.hexId);
@@ -3719,7 +3782,7 @@
         if (!tgt) return { ok: false, msg: "2 格內無國軍縱隊可拆橋干擾" };
         this.state.leaderUses[leaderName]--;
         tgt.riverDebuff = -2;
-        this.log("拆橋擾敵", "red", `<b>黔北游擊支隊【拆橋擾敵】</b>砍斷渡索！令 <b>${tgt.name}</b> 下次跨河時間推移 1d6 強制 <b>-2 MP</b>！`);
+        this.log("拆橋擾敵", "red", `<b>黔北游擊支隊【拆橋擾敵】</b>砍斷渡索！令 <b>${tgt.name}</b> 下次過橋／跨河時間推移可用 MP 強制 <b>-2</b>！`);
       } else if (ld.skillType === "free_ambush") {
         const g = this.state.tfs.find((t) => !t.offmap && !t.eliminated && t.leaders.includes("徐策"));
         const gh = g ? g.hexes[g.hexes.length - 1] : null;

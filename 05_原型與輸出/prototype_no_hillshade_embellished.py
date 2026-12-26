@@ -299,8 +299,8 @@ def draw_hex_embellishments(im, vis_hexes, avoid_pts_screen, tr, out_scale):
                 if 0 <= px0 and 0 <= py0 and px0 + stamp.width <= ov.width and py0 + stamp.height <= ov.height:
                     ov.alpha_composite(stamp, (px0, py0))
 
-        # 3. L4–L7 High Mountains & Misty Wumeng Alpine Peaks: hand-illustrated hachured mountain massifs!
-        elif lv >= 4 and scored_slots and (not h["name"] or rng.random() < 0.75):
+        # 3. L4–L7 High Mountains & Misty Wumeng Alpine Peaks: 100% of L4–L7 hexes display a mountain peak!
+        elif lv >= 4 and scored_slots:
             is_alp = lv >= 5
             n_mtns = 1 if (h["name"] or len(scored_slots) < 2 or rng.random() < 0.52) else 2
             chosen = [scored_slots[0]]

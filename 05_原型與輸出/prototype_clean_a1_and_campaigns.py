@@ -107,13 +107,13 @@ DEG_LON_PX = DEG_LAT_PX / COS_LAT
 # --- 8-Level Distinct Warm Earth Palette Optimized for 3D Extruded Side-Walls + Top Bevels ---
 LEVEL_SPECS = [
     (0, "<600m",      (218, 228, 198), "0級 盆地平原", "暴露(空襲/搜索+1)"),
-    (1, "600–900m",   (231, 220, 190), "1級 河谷淺丘", "上山2MP/下山1MP"),
-    (2, "900–1200m",  (213, 193, 151), "2級 高原一層", "上山2MP/下山1MP"),
-    (3, "1200–1450m", (195, 165, 115), "3級 高原二層", "上山2MP/下山1MP"),
-    (4, "1450–1800m", (175, 138,  87), "4級 高山峻嶺", "上山2MP/游擊+2"),
-    (5, "1800–2200m", (154, 113,  65), "5級 烏蒙高嶺", "永久山霧(禁空襲)"),
-    (6, "2200–2700m", (133,  91,  48), "6級 烏蒙高峰", "永久山霧(禁空襲)"),
-    (7, "2700m+",     (112,  72,  34), "7級 西康極峰", "永久山霧(禁空襲)"),
+    (1, "600–900m",   (231, 220, 190), "1級 河谷淺丘", "同高1MP/變高2MP"),
+    (2, "900–1200m",  (213, 193, 151), "2級 高原一層", "同高1MP/變高2MP"),
+    (3, "1200–1450m", (195, 165, 115), "3級 高原二層", "同高1MP/變高2MP"),
+    (4, "1450–1800m", (175, 138,  87), "4級 高山峻嶺", "山峰2MP/游擊+2"),
+    (5, "1800–2200m", (154, 113,  65), "5級 烏蒙高嶺", "山峰2MP/永久山霧"),
+    (6, "2200–2700m", (133,  91,  48), "6級 烏蒙高峰", "山峰2MP/永久山霧"),
+    (7, "2700m+",     (112,  72,  34), "7級 西康極峰", "山峰2MP/永久山霧"),
 ]
 LEVEL_COLORS = {lv: rgb for lv, _, rgb, _, _ in LEVEL_SPECS}
 
@@ -1955,7 +1955,7 @@ def render_map_view(
                 if show_elev and out_scale >= 0.45:
                     draw_halo_text(d, (cx, cy + 150 * out_scale), f"L{lv} / {h['elev']}m", f_hei(max(7, int(17 * out_scale))), (54, 38, 22), halo=halo_c, r=max(1, hr_t - 1), anchor="mm")
         elif show_elev and out_scale >= 0.45:
-            prefix = "▲" if lv >= 3 else ""
+            prefix = "▲" if lv >= 4 else ""
             draw_halo_text(
                 d, (cx, cy + 146 * out_scale), f"{prefix}L{lv}({h['elev']}m)",
                 f_hei(max(7, int(16 * out_scale))), (52, 36, 20), halo=halo_c, r=max(1, int(1.8 * out_scale)), anchor="mm",

@@ -66,13 +66,13 @@ def draw_corner_cartouche(im, d, mx1, my1):
     base.draw_bold(d, (x0 + 38, y0 + 58), "四渡赤水｜川黔滇湘戰略地形全圖", base.f_song(54), base.INK, anchor="lm")
     d.text(
         (x0 + 40, y0 + 114),
-        "1935年1月—5月｜橫式 ISO A1（841×594 mm）｜25×15＝375 格（約 38.7 km）｜四色木塊決定移除軌跡 MP｜跨河移除擲 1d6 MP",
-        font=base.f_hei(22), fill=base.MUTED, anchor="lm",
+        "1935年1月—5月｜橫式 ISO A1（841×594 mm）｜25×15＝375 格（約 38.7 km）｜高度變化／山峰 2MP｜沿路減半｜無橋跨河擲 1d6",
+        font=base.f_hei(21), fill=base.MUTED, anchor="lm",
     )
     d.line([(x0 + 34, y0 + 148), (x1 - 184, y0 + 148)], fill=(176, 156, 126), width=2)
 
     # 8-Level Elevation Bar
-    base.draw_bold(d, (x0 + 38, y0 + 180), "八級高程與時間推移消耗（平地／下山 1 MP，無公路上山 2 MP）：", base.f_song(26), base.INK, anchor="lm")
+    base.draw_bold(d, (x0 + 38, y0 + 180), "八級高程與移除軌跡 MP（同高 1MP／高度變化或山峰 2MP；沿道路減半 0.5/1MP；過橋渡口 1MP）：", base.f_song(24), base.INK, anchor="lm")
     bx = x0 + 38
     by = y0 + 206
     sw_w, sw_h = 236, 48
@@ -80,7 +80,7 @@ def draw_corner_cartouche(im, d, mx1, my1):
         d.rectangle([bx, by, bx + sw_w, by + sw_h], fill=rgb, outline=(88, 70, 50), width=2)
         fg = (252, 248, 236) if lv >= 5 else base.INK
         base.draw_bold(d, (bx + sw_w // 2, by + sw_h // 2), f"{title.split()[0]}（{m_rng}）", base.f_hei(19), fg, anchor="mm")
-        eff_col = base.RED if ("+1" in eff or "禁空襲" in eff or "+2" in eff) else base.MUTED
+        eff_col = base.RED if ("+1" in eff or "山霧" in eff or "山峰" in eff or "+2" in eff) else base.MUTED
         d.text((bx + sw_w // 2, by + sw_h + 20), eff, font=base.f_hei(18), fill=eff_col, anchor="mm")
         bx += sw_w + 10
 
@@ -96,7 +96,7 @@ def draw_corner_cartouche(im, d, mx1, my1):
     d.line(r_pts_h, fill=base.RIVER_BANK, width=10, joint="curve")
     d.line(r_pts_h, fill=base.RIVER_CORE, width=6, joint="curve")
     d.rectangle([x0 + 82, ly + 2, x0 + 114, ly + 24], fill=base.BRIDGE_FILL, outline=base.BRIDGE_EDGE, width=3)
-    d.text((x0 + 172, ly + 20), "大江(粗)／河川(細)與渡口木橋（跨河鋪軌免骰；時間推移跨河擲 1d6 MP；★須奪船）", font=base.f_hei(20), fill=base.INK, anchor="lm")
+    d.text((x0 + 172, ly + 20), "大江(禁無橋越)／赤水河(無橋涉水擲1d6)／過橋渡口 1MP（★須奪船）", font=base.f_hei(19), fill=base.INK, anchor="lm")
 
     # Highway, City, Pass, Airbase sample
     ly2 = ly + 64
@@ -104,12 +104,12 @@ def draw_corner_cartouche(im, d, mx1, my1):
     d.line(hw_pts, fill=base.HW_HALO, width=14, joint="curve")
     d.line(hw_pts, fill=base.HW_CASE, width=10, joint="curve")
     d.line(hw_pts, fill=base.HW_FILL, width=6, joint="curve")
-    d.text((x0 + 172, ly2 + 16), "1935 公路（上山1MP）", font=base.f_hei(19), fill=base.INK, anchor="lm")
+    d.text((x0 + 172, ly2 + 16), "1935 公路(沿路0.5/1MP)", font=base.f_hei(19), fill=base.INK, anchor="lm")
 
-    base.draw_town_icon(d, x0 + 408, ly2 + 16, 14, is_walled_city=True)
-    base.draw_pass_saddle_rotated(d, x0 + 456, ly2 + 16, 18, 0.0, (124, 30, 18), 4)
-    base.paste_airbase_symbol(im, x0 + 506, ly2 + 16, r=19)
-    d.text((x0 + 538, ly2 + 16), "重鎮城池 / 關隘(首輪-1) / 國軍機場(空偵與空襲≤3格)", font=base.f_hei(19), fill=base.INK, anchor="lm")
+    base.draw_town_icon(d, x0 + 412, ly2 + 16, 14, is_walled_city=True)
+    base.draw_pass_saddle_rotated(d, x0 + 458, ly2 + 16, 18, 0.0, (124, 30, 18), 4)
+    base.paste_airbase_symbol(im, x0 + 508, ly2 + 16, r=19)
+    d.text((x0 + 540, ly2 + 16), "重鎮城池 / 關隘(首輪-1) / 國軍機場(空偵與空襲≤3格)", font=base.f_hei(19), fill=base.INK, anchor="lm")
 
     # Provincial border sample
     ly3 = ly2 + 56
@@ -328,7 +328,7 @@ def main():
                 base.draw_halo_text(d, (cx, cy + 108), h["name"], base.f_song(nsz), ncol, halo=halo_c, r=3, anchor="mm")
                 base.draw_halo_text(d, (cx, cy + 150), f"L{lv} / {h['elev']}m", base.f_hei(17), (54, 38, 22), halo=halo_c, r=2, anchor="mm")
         else:
-            prefix = "▲" if lv >= 3 else ""
+            prefix = "▲" if lv >= 4 else ""
             base.draw_halo_text(
                 d, (cx, cy + 148), f"{prefix}L{lv}({h['elev']}m)",
                 base.f_hei(16), (52, 36, 20), halo=halo_c, r=2, anchor="mm",

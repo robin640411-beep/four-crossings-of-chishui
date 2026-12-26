@@ -17,6 +17,8 @@
   const DATA = window.GAME_DATA;
   const HEXES = DATA.hexes;
   const FERRIES = DATA.ferries;
+  const UNBRIDGED_RIVERS = new Set(DATA.unbridgedRivers || []);
+  const HIGHWAYS = new Set(DATA.highways || []);
   const LEADERS = DATA.leaders;
   const ENG = window.ChishuiEngine;
 
@@ -556,6 +558,50 @@
             break;
           }
           if (cand.ov < best.ov) best = cand;
+        }
+      }
+      if (best.hardOv > 0) {
+        // Crowded perpendicular multi-TF crossing fallback: try gentle rotation / wider hex-edge clearance to guarantee 0.00px overlap!
+        const baseCand = makeChordCandidate(sBase, 0);
+        const baseAng = Math.atan2(baseCand.uy, baseCand.ux);
+        const rotAngles = [0, 22, -22, 45, -45, 68, -68, 90];
+        const offsets = [
+          [0, 0],
+          [0, -78], [0, 78], [-78, 0], [78, 0],
+          [-68, -68], [68, -68], [-68, 68], [68, 68],
+          [0, -135], [0, 135], [-135, 0], [135, 0],
+          [-110, -110], [110, -110], [-110, 110], [110, 110],
+        ];
+        outerCrowded:
+        for (const [ox, oy] of offsets) {
+          for (const dDeg of rotAngles) {
+            const rad = baseAng + (dDeg * Math.PI) / 180;
+            const ux = Math.cos(rad);
+            const uy = Math.sin(rad);
+            const cx = base.baseX + ox;
+            const cy = base.baseY + oy;
+            const box = { cx, cy, ux, uy, hw, hh };
+            let hardOv = 0;
+            for (const cb of collisionBoxes) hardOv += obbOverlap(box, cb, CLEAR_PAD);
+            for (const cyl of placedCylinders) {
+              if (extraIgnoreCylTfId && cyl.tf.id === extraIgnoreCylTfId) continue;
+              hardOv += obbCircleOverlap(box, cyl, CLEAR_PAD);
+            }
+            const cand = {
+              cx,
+              cy,
+              ux,
+              uy,
+              box,
+              hexDist: Math.hypot(ox, oy),
+              ov: hardOv * 100,
+              hardOv,
+              sClamped: baseCand.sClamped,
+              latShift: Math.hypot(ox, oy) || 1,
+            };
+            if (cand.hardOv < best.hardOv) best = cand;
+            if (cand.hardOv === 0) break outerCrowded;
+          }
         }
       }
       return best;
@@ -1226,7 +1272,7 @@
       <div class="m-chip-avatar">${avatar}</div>
       <div class="m-chip-info" id="mChipOpenTfs">
         <div class="m-chip-title">［木條 ${getTfStickNumber(tf)}］${tf.id.replace("TF-", "")} ${tf.name}（${tf.cubes}塊・${ENG.getTimeLapseMP(tf)}MP）</div>
-        <div class="m-chip-sub">${posDesc}${ENG.isRiverSpanning(tf) ? "｜跨河1d6" : ""}${tf.hasBaggage ? "｜大搬家" : ""}${tf.evasive ? "｜迴避" : ""}</div>
+        <div class="m-chip-sub">${posDesc}${ENG.isRiverSpanning(tf) ? "｜無橋跨河1d6" : ""}${tf.hasBaggage ? "｜大搬家" : ""}${tf.evasive ? "｜迴避" : ""}</div>
       </div>
       ${
         myTFs.length > 1
@@ -1815,7 +1861,7 @@
             gHighlights,
             eh.x,
             eh.y,
-            `✂ 拔除 -${e.cost}MP${e.hasIntel ? "(情報)" : ""}`,
+            `✂ 拔 -${ENG.fmtMP(e.cost)}MP${e.reason ? `·${e.reason}` : ""}${e.hasIntel ? "(情報)" : ""}`,
             e.hasIntel ? "#b37409" : "#b82d18"
           );
         }
@@ -2228,7 +2274,7 @@
         const cylHtml = isCylParked ? `<div>圓柱<br/>在座</div>` : isCylOnMap ? `<div>圓柱<br/>在圖</div>` : `<div>—</div>`;
 
         let tagsHtml = "";
-        if (ENG.isRiverSpanning(tf)) tagsHtml += `<span class="mini-tag tag-intel">跨河移除擲1d6</span>`;
+        if (ENG.isRiverSpanning(tf)) tagsHtml += `<span class="mini-tag tag-intel">無橋跨河擲1d6</span>`;
         if (tf.hasBaggage) tagsHtml += `<span class="mini-tag tag-baggage">大搬家(2MP)</span>`;
         if (tf.hasDecoy) tagsHtml += `<span class="mini-tag tag-decoy">假主力空城計</span>`;
         if (tf.evasive > 0) tagsHtml += `<span class="mini-tag tag-evasive">迴避機動</span>`;
@@ -2403,15 +2449,15 @@
       dock.innerHTML = `
         <span style="color:#fff5dc;font-size:13px;font-weight:700;">
           ✂ 【${tl.reasonLabel}】${tf.name}（剩 ${tf.hexes.length} 根木條）｜${
-        tl.spanning ? `跨河擲骰 ` : "固定公式 "
-      }可用 <b style="color:#ffcf5c;font-size:15px;">${tl.mpLeft} MP</b>：
+        tl.spanning ? `無橋跨河擲骰 ` : "固定公式 "
+      }可用 <b style="color:#ffcf5c;font-size:15px;">${ENG.fmtMP(tl.mpLeft)} MP</b>：
         </span>
         ${ends
           .map(
             (e) =>
-              `<button class="btn-crimson" data-tl-rem="${e.hexId}">✂ 拔 ${e.hexId} ${HEXES[e.hexId].name || ""} (-${e.cost}MP${
-                e.hasIntel ? "・情報限制" : ""
-              })</button>`
+              `<button class="btn-crimson" data-tl-rem="${e.hexId}">✂ 拔 ${e.hexId} ${HEXES[e.hexId].name || ""} (-${ENG.fmtMP(
+                e.cost
+              )}MP${e.reason ? `·${e.reason}` : ""}${e.hasIntel ? "・情報限制" : ""})</button>`
           )
           .join("")}
         ${canLinBoost ? `<button class="btn-brass" id="btnLinTL">★ 林彪直取 6MP</button>` : ""}
@@ -2605,7 +2651,7 @@
         name: "1. 行軍佈勢",
         sub: selTF ? `免MP鋪軌(${ENG.getStickCount(selTF)}/15)` : "選中縱隊",
         enabled: canMarch,
-        tip: "鋪設無方向情報木條（上限 15 根）：完全不花 MP、跨河鋪設不擲骰，可從兩端自由延伸並保留主動權！",
+        tip: "鋪設無方向情報木條（上限 15 根）：完全不花 MP、大江須經橋／渡口，赤水河可無橋涉水，保留主動權！",
         fn: () => {
           UI.actionMode = null;
           setMobileDrawer("map");
@@ -2623,13 +2669,13 @@
         name: "2. 休整收攏",
         sub: canPass
           ? ENG.isRiverSpanning(selTF)
-            ? "跨河擲1d6拔木條"
+            ? "無橋跨河1d6拔木條"
             : `花${ENG.getTimeLapseMP(selTF)}MP拔木條`
           : anyTrajToPass
           ? "請選木條隊"
           : "移交主動權",
         enabled: true,
-        tip: "執行時間推移：花費移動力 MP（跨河改擲 1d6 MP）從任意一端拔除木條，完成後移交主動權。",
+        tip: "執行時間推移：花費移動力 MP（僅無橋涉水赤水河改擲 1d6；過橋／渡口 1 MP、高度變化或山峰 2 MP、沿公路減半 0.5/1 MP）拔除木條並移交主動權。",
         fn: () => {
           UI.actionMode = null;
           setMobileDrawer("map");
@@ -2829,12 +2875,15 @@
       </div>
       <div style="font-size:12px;color:#5a4a38;margin-bottom:6px;">
         ▪ 時間推移消耗：${
-          h.lv === 0
-            ? "<b>0級淺綠盆地（國軍空襲/搜索 +1；拔木條上山 2 MP）</b>"
-            : h.fog
-            ? "<b>≥5級永久山霧（禁空襲、迴避加倍 -2/+2、野戰 2 輪）</b>"
-            : "標準山地（時間推移無公路拔往高處 2 MP，平地/下山/公路 1 MP）"
+          h.peak || h.lv >= 4
+            ? h.fog
+              ? "<b>▲ 標示山峰（≥5級永久山霧：無路一律 2 MP／沿公路 1 MP；禁空襲、迴避加倍、野戰 2 輪）</b>"
+              : "<b>▲ 標示山峰（4級高山：無路一律 2 MP／沿公路 1 MP；游擊 +2）</b>"
+            : h.lv === 0
+            ? "<b>0級淺綠盆地（同高 1 MP／沿公路 0.5 MP／高度變化 2 MP；國軍空襲與搜索 +1）</b>"
+            : "非山峰地形（同高無路 1 MP／沿公路 0.5 MP；相鄰高度變化無路 2 MP／沿公路 1 MP）"
         }
+        ${h.hw ? "<br/>▪ <b style='color:#8a4f16;'>🛣 1935 公路經過</b>：與相鄰木條之間有公路穿過格邊（或最後 1 根轉圓柱）享沿路減半（同高 0.5 MP／變高或山峰 1 MP）" : ""}
         ${h.pass ? "<br/>▪ <b>雄關隘口 )(</b>：非奇襲山地野戰第 1 輪守軍各梯隊自動掩護 (-1)" : ""}
         ${
           h.air
@@ -2863,15 +2912,21 @@
     `;
 
     if (adjFerries.length > 0) {
-      html += `<div style="margin-bottom:6px;font-size:12px;"><b>鄰接渡口（跨河軌跡時間推移改擲 1d6 MP）：</b>`;
+      html += `<div style="margin-bottom:6px;font-size:12px;"><b>鄰接橋樑／渡口（跨橋／渡口消耗固定 1 MP，免擲 1d6）：</b>`;
       for (const f of adjFerries) {
         const hasBoat = st.markers.boats.has(f.key);
         const burned = st.markers.burnedFerries.has(f.key) || st.markers.kmtFortFerries.has(f.key);
         html += `<span style="display:inline-block;background:#e8dec8;padding:1px 6px;border-radius:4px;margin:2px;">${
           f.breakout ? "★" : ""
-        }${f.name}(${f.river})${burned ? " [已斷絕]" : hasBoat ? " [已奪渡船]" : f.breakout ? " [封江無船]" : " [木橋通行]"}</span>`;
+        }${f.name}(${f.river})${burned ? " [已斷絕]" : hasBoat ? " [已奪渡船]" : f.breakout ? " [封江無船]" : " [橋/渡通行 1MP]"}</span>`;
       }
       html += `</div>`;
+    }
+    const adjUnbridged = h.nb.filter((nb) => UNBRIDGED_RIVERS.has(h.id < nb ? `${h.id}-${nb}` : `${nb}-${h.id}`));
+    if (adjUnbridged.length > 0) {
+      html += `<div style="margin-bottom:6px;font-size:12px;color:#1b4f9c;"><b>🌊 鄰接無橋赤水河段（往 ${adjUnbridged.join(
+        "、"
+      )}）：</b>可強行涉水鋪軌跨河，但軌跡跨過無橋河段時，時間推移改擲 <b>1d6 MP</b>！</div>`;
     }
 
     if (tfsHere.length > 0) {
@@ -3378,7 +3433,7 @@
           <div style="flex:1;min-width:220px;">
             <div style="font-size:12px;font-weight:900;color:#ffd875;margin-bottom:3px;">🎓 初次遊玩強烈推薦｜劇本 00（${tutSc.code}）</div>
             <div style="font-family:'Songti TC',serif;font-size:17px;font-weight:900;color:#fff7e6;margin-bottom:4px;">${tutSc.title}</div>
-            <div style="font-size:12.5px;color:#eadbc1;line-height:1.45;">一步一步互動高亮指引：親手學會無方向 15 根情報木條、雙端時間推移拔木條（跨河擲 1d6 MP）、四色 10mm 真實兵力木塊與三區梯隊山地野戰板！</div>
+            <div style="font-size:12.5px;color:#eadbc1;line-height:1.45;">一步一步互動高亮指引：親手學會無方向 15 根情報木條、v3.4 高度變化／山峰／道路 0.5 MP 與無橋跨河 1d6、四色 10mm 兵力木塊與三區梯隊野戰板！</div>
           </div>
           <button class="btn-tutorial" style="padding:10px 16px;font-size:14px;flex-shrink:0;">▶ 立即開始教學</button>
         </div>`
@@ -3492,7 +3547,7 @@
     openModal(
       `
       <div class="modal-hdr">
-        <h2>《四渡赤水》v3.3 核心規則與觸控速查</h2>
+        <h2>《四渡赤水》v3.4 核心規則與觸控速查</h2>
         <button class="btn-outline" id="mClose">關閉</button>
       </div>
       <div class="modal-body" style="line-height:1.62;font-size:13.5px;">
@@ -3502,14 +3557,21 @@
 
         <h3 style="color:#a6221a;margin-bottom:5px;">一、鋪設軌跡（1. 行軍佈勢）＝ 橡皮筋預覽虛線、拖動改彎（≤15格），免花 MP！</h3>
         <p style="margin-bottom:10px;">▪ <b>收束點（圓柱，算 0 段）</b>代表位置完全確定的部隊；<b>行軍軌跡（1～15 根無方向雙端編號木條）</b>代表敵我情報不確定的可能行蹤線。<br/>
-        ▪ 執行<b>【1. 行軍佈勢】</b>時：先點選終點格畫出<b>預覽虛線</b>（場上既有木條與圓柱會即時讓道），可<b>按住虛線任一格拖動改彎</b>或切換另一端同時延伸（上限 15 格），點擊確認才正式鋪上木條，<b>完全不消耗 MP、跨河鋪設也不擲骰</b>，結束後保留主動權！</p>
+        ▪ 執行<b>【1. 行軍佈勢】</b>時：先點選終點格畫出<b>預覽虛線</b>（場上既有木條與圓柱會即時讓道），可<b>按住虛線任一格拖動改彎</b>或切換另一端同時延伸（上限 15 格），點擊確認才正式鋪上木條，<b>完全不消耗 MP</b>，結束後保留主動權！<br/>
+        ▪ <b>江 vs 河跨越鐵律</b>：<b>6 條大江（金沙江／長江／烏江／北盤江／岷江／沱江／嘉陵江）嚴禁無橋跨越，必須藉由橋或渡口通行</b>（★突圍渡口須紅方先奪船）；唯獨<b>赤水河</b>允許從無橋河段強行涉水跨河。</p>
 
         <h3 style="color:#1a4888;margin-bottom:5px;">二、國軍五城機場（✈ 空偵／空襲 ≤3格）＆ 雙方圖板【偵察兵（🔭 斥候）】</h3>
         <p style="margin-bottom:10px;">▪ <b>國軍 5 座常設機場</b>（<b>1602 重慶、1610 貴陽、0515 昆明、1304 瀘州、1104 宜賓</b>，印有飛機圓章）：未被紅軍圓柱單獨占領時，國軍可對 <b>≤ 3 格</b>非山霧紅軍執行<b>【7. 空偵／空襲】</b>——選<b>空軍偵察</b>（2d6+機場修正 ≥ 7 掛情報，結尾 SI）或<b>空襲轟炸</b>（查《空襲表》，結尾 VforI），並提供同格+3／1格+2／2-3格+1 空援。<br/>
         ▪ <b>雙方圖板偵察兵（8. 派出偵察兵）</b>：紅方配 3～4 枚、國方配 2～3 枚。可放於距己方縱隊 <b>≤ 2 格</b>（無敵圓柱）之格位：<b>放入敵木條格或敵鋪軌經過立即掛上「情報」標記</b>，且我方於同格搜索／圍殲 <b>+1</b>！（每波主動權首次派往空地佈哨<b>保留主動權</b>；當場偵破敵軌或連派則觸發 SI；敵方收束點圓柱落腳該格即驅逐回預備區可再次派遣）。</p>
 
-        <h3 style="color:#1a4888;margin-bottom:5px;">三、移動力（MP）＝ 時間推移（移除軌跡木條）的預算！</h3>
-        <p style="margin-bottom:10px;">▪ 在<b>【2. 休整收攏】</b>或搜索／圍殲後執行<b>時間推移（移除軌跡）</b>時，才花費 MP 從<b>任意一端（或兩端交替）</b>拔除木條（無公路上山 <b>2 MP</b>；平地／下山／公路／黑木條 <b>1 MP</b>）。未跨河用四色木塊固定 MP；<b>跨河一律改擲純 1d6（1～6 MP）</b>！拔光剩 0 根時可自選任一剛拔除格放置收束點圓柱。</p>
+        <h3 style="color:#1a4888;margin-bottom:5px;">三、v3.4 移動力（MP）＝ 時間推移（移除軌跡木條）與過橋／無橋跨河新規！</h3>
+        <p style="margin-bottom:10px;">▪ 在<b>【2. 休整收攏】</b>或搜索／圍殲後執行<b>時間推移（移除軌跡）</b>時，才花費 MP 從<b>任意一端（或兩端交替）</b>拔除木條；拔光剩 0 根時可自選任一剛拔除格放置收束點圓柱。<br/>
+        ▪ <b>可用 MP 來源</b>：未跨河或僅經由<b>橋樑／渡口</b>跨江河，使用四色木塊固定 MP；唯有軌跡涉過<b>無橋／無渡口的赤水河段</b>，才改擲純 <b>1d6（1～6 MP）</b>！<br/>
+        ▪ <b>單步拔除消耗（完全對稱、不分上下山）</b>：<br/>
+        　① <b>過橋／渡口</b>（相鄰格邊為橋或渡口）：固定 <b>1 MP</b>（取代其他地形費率，且免擲 1d6）。<br/>
+        　② <b>高度變化（兩格高程不同）或標示山峰格（L4–L7）</b>：無公路 <b>2 MP</b>（黑木條游擊 1 MP）、<b>沿道路 1 MP</b>。<br/>
+        　③ <b>同高度非山峰格（L0–L3）</b>：無公路 <b>1 MP</b>、<b>沿道路 0.5 MP</b>（每 1 MP 可拔 2 根木條！）。<br/>
+        　※ <b>沿道路判定</b>：拔除格與相鄰保留木條之間有公路線穿過共同格邊即算沿路；拔最後第 1 根轉圓柱時，該格內有公路即算沿路。</p>
 
         <h3 style="color:#8c1d15;margin-bottom:5px;">四、四色 10mm 木塊真實兵力規模與【梯隊分堆制】山地野戰</h3>
         <p style="margin-bottom:10px;">▪ <b>黑木塊＝300人/顆</b>（游擊隊，1–2塊7MP／3–4塊6MP）｜<b>紅木塊＝1,000人/顆</b>（主力團，1–2塊7MP／3–4塊6MP／5–6塊5MP／7–9塊4MP／10–12塊3MP）｜<b>白木塊＝2,500人/顆</b>（軍閥，1–2塊5MP／3–4塊4MP／5–9塊3MP／10–12塊2MP）｜<b>藍木塊＝3,000人/顆</b>（中央軍，1–4塊4MP／5–6塊3MP／7–12塊2MP，極遠/遠距火力+1）。<br/>

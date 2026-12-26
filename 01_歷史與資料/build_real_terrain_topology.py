@@ -188,10 +188,13 @@ def main():
     }
     for r in rivers_raw:
         f_set = {tuple(sorted(f["pair"])) for f in r["ferries"]}
-        imp_list = [
+        is_fordable_river = proto.river_tier(r["name"]) == "he"  # 赤水河 (河) allows unbridged fording (triggers 1d6); all 6 江 strictly prohibit non-ferry crossings!
+        raw_non_ferry = [
             list(hp) for _ve, hp in r["edge_pairs"]
             if tuple(sorted(hp)) in impassable and tuple(sorted(hp)) not in f_set
         ]
+        imp_list = [] if is_fordable_river else raw_non_ferry
+        unbridged_list = raw_non_ferry if is_fordable_river else []
         f_out = []
         for f in r["ferries"]:
             f_out.append({
@@ -202,8 +205,11 @@ def main():
             })
         rivers_out.append({
             "name": r["name"],
+            "tier": proto.river_tier(r["name"]),
+            "can_ford_unbridged": is_fordable_river,
             "is_major": r["is_major"],
             "impassable_edges": imp_list,
+            "unbridged_river_edges": unbridged_list,
             "ferries": f_out,
         })
 
@@ -232,6 +238,7 @@ def main():
                 "airbase": bool(h["air"]),
                 "is_pass": bool(h["pass"]),
                 "highway": hid in hw_hex_set,
+                "is_peak": lv >= 4,
                 "basin_exposed": lv == 0,
                 "kmt_offroad_slow": (lv >= 4) and (hid not in hw_hex_set),
                 "permanent_fog": (lv >= 5) and (not bool(h["air"])),
