@@ -3214,8 +3214,22 @@
     let bodyHtml = "";
     if (!UI.specCollapsed) {
       if (!c) {
+        const dirBarHtml =
+          st.directives && st.scenarioNum >= 1
+            ? (() => {
+                const ev = ENG.evaluateDirectives();
+                return `<div class="spec-dir-bar">
+                  <span>🎲 <b>本局額外目標：</b></span>
+                  <span>🔴【${st.directives.red.title}】${st.directives.red.desc}${ev.redDone ? " <b>✓</b>" : ""}</span>
+                  <span>｜</span>
+                  <span>🔵【${st.directives.kmt.title}】${st.directives.kmt.desc}${ev.kmtDone ? " <b>✓</b>" : ""}</span>
+                </div>`;
+              })()
+            : "";
+
         bodyHtml = `
           <div class="spec-body">
+            ${dirBarHtml}
             <div class="spec-block spec-block-choice">
               <span class="spec-lbl">【觀戰準備就緒】</span>
               本局由<b>紅軍智慧指揮部</b>與<b>國軍智慧指揮部</b>自動對弈。點擊下方<b>${
@@ -3300,8 +3314,22 @@
               </div>`
             : "";
 
+        const dirBarHtml =
+          st.directives && st.scenarioNum >= 1
+            ? (() => {
+                const ev = ENG.evaluateDirectives();
+                return `<div class="spec-dir-bar">
+                  <span>🎲 <b>本局額外目標：</b></span>
+                  <span>🔴【${st.directives.red.title}】${st.directives.red.desc}${ev.redDone ? " <b>✓</b>" : ""}</span>
+                  <span>｜</span>
+                  <span>🔵【${st.directives.kmt.title}】${st.directives.kmt.desc}${ev.kmtDone ? " <b>✓</b>" : ""}</span>
+                </div>`;
+              })()
+            : "";
+
         bodyHtml = `
           <div class="spec-body">
+            ${dirBarHtml}
             <div class="spec-block spec-block-choice">
               <span class="spec-lbl">【行動選擇】</span>${c.actionChoice}
             </div>
@@ -3431,6 +3459,16 @@
             ? st.markers.recruitedTowns && st.markers.recruitedTowns.has(h.id)
               ? "<br/>▪ <span style='color:#776855;'>🚩 本城鎮本局已完成過擴紅籌糧／保安團整補</span>"
               : "<br/>▪ <b style='color:#2c6b36;'>🚩【可擴紅／整補城鎮】</b>：無敵軍同格時，任一方收束點可於「3.整編」徵補 <b>＋1 顆木塊</b>（每鎮每局限 1 次，觸發奪權）"
+            : ""
+        }
+        ${
+          st.directives && st.directives.red && st.directives.red.hexId === h.id
+            ? `<br/>▪ <b style='color:#a6221a;'>🎲【紅方本局戰區任務目標】</b>${st.directives.red.title}：${st.directives.red.desc}（＋3 分）`
+            : ""
+        }
+        ${
+          st.directives && st.directives.kmt && st.directives.kmt.hexId === h.id
+            ? `<br/>▪ <b style='color:#1a4888;'>🎲【國方本局戰區任務目標】</b>${st.directives.kmt.title}：${st.directives.kmt.desc}（－3 分）`
             : ""
         }
         ${
@@ -4258,9 +4296,25 @@
         </div>`
       : "";
 
+    const dirEval = ENG.evaluateDirectives();
+    const dirHtml = st.directives
+      ? `
+        <div style="background:#f5ecd8;border:1.5px solid #c79a43;border-radius:8px;padding:9px 11px;margin-bottom:11px;font-size:12.6px;line-height:1.5;">
+          <div style="font-weight:900;color:#7a4b0b;margin-bottom:4px;">🎲 本局開放戰場額外動態任務（每次開局隨機抽取・打破單一路線！）</div>
+          <div>🔴 <b>紅方【${st.directives.red.title}】</b>：${st.directives.red.desc}（<b>＋3 分</b>${
+          dirEval.redDone ? "｜<b style='color:#1e6b34;'>✓ 已達成</b>" : ""
+        }）</div>
+          <div>🔵 <b>國方【${st.directives.kmt.title}】</b>：${st.directives.kmt.desc}（<b>－3 分</b>${
+          dirEval.kmtDone ? "｜<b style='color:#1a4888;'>✓ 已達成</b>" : ""
+        }）</div>
+          <div style="font-size:11.6px;color:#5d4c37;margin-top:3px;">※ 另加全圖通用計分：紅軍奇襲攻佔五大機場重鎮每城 ＋3 分、擴紅＋浮橋每 2 項 ＋1 分（上限 ＋2）；國軍場上每維持 2 座完好碉堡 －1 分（上限 －3）。</div>
+        </div>`
+      : "";
+
     const objHtml =
       sc.redObjective && sc.kmtObjective
         ? `
+        ${dirHtml}
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;margin-bottom:11px;">
           <div style="background:#fdf1ee;border-left:4px solid #a6221a;padding:8px 10px;border-radius:4px;">
             <b style="color:#a6221a;">🔴 紅方作戰目標（追求高正分 +分）</b><br/>${sc.redObjective.replace(/\*\*/g, "").replace(/\x60/g, "")}
@@ -4488,11 +4542,11 @@
           </p>
 
           <div class="preset-row">
-            <button class="btn-outline preset-chip" data-preset="asym_mcts_rule">⚔ 紅樹搜索 對 國規則（異質預設）</button>
-            <button class="btn-outline preset-chip" data-preset="asym_rule_mcts">🛡 紅規則 對 國樹搜索</button>
+            <button class="btn-outline preset-chip" data-preset="asym_mcts_rule">⚔ 紅樹搜索 對 國規則（隨機流派預設）</button>
+            <button class="btn-outline preset-chip" data-preset="asym_rule_mcts">🛡 紅規則 對 國樹搜索（隨機流派）</button>
             <button class="btn-outline preset-chip" data-preset="both_mcts">🧠 雙邊樹搜索深度對決</button>
             <button class="btn-outline preset-chip" data-preset="dual_llm">✨ 雙核雙模型（紅霓虹 對 國閃電）</button>
-            <button class="btn-outline preset-chip" data-preset="both_free">⚡ 雙邊自由流派（極速）</button>
+            <button class="btn-outline preset-chip" data-preset="both_free">🎲 雙邊隨機流派（極速）</button>
           </div>
 
           <div class="dual-brain-grid">
@@ -4505,6 +4559,7 @@
               <div class="cfg-row">
                 <label for="cfgRedStyle">兵法流派：</label>
                 <select id="cfgRedStyle" class="cfg-select">
+                  <option value="random" ${cur.redStyle === "random" ? "selected" : ""}>🎲 每局隨機抽派（每戰不重樣・推薦）</option>
                   <option value="maneuver" ${cur.redStyle === "maneuver" ? "selected" : ""}>穿插游擊派（善分兵・架浮橋・二局破密）</option>
                   <option value="aggressive" ${cur.redStyle === "aggressive" ? "selected" : ""}>銳進猛攻派（勇於圍殲孤敵・強勢突圍）</option>
                   <option value="elusive" ${cur.redStyle === "elusive" ? "selected" : ""}>幽靈迷霧派（護中樞・甩情報・城鎮擴紅）</option>
@@ -4536,6 +4591,7 @@
               <div class="cfg-row">
                 <label for="cfgKmtStyle">兵法流派：</label>
                 <select id="cfgKmtStyle" class="cfg-select">
+                  <option value="random" ${cur.kmtStyle === "random" ? "selected" : ""}>🎲 每局隨機抽派（每戰不重樣・推薦）</option>
                   <option value="fortress" ${cur.kmtStyle === "fortress" ? "selected" : ""}>碉堡圍剿派（搶修碉堡・空偵鎖定・分兵封渡）</option>
                   <option value="blitz" ${cur.kmtStyle === "blitz" ? "selected" : ""}>中央急進派（重兵急追・分兵包抄・猛打圍殲）</option>
                   <option value="cautious" ${cur.kmtStyle === "cautious" ? "selected" : ""}>穩守保境派（固守省城重鎮・築碉・保安團整補）</option>
@@ -4651,30 +4707,30 @@
           if (p === "asym_mcts_rule") {
             next.redTier = "mcts";
             next.kmtTier = "heuristic";
-            next.redStyle = "maneuver";
-            next.kmtStyle = "fortress";
+            next.redStyle = "random";
+            next.kmtStyle = "random";
           } else if (p === "asym_rule_mcts") {
             next.redTier = "heuristic";
             next.kmtTier = "mcts";
-            next.redStyle = "elusive";
-            next.kmtStyle = "blitz";
+            next.redStyle = "random";
+            next.kmtStyle = "random";
           } else if (p === "both_mcts") {
             next.redTier = "mcts";
             next.kmtTier = "mcts";
-            next.redStyle = "maneuver";
-            next.kmtStyle = "fortress";
+            next.redStyle = "random";
+            next.kmtStyle = "random";
           } else if (p === "dual_llm") {
             next.redTier = "hybrid";
             next.kmtTier = "hybrid";
             next.redModel = "gemini-4-neon";
             next.kmtModel = "gemini-3.8-flash";
-            next.redStyle = "maneuver";
-            next.kmtStyle = "blitz";
+            next.redStyle = "random";
+            next.kmtStyle = "random";
           } else if (p === "both_free") {
             next.redTier = "heuristic";
             next.kmtTier = "heuristic";
-            next.redStyle = "maneuver";
-            next.kmtStyle = "fortress";
+            next.redStyle = "random";
+            next.kmtStyle = "random";
           }
           renderCfgModal(next);
         };
@@ -4851,7 +4907,7 @@
 
     if (!UI.balanceData && typeof fetch === "function") {
       renderLab("正在讀取 1,200 局基準平衡報告…");
-      fetch("balance_baseline.json?v=5.1")
+      fetch("balance_baseline.json?v=5.2")
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
           if (data && Array.isArray(data.scenarios)) {

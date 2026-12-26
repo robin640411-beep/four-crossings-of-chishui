@@ -2296,3 +2296,15 @@ body.tut-modal-open .modal-card {
   color: #f9e4b4;
   white-space: nowrap;
 }
+.spec-dir-bar {
+  background: rgba(215, 165, 73, 0.14);
+  border: 1px solid rgba(235, 208, 150, 0.35);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 11.2px;
+  line-height: 1.45;
+  color: #f8e9c6;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}

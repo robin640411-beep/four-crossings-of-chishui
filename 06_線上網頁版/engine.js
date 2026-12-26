@@ -381,6 +381,8 @@
           pontoonsBuilt: 0,
           pillboxesBuilt: 0,
           townRecruits: 0,
+          townRecruitsRed: 0,
+          townRecruitsKmt: 0,
           erjuRefreshes: 0,
           erjuUsed: 0,
           warlordMutinies: 0,
@@ -413,7 +415,11 @@
         commentaryHistory: [],
         _pendingCommentary: null,
         _silentBatch: false,
+        directives: null,
+        matchDoctrines: { red: "maneuver", kmt: "fortress" },
       };
+
+      this.initMatchDoctrinesAndDirectives();
 
       const modeLabel =
         mode === "spectator"
@@ -432,8 +438,171 @@
           this.state.initiative === "red" ? "紅方" : "國方"
         }</b>`
       );
+      if (this.state.directives) {
+        const dR = this.state.directives.red;
+        const dK = this.state.directives.kmt;
+        this.log(
+          "動態戰區任務",
+          this.state.initiative,
+          `<b>🎲 本局開放戰場額外目標：</b>🔴 紅方【${dR.title}】${dR.desc}（<b>＋3 分</b>）｜🔵 國方【${dK.title}】${dK.desc}（<b>－3 分</b>）｜流派：紅<b>${this.getDoctrineLabel(
+            "red"
+          )}</b> 對 國<b>${this.getDoctrineLabel("kmt")}</b>`
+        );
+      }
       this.emit();
       return this.state;
+    }
+
+    initMatchDoctrinesAndDirectives() {
+      const st = this.state;
+      if (!st) return;
+      const redPool = ["maneuver", "aggressive", "elusive"];
+      const kmtPool = ["fortress", "blitz", "cautious"];
+      const cfgRed =
+        typeof window !== "undefined" && window.ChishuiCommander && typeof window.ChishuiCommander.getConfiguredStyle === "function"
+          ? window.ChishuiCommander.getConfiguredStyle("red")
+          : "random";
+      const cfgKmt =
+        typeof window !== "undefined" && window.ChishuiCommander && typeof window.ChishuiCommander.getConfiguredStyle === "function"
+          ? window.ChishuiCommander.getConfiguredStyle("kmt")
+          : "random";
+      st.matchDoctrines = {
+        red: cfgRed === "random" ? redPool[Math.floor(Math.random() * redPool.length)] : cfgRed,
+        kmt: cfgKmt === "random" ? kmtPool[Math.floor(Math.random() * kmtPool.length)] : cfgKmt,
+      };
+      if (st.scenarioNum === 0) {
+        st.directives = null;
+        return;
+      }
+
+      const redTFs = st.tfs.filter((t) => !t.offmap && t.side === "red" && t.hexes.length > 0);
+      const kmtTFs = st.tfs.filter((t) => !t.offmap && t.side === "kmt" && t.hexes.length > 0);
+      const avgXY = (list) => {
+        const pts = list.flatMap((t) => t.hexes.map((h) => HEXES[h]).filter(Boolean));
+        if (pts.length === 0) return { x: 5000, y: 3500 };
+        return {
+          x: pts.reduce((s, p) => s + p.x, 0) / pts.length,
+          y: pts.reduce((s, p) => s + p.y, 0) / pts.length,
+        };
+      };
+      const redC = avgXY(redTFs);
+      const kmtC = avgXY(kmtTFs);
+      const midC = { x: (redC.x + kmtC.x) / 2, y: (redC.y + kmtC.y) / 2 };
+      const distPx = (h, c) => Math.hypot(h.x - c.x, h.y - c.y) / 413.4;
+
+      const redStartSt = new Set(redTFs.filter((t) => t.isStation).map((t) => t.hexes[0]));
+      const kmtStartSt = new Set(kmtTFs.filter((t) => t.isStation).map((t) => t.hexes[0]));
+      const primaryGoals = new Set([...(st.scenario.structured.goalCities || []), ...(st.scenario.structured.breakoutHexes || [])]);
+
+      const pickRegionalHex = (center, minD, maxD, avoidSet) => {
+        const cands = Object.values(HEXES).filter((h) => {
+          if (!h.name && !h.city && !h.pass) return false;
+          if (avoidSet.has(h.id)) return false;
+          const d = distPx(h, center);
+          return d >= minD && d <= maxD;
+        });
+        const nonPrimary = cands.filter((h) => !primaryGoals.has(h.id));
+        const pool = nonPrimary.length >= 2 ? nonPrimary : cands;
+        if (pool.length === 0) return null;
+        return pool[Math.floor(Math.random() * pool.length)];
+      };
+
+      // Build 4 diverse Red Secondary Directives
+      const redOpts = [];
+      const rFlank = pickRegionalHex(redC, 3, 7, redStartSt);
+      if (rFlank) {
+        redOpts.push({
+          type: "flank_town",
+          hexId: rFlank.id,
+          title: "側翼奇襲要鎮",
+          desc: `以收束點單獨控制 ${hexLabel(rFlank.id)}`,
+        });
+      }
+      const rDeep = pickRegionalHex(kmtC, 2, 6, redStartSt);
+      if (rDeep && (!rFlank || rDeep.id !== rFlank.id)) {
+        redOpts.push({
+          type: "deep_raid",
+          hexId: rDeep.id,
+          title: "穿插敵後樞紐",
+          desc: `縱隊滲透進駐或觸及 ${hexLabel(rDeep.id)}`,
+        });
+      }
+      redOpts.push({
+        type: "annihilate",
+        hexId: null,
+        title: "運動殲敵重創",
+        desc: `累計拔除國軍 ≥ 4 顆木塊或擊潰 1 支敵縱隊`,
+      });
+      redOpts.push({
+        type: "expand_base",
+        hexId: null,
+        title: "擴紅建根據地",
+        desc: `完成 ≥ 2 次城鎮擴紅籌糧（或 1 次擴紅＋架設臨時浮橋）`,
+      });
+
+      // Build 4 diverse KMT Secondary Directives
+      const kmtOpts = [];
+      const kChoke = pickRegionalHex(midC, 2, 6, kmtStartSt);
+      if (kChoke) {
+        kmtOpts.push({
+          type: "intercept_pass",
+          hexId: kChoke.id,
+          title: "搶卡戰略咽喉",
+          desc: `以收束點單獨控制 ${hexLabel(kChoke.id)}`,
+        });
+      }
+      kmtOpts.push({
+        type: "fortress_line",
+        hexId: null,
+        title: "構築碉堡封鎖線",
+        desc: `場上同時維持 ≥ 2 座完好國軍碉堡群`,
+      });
+      kmtOpts.push({
+        type: "bleed_red",
+        hexId: null,
+        title: "重創紅軍主力",
+        desc: `累計拔除紅軍 ≥ 4 顆木塊或擊潰 1 支紅軍縱隊`,
+      });
+      kmtOpts.push({
+        type: "garrison_recruit",
+        hexId: null,
+        title: "整補鞏固防區",
+        desc: `完成 ≥ 1 次保安團整補且場上維持 ≥ 1 座完好碉堡`,
+      });
+
+      st.directives = {
+        red: redOpts[Math.floor(Math.random() * redOpts.length)],
+        kmt: kmtOpts[Math.floor(Math.random() * kmtOpts.length)],
+      };
+    }
+
+    evaluateDirectives() {
+      const st = this.state;
+      if (!st || !st.directives) return { redDone: false, kmtDone: false };
+      const controlsStation = (side, hid) =>
+        st.tfs.some((t) => !t.offmap && !t.eliminated && t.side === side && this.isStation(t) && t.hexes[0] === hid) &&
+        !st.tfs.some((t) => !t.offmap && !t.eliminated && t.side !== side && t.hexes.includes(hid));
+      const redActive = st.tfs.filter((t) => !t.offmap && !t.eliminated && !t.completed && t.side === "red");
+
+      const dR = st.directives.red;
+      let redDone = false;
+      if (dR.type === "flank_town") redDone = controlsStation("red", dR.hexId);
+      else if (dR.type === "deep_raid") redDone = redActive.some((t) => t.hexes.includes(dR.hexId));
+      else if (dR.type === "annihilate") redDone = st.stats.kmtCubesLost >= 4 || st.stats.kmtEliminated >= 1;
+      else if (dR.type === "expand_base") {
+        redDone = (st.stats.townRecruitsRed || 0) >= 2 || ((st.stats.townRecruitsRed || 0) >= 1 && (st.stats.pontoonsBuilt || 0) >= 1);
+      }
+
+      const dK = st.directives.kmt;
+      let kmtDone = false;
+      if (dK.type === "intercept_pass") kmtDone = controlsStation("kmt", dK.hexId);
+      else if (dK.type === "fortress_line") kmtDone = (st.markers.pillboxes ? st.markers.pillboxes.size : 0) >= 2;
+      else if (dK.type === "bleed_red") kmtDone = st.stats.redCubesLost >= 4 || st.stats.redEliminated >= 1;
+      else if (dK.type === "garrison_recruit") {
+        kmtDone = (st.stats.townRecruitsKmt || 0) >= 1 && (st.markers.pillboxes ? st.markers.pillboxes.size : 0) >= 1;
+      }
+
+      return { redDone, kmtDone };
     }
 
     setPlayMode(mode, chosenSide = null) {
@@ -2356,6 +2525,8 @@
       this.state.markers.recruitedTowns.add(hid);
       this.state.actionCount++;
       this.state.stats.townRecruits++;
+      if (tf.side === "red") this.state.stats.townRecruitsRed = (this.state.stats.townRecruitsRed || 0) + 1;
+      else this.state.stats.townRecruitsKmt = (this.state.stats.townRecruitsKmt || 0) + 1;
       const tag = tf.side === "red" ? "擴紅籌糧" : "保安團整補";
       const desc =
         tf.side === "red"
@@ -5647,8 +5818,12 @@
     }
 
     getSideDoctrine(side) {
-      if (typeof window !== "undefined" && window.ChishuiCommander && typeof window.ChishuiCommander.getSideStyle === "function") {
-        return window.ChishuiCommander.getSideStyle(side);
+      if (typeof window !== "undefined" && window.ChishuiCommander && typeof window.ChishuiCommander.getConfiguredStyle === "function") {
+        const cfg = window.ChishuiCommander.getConfiguredStyle(side);
+        if (cfg && cfg !== "random") return cfg;
+      }
+      if (this.state && this.state.matchDoctrines && this.state.matchDoctrines[side]) {
+        return this.state.matchDoctrines[side];
       }
       return side === "red" ? "maneuver" : "fortress";
     }
@@ -5667,15 +5842,16 @@
 
     /**
      * Softmax temperature selector so the AI is NEVER rigidly scripted:
-     * - Clearly dominant golden plays (> 5.5 pts ahead) still fire decisively.
-     * - Competing good tactical options are weighed organically by utility + doctrine + temperature!
+     * - Clearly dominant golden plays still fire decisively.
+     * - Competing good tactical options (and opening variations!) are weighed organically by utility + doctrine + temperature!
      */
-    pickWeightedAction(pool, temp = 2.6) {
+    pickWeightedAction(pool, temp = 2.8) {
       if (!Array.isArray(pool) || pool.length === 0) return null;
       pool.sort((a, b) => b.score - a.score);
       if (pool.length === 1) return pool[0];
       const top = pool[0].score;
-      const viable = pool.filter((x) => x.score >= top - 5.5).slice(0, 5);
+      const spread = temp >= 3.5 ? 7.5 : 6.0;
+      const viable = pool.filter((x) => x.score >= top - spread).slice(0, 6);
       if (viable.length === 1) return viable[0];
       const weights = viable.map((x) => Math.exp((x.score - top) / Math.max(0.8, temp)));
       const sumW = weights.reduce((s, w) => s + w, 0);
@@ -5693,12 +5869,15 @@
       const keeps = st.aiConsecutiveKeeps || 0;
       const doc = this.getSideDoctrine("kmt"); // "fortress" | "blitz" | "cautious"
       const docLbl = this.getDoctrineLabel("kmt", doc);
+      const kDir = st.directives && st.directives.kmt;
       const docBias = {
-        kill: doc === "blitz" ? 4.5 : doc === "cautious" ? -1.0 : 1.0,
-        pillbox: doc === "fortress" ? 5.2 : doc === "cautious" ? 4.2 : 0.8,
-        recruit: doc === "cautious" ? 4.0 : doc === "fortress" ? 2.5 : 0.8,
+        kill: (doc === "blitz" ? 4.5 : doc === "cautious" ? -1.0 : 1.0) + (kDir && kDir.type === "bleed_red" ? 3.5 : 0),
+        pillbox:
+          (doc === "fortress" ? 5.2 : doc === "cautious" ? 4.2 : 0.8) +
+          (kDir && (kDir.type === "fortress_line" || kDir.type === "garrison_recruit") ? 4.0 : 0),
+        recruit: (doc === "cautious" ? 4.0 : doc === "fortress" ? 2.5 : 0.8) + (kDir && kDir.type === "garrison_recruit" ? 4.0 : 0),
         split: doc === "blitz" ? 3.5 : doc === "fortress" ? 2.8 : 1.2,
-        sweep: doc === "blitz" ? 4.0 : doc === "fortress" ? 1.5 : 0.5,
+        sweep: (doc === "blitz" ? 4.0 : doc === "fortress" ? 1.5 : 0.5) + (kDir && kDir.type === "bleed_red" ? 2.5 : 0),
         air: doc === "fortress" ? 2.5 : doc === "blitz" ? 2.0 : 1.5,
         scout: doc === "fortress" ? 2.8 : doc === "cautious" ? 2.5 : 1.2,
       };
@@ -6067,28 +6246,38 @@
         });
       }
 
-      // Option 10: Flexible Multi-Column Intercept / Cut-Off Plotting (up to 2 distinct movers!)
+      // Option 10: Flexible Multi-Column / Multi-Axis Intercept, Directive Capture & Flanking Cut-Off!
       if (keeps < 3 && pair) {
         const movers = [...kmtTFs]
           .filter((k) => this.getStickCount(k) <= 11)
           .sort((a, b) => this.getStickCount(a) - this.getStickCount(b));
         const brkGoals = st.scenario.structured.breakoutHexes || st.scenario.structured.goalCities || [];
+        const altTargets = [];
+        if (kDir && kDir.hexId) altTargets.push({ hex: kDir.hexId, desc: `搶卡本局戰區任務咽喉 ${hexLabel(kDir.hexId)}`, bonus: 2.5 });
+        if (brkGoals.length > 0) altTargets.push({ hex: brkGoals[0], desc: `搶先卡死戰略要衝 ${hexLabel(brkGoals[0])}`, bonus: 0.6 });
+        if (redTFs.length > 1) {
+          const altR = redTFs[Math.floor(Math.random() * redTFs.length)];
+          const altRh = altR.hexes[altR.hexes.length - 1];
+          altTargets.push({ hex: altRh, desc: `分兵抄襲側翼【${altR.name}】`, bonus: 0.4 });
+        }
+
         let addedPlots = 0;
         for (const mover of movers) {
-          if (addedPlots >= 2) break;
-          // Alternate between direct pursuit (pair.ph) and blocking Red's breakout/city objective!
+          if (addedPlots >= 3) break;
           let targetHex = pair.ph;
           let tagDesc = `追擊紅軍【${pair.p.name}】`;
-          if (addedPlots === 1 && brkGoals.length > 0 && !mover.hexes.includes(brkGoals[0])) {
-            targetHex = brkGoals[0];
-            tagDesc = `搶先卡死戰略要衝 ${hexLabel(targetHex)}`;
+          let extraB = 0;
+          if (addedPlots > 0 && altTargets[addedPlots - 1] && !mover.hexes.includes(altTargets[addedPlots - 1].hex)) {
+            targetHex = altTargets[addedPlots - 1].hex;
+            tagDesc = altTargets[addedPlots - 1].desc;
+            extraB = altTargets[addedPlots - 1].bonus;
           }
           if (mover.hexes.includes(targetHex)) continue;
           const m = mover;
           const th = targetHex;
           const td = tagDesc;
           pool.push({
-            score: 14.2 - addedPlots * 0.8 + (this.isStation(m) ? 1.5 : 0) + (doc === "blitz" ? 2.0 : 0),
+            score: 14.4 + extraB - addedPlots * 0.5 + (this.isStation(m) ? 1.5 : 0) + (doc === "blitz" ? 2.0 : 0),
             run: () => {
               if (this.aiPlotTrajectoryToward(m, th, false, Math.min(7, 15 - this.getStickCount(m)))) {
                 this.setStepCommentary({
@@ -6108,9 +6297,9 @@
         }
       }
 
-      // Execute chosen dynamic action from the pool!
+      // Execute chosen dynamic action from the pool (higher opening temperature so Turn 1-3 never feel fixed!)
       if (pool.length > 0) {
-        const picked = this.pickWeightedAction(pool, 2.8);
+        const picked = this.pickWeightedAction(pool, st.handoverCount < 2 ? 3.8 : 2.9);
         if (picked && picked.run() !== false) return;
         for (const alt of pool) {
           if (alt !== picked && alt.run() !== false) return;
@@ -6154,11 +6343,12 @@
       const goalCities = scStruct.goalCities || [];
       const doc = this.getSideDoctrine("red"); // "maneuver" | "aggressive" | "elusive"
       const docLbl = this.getDoctrineLabel("red", doc);
+      const rDir = st.directives && st.directives.red;
       const docBias = {
-        engage: doc === "aggressive" ? 5.5 : doc === "elusive" ? -2.5 : 1.5,
+        engage: (doc === "aggressive" ? 5.5 : doc === "elusive" ? -2.5 : 1.5) + (rDir && rDir.type === "annihilate" ? 3.5 : 0),
         split: doc === "maneuver" ? 4.5 : doc === "elusive" ? 2.5 : 1.5,
-        pontoon: doc === "maneuver" ? 4.0 : doc === "elusive" ? 2.5 : 2.0,
-        recruit: doc === "elusive" ? 3.5 : doc === "maneuver" ? 2.8 : 1.5,
+        pontoon: (doc === "maneuver" ? 4.0 : doc === "elusive" ? 2.5 : 2.0) + (rDir && rDir.type === "expand_base" ? 3.0 : 0),
+        recruit: (doc === "elusive" ? 3.5 : doc === "maneuver" ? 2.8 : 1.5) + (rDir && rDir.type === "expand_base" ? 4.2 : 0),
         erju: doc === "maneuver" ? 3.0 : doc === "elusive" ? 3.5 : 2.0,
         shed: doc === "elusive" ? 4.5 : doc === "maneuver" ? 1.5 : -1.0,
       };
@@ -6166,6 +6356,7 @@
       const pickRedGoalsFor = (tf) => {
         const out = [];
         if (tf.hasBaggage && !st.zhaxiDone) out.push("1206");
+        if (rDir && rDir.hexId && !tf.isHQ) out.push(rDir.hexId);
         if (st.markers.rv.size > 0 && (scNum === 1 || scNum === 3 || scNum === 5 || scNum === 9)) {
           const rvArr = [...st.markers.rv].sort(
             (a, b) => hexGridDistance(tf.hexes[tf.hexes.length - 1], a) - hexGridDistance(tf.hexes[tf.hexes.length - 1], b)
@@ -6189,6 +6380,7 @@
           }
         }
         const poolH = [...breakouts, ...goalCities];
+        if (rDir && rDir.hexId) poolH.push(rDir.hexId);
         if (poolH.length === 0) poolH.push("1708");
         poolH.sort((a, b) => hexGridDistance(tf.hexes[tf.hexes.length - 1], a) - hexGridDistance(tf.hexes[tf.hexes.length - 1], b));
         for (const h of poolH) if (!out.includes(h)) out.push(h);
@@ -6255,46 +6447,67 @@
         }
       }
 
-      // Red HQ Emergency Evasion if sitting exposed under KMT airbases or nearby pursuit
+      // Dynamic Tactical Utility Pool for Red!
+      const pool = [];
+
+      // Option 0 (Multi-Direction, Non-Rigid!): Red HQ Evasion enters the dynamic pool with 4 directional escape choices!
       const hq = redTFs.find((r) => r.isHQ);
       if (hq && this.isStation(hq) && keeps < 3) {
         const curH = hq.hexes[0];
-        const kmtNear = kmtTFs.some((k) => k.hexes.some((kh) => hexGridDistance(curH, kh) <= 3));
+        const kmtDistMin = kmtTFs.length ? Math.min(...kmtTFs.map((k) => Math.min(...k.hexes.map((kh) => hexGridDistance(curH, kh))))) : 9;
         const underAir = this.getAirSupportMod("kmt", curH) > 0 && !HEXES[curH].fog;
-        if (kmtNear || underAir) {
-          let escapeGoal = pickRedGoalFor(hq);
-          if (!escapeGoal || escapeGoal === curH || this.getAirSupportMod("kmt", escapeGoal) >= 2) {
-            const safeCand = Object.values(HEXES)
-              .filter((hx) => hx.id !== curH && !hx.air && !st.markers.militia.has(hx.id))
-              .map((hx) => {
-                const dFromHq = hexGridDistance(curH, hx.id);
-                if (dFromHq < 4 || dFromHq > 8) return null;
-                const minKmt = Math.min(...kmtTFs.map((k) => Math.min(...(kmtTFs.length ? k.hexes.map((kh) => hexGridDistance(hx.id, kh)) : [9]))));
-                const airPen = this.getAirSupportMod("kmt", hx.id) * 2.5;
-                const fogBonus = hx.fog ? 3 : hx.lv >= 4 ? 1.5 : 0;
-                const goalDist = escapeGoal ? hexGridDistance(hx.id, escapeGoal) * 0.45 : 0;
-                return { id: hx.id, score: minKmt * 1.4 + fogBonus - airPen - goalDist };
-              })
-              .filter(Boolean)
-              .sort((a, b) => b.score - a.score)[0];
-            if (safeCand) escapeGoal = safeCand.id;
+        if (kmtDistMin <= 3 || underAir) {
+          const primaryGoal = pickRedGoalFor(hq);
+          const safeCands = Object.values(HEXES)
+            .filter((hx) => hx.id !== curH && !hx.air && !st.markers.militia.has(hx.id))
+            .map((hx) => {
+              const dFromHq = hexGridDistance(curH, hx.id);
+              if (dFromHq < 4 || dFromHq > 8) return null;
+              const minKmt = Math.min(...kmtTFs.map((k) => Math.min(...(kmtTFs.length ? k.hexes.map((kh) => hexGridDistance(hx.id, kh)) : [9]))));
+              const airPen = this.getAirSupportMod("kmt", hx.id) * 2.5;
+              const fogBonus = hx.fog ? 3 : hx.lv >= 4 ? 1.5 : 0;
+              const goalDist = primaryGoal ? hexGridDistance(hx.id, primaryGoal) * 0.45 : 0;
+              const angleBucket = Math.floor(((Math.atan2(hx.y - HEXES[curH].y, hx.x - HEXES[curH].x) + Math.PI) / (2 * Math.PI)) * 6);
+              return { id: hx.id, bucket: angleBucket, score: minKmt * 1.4 + fogBonus - airPen - goalDist };
+            })
+            .filter(Boolean)
+            .sort((a, b) => b.score - a.score);
+
+          // Pick up to 3 distinct directional escape routes (e.g., West, South-West, North!) so openings NEVER lock to 1 hex!
+          const distinctDirs = [];
+          const seenBuckets = new Set();
+          if (primaryGoal && primaryGoal !== curH && this.getAirSupportMod("kmt", primaryGoal) < 2) {
+            distinctDirs.push(primaryGoal);
           }
-          if (escapeGoal && this.aiPlotTrajectoryToward(hq, escapeGoal, true, 8)) {
-            this.setStepCommentary({
-              side: "red",
-              category: "行軍佈勢",
-              actionChoice: `［${docLbl}］緊急掩護軍委中樞【${hq.name}】脫離暴露圓柱，向 ${hexLabel(escapeGoal)} 鋪設 ${hq.hexes.length} 根隱蔽長軌（保權）！`,
-              actionPurpose: `${underAir ? "軍委圓柱正處於國軍空襲圈內" : "國軍追兵逼近 3 格內"}，立即展開長軌化實為虛保衛中樞安全！`,
-              focusHex: hq.hexes[hq.hexes.length - 1] || escapeGoal,
+          for (const sc of safeCands) {
+            if (distinctDirs.length >= 3) break;
+            if (!seenBuckets.has(sc.bucket) && !distinctDirs.includes(sc.id)) {
+              seenBuckets.add(sc.bucket);
+              distinctDirs.push(sc.id);
+            }
+          }
+          const urgency = (kmtDistMin <= 1 ? 8.5 : kmtDistMin === 2 ? 3.0 : 0) + (underAir ? 2.5 : 0);
+          distinctDirs.forEach((escHex, idx) => {
+            pool.push({
+              score: 19.2 + urgency - idx * 0.9 + docBias.shed * 0.5,
+              run: () => {
+                if (this.aiPlotTrajectoryToward(hq, escHex, true, 7 + (idx % 2))) {
+                  this.setStepCommentary({
+                    side: "red",
+                    category: "行軍佈勢",
+                    actionChoice: `［${docLbl}］掩護軍委中樞【${hq.name}】脫離暴露圓柱，改道向 ${hexLabel(escHex)} 鋪設 ${hq.hexes.length} 根隱蔽長軌（保權）！`,
+                    actionPurpose: `${underAir ? "軍委圓柱正處於國軍空襲圈內" : "國軍追兵逼近 3 格內"}，靈活擇向展開長軌化實為虛保衛中樞安全！`,
+                    focusHex: hq.hexes[hq.hexes.length - 1] || escHex,
+                  });
+                  st.aiConsecutiveKeeps = keeps + 1;
+                  return true;
+                }
+                return false;
+              },
             });
-            st.aiConsecutiveKeeps = keeps + 1;
-            return;
-          }
+          });
         }
       }
-
-      // Dynamic Tactical Utility Pool for Red!
-      const pool = [];
 
       // Option 1: Black Guerrilla Ambush
       for (const g of redTFs.filter((r) => r.stick === "black")) {
@@ -6570,27 +6783,37 @@
         }
       }
 
-      // Option 11: Flexible Multi-Column / Multi-Route Plotting (Primary Push + Secondary Flanking/Feint!)
+      // Option 11: Flexible Multi-Column / Multi-Axis Plotting (Primary Push + Directive Target + Flanking Feint!)
       if (keeps < 3) {
         const movers = [...redTFs]
           .filter((r) => this.getStickCount(r) <= 11)
-          .sort((a, b) => (b.isHQ ? 2 : 0) + (a.hexes.length - b.hexes.length));
+          .sort((a, b) => (b.isHQ ? 1 : 0) + (a.hexes.length - b.hexes.length));
         let addedPlots = 0;
         for (const mover of movers) {
-          if (addedPlots >= 2) break;
+          if (addedPlots >= 3) break;
           const goals = pickRedGoalsFor(mover);
-          const gHex = addedPlots === 1 && goals.length > 1 && !mover.hexes.includes(goals[1]) ? goals[1] : goals.find((g) => !mover.hexes.includes(g));
+          let gHex = null;
+          if (addedPlots === 1 && rDir && rDir.hexId && !mover.hexes.includes(rDir.hexId)) {
+            gHex = rDir.hexId;
+          } else if (addedPlots === 2 && goals.length > 1 && !mover.hexes.includes(goals[1])) {
+            gHex = goals[1];
+          } else {
+            gHex = goals.find((g) => !mover.hexes.includes(g));
+          }
           if (!gHex) continue;
           const m = mover;
           const gh = gHex;
+          const isDirPush = Boolean(rDir && rDir.hexId === gh);
           pool.push({
-            score: 15.0 - addedPlots * 0.7 + (m.isHQ ? 1.5 : 0) + (doc === "maneuver" ? 1.2 : 0),
+            score: 15.8 + (isDirPush ? 2.4 : 0) - addedPlots * 0.5 + (m.isHQ ? 1.2 : 0) + (doc === "maneuver" ? 1.5 : 0),
             run: () => {
               if (this.aiPlotTrajectoryToward(m, gh, true, Math.min(7, 15 - this.getStickCount(m)))) {
                 this.setStepCommentary({
                   side: "red",
                   category: "行軍佈勢",
-                  actionChoice: `［${docLbl}］令【${m.name}】繞避敵方情報點，朝 ${hexLabel(gh)} 免花移動力鋪設木條（目前 ${m.hexes.length}/15 根、保權）。`,
+                  actionChoice: `［${docLbl}］令【${m.name}】繞避敵方情報點，朝${isDirPush ? "本局奇襲目標 " : ""}${hexLabel(gh)} 免花移動力鋪設木條（目前 ${
+                    m.hexes.length
+                  }/15 根、保權）。`,
                   actionPurpose: `活用長軌跡掩護我軍真實落點並展開多路穿插牽制，穩步貼近戰略目標！`,
                   focusHex: m.hexes[m.hexes.length - 1] || gh,
                 });
@@ -6604,9 +6827,9 @@
         }
       }
 
-      // Execute chosen dynamic action from the pool!
+      // Execute chosen dynamic action from the pool (higher opening temperature so Turn 1-3 never feel fixed!)
       if (pool.length > 0) {
-        const picked = this.pickWeightedAction(pool, 2.8);
+        const picked = this.pickWeightedAction(pool, st.handoverCount < 2 ? 3.8 : 2.9);
         if (picked && picked.run() !== false) return;
         for (const alt of pool) {
           if (alt !== picked && alt.run() !== false) return;
@@ -7033,6 +7256,32 @@
         }
         add(`打掉國軍木塊 (${st.stats.kmtCubesLost} 顆) 與滅隊`, st.stats.kmtCubesLost + st.stats.kmtEliminated * 2);
         add(`紅方木塊戰損 (${st.stats.redCubesLost} 顆)`, -st.stats.redCubesLost);
+      }
+
+      // v5.2 Multi-Path Open-Map Strategic Scoring & Dynamic Operational Directives (Scenarios #01..#12!)
+      if (n >= 1) {
+        const dirEval = this.evaluateDirectives();
+        if (st.directives) {
+          if (dirEval.redDone) add(`★ 達成紅方本局戰區任務【${st.directives.red.title}】`, 3);
+          if (dirEval.kmtDone) add(`★ 達成國方本局戰區任務【${st.directives.kmt.title}】`, -3);
+        }
+        // Universal open-map airbase raid bonus (excluding already-scored city in Sc#06, #11, #12)
+        const airbases = ["1602", "1610", "0515", "1304", "1104"];
+        const excludedAir = n === 6 ? ["1610"] : n === 11 ? ["0515"] : n === 12 ? ["1602", "1610", "0515", "1304"] : [];
+        for (const ab of airbases) {
+          if (!excludedAir.includes(ab) && controlsStation("red", ab)) {
+            add(`奇襲攻佔國軍常設機場重鎮 ${hexLabel(ab)}`, 3);
+          }
+        }
+        // Universal strategic infrastructure balance: KMT intact Pillbox network vs Red expansion (Pontoons + Recruits)
+        const intactPillboxes = st.markers.pillboxes ? st.markers.pillboxes.size : 0;
+        if (intactPillboxes >= 2) {
+          add(`國軍完好碉堡封鎖網 (${intactPillboxes} 座)`, -Math.min(3, Math.floor(intactPillboxes / 2)));
+        }
+        const redInfra = (st.stats.townRecruitsRed || 0) + (st.markers.pontoonBridges ? st.markers.pontoonBridges.size : 0);
+        if (redInfra >= 2) {
+          add(`紅軍擴紅籌糧與工兵浮橋戰果 (${redInfra} 項)`, Math.min(2, Math.floor(redInfra / 2)));
+        }
       }
 
       const total = items.reduce((s, x) => s + x.pts, 0);

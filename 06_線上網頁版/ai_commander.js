@@ -16,11 +16,13 @@
 
   const STYLE_LABELS = {
     red: {
+      random: "每局隨機抽派",
       maneuver: "穿插游擊派",
       aggressive: "銳進猛攻派",
       elusive: "幽靈迷霧派",
     },
     kmt: {
+      random: "每局隨機抽派",
       fortress: "碉堡圍剿派",
       blitz: "中央急進派",
       cautious: "穩守保境派",
@@ -29,10 +31,10 @@
 
   const DEFAULT_CFG = {
     tier: "asymmetric", // "heuristic" | "mcts" | "hybrid" | "asymmetric"
-    redTier: "mcts", // Default asymmetric clash: Red Tree Search vs KMT Heuristic Fortress!
+    redTier: "mcts", // Default asymmetric clash: Red Tree Search vs KMT Heuristic!
     kmtTier: "heuristic",
-    redStyle: "maneuver", // "maneuver" | "aggressive" | "elusive"
-    kmtStyle: "fortress", // "fortress" | "blitz" | "cautious"
+    redStyle: "random", // "random" | "maneuver" | "aggressive" | "elusive"
+    kmtStyle: "random", // "random" | "fortress" | "blitz" | "cautious"
     redProvider: "gemini",
     kmtProvider: "gemini",
     redModel: "gemini-4-hydrogen",
@@ -54,8 +56,8 @@
     if (merged.kmtModel === "gemini-helium") merged.kmtModel = "gemini-3.8-flash";
     if (!["heuristic", "mcts", "hybrid"].includes(merged.redTier)) merged.redTier = "mcts";
     if (!["heuristic", "mcts", "hybrid"].includes(merged.kmtTier)) merged.kmtTier = "heuristic";
-    if (!STYLE_LABELS.red[merged.redStyle]) merged.redStyle = "maneuver";
-    if (!STYLE_LABELS.kmt[merged.kmtStyle]) merged.kmtStyle = "fortress";
+    if (!STYLE_LABELS.red[merged.redStyle]) merged.redStyle = "random";
+    if (!STYLE_LABELS.kmt[merged.kmtStyle]) merged.kmtStyle = "random";
     merged.tier = merged.redTier === merged.kmtTier ? merged.redTier : "asymmetric";
     return merged;
   }
@@ -213,6 +215,8 @@
       commentaryHistory: [],
       _pendingCommentary: null,
       _silentBatch: true,
+      directives: st.directives || null,
+      matchDoctrines: st.matchDoctrines ? { ...st.matchDoctrines } : { red: "maneuver", kmt: "fortress" },
     };
   }
 
@@ -308,6 +312,20 @@
     if (eng.canUseSkill("red", "曾希聖")) val += 1.6;
     if (redTFs.length >= 2 && redTFs.length <= 4) val += 1.2;
 
+    // v5.2 Dynamic Operational Directives awareness (guides MCTS mid-game toward randomized theater targets!)
+    if (st.directives) {
+      const dR = st.directives.red;
+      const dK = st.directives.kmt;
+      if (dR && dR.hexId && redTFs.length > 0) {
+        const minDR = Math.min(...redTFs.map((r) => Math.min(...r.hexes.map((rh) => gridDist(rh, dR.hexId)))));
+        val -= minDR * 0.45;
+      }
+      if (dK && dK.hexId && kmtTFs.length > 0) {
+        const minDK = Math.min(...kmtTFs.map((k) => Math.min(...k.hexes.map((kh) => gridDist(kh, dK.hexId)))));
+        val += minDK * 0.45;
+      }
+    }
+
     // Initiative & Tally tempo
     val += st.initiative === "red" ? 1.8 : -1.8;
     val += (st.initiative === "red" ? -0.35 : 0.35) * st.tally;
@@ -341,6 +359,9 @@
     const FERRIES = getFerryData();
     const list = [];
     if (tf.hasBaggage && !st.zhaxiDone) list.push({ hex: "1206", tag: "扎西整編" });
+    if (st.directives && st.directives.red && st.directives.red.hexId && !tf.isHQ) {
+      list.push({ hex: st.directives.red.hexId, tag: `本局任務・${st.directives.red.title}` });
+    }
     for (const rvh of st.markers.rv) {
       list.push({ hex: rvh, tag: "會合點" });
     }
@@ -905,29 +926,39 @@
     // 3. Trajectory Plotting Candidates (up to 3 diverse maneuvers when keeps < 3!)
     if (keeps < 3) {
       if (side === "red") {
-        // 3a. Red HQ Emergency Evasion if exposed Station
+        // 3a. Red HQ Multi-Direction Evasion if exposed Station (up to 2 distinct safe directions so MCTS openings diversify!)
         const hq = myTFs.find((r) => r.isHQ);
         if (hq && eng.isStation(hq)) {
           const curH = hq.hexes[0];
-          const safeHex = Object.values(HEXES)
+          const safeList = Object.values(HEXES)
             .filter((hx) => hx.id !== curH && !hx.air && !st.markers.militia.has(hx.id))
             .map((hx) => {
               const d = gridDist(curH, hx.id);
               if (d < 4 || d > 8) return null;
               const minK = Math.min(...opTFs.map((k) => Math.min(...k.hexes.map((kh) => gridDist(hx.id, kh)))));
               const airPen = eng.getAirSupportMod("kmt", hx.id) * 3;
-              return { id: hx.id, s: minK * 1.6 + (hx.fog ? 3.5 : hx.lv >= 4 ? 1.5 : 0) - airPen };
+              const bucket = Math.floor(((Math.atan2(hx.y - HEXES[curH].y, hx.x - HEXES[curH].x) + Math.PI) / (2 * Math.PI)) * 6);
+              return { id: hx.id, bucket, s: minK * 1.6 + (hx.fog ? 3.5 : hx.lv >= 4 ? 1.5 : 0) - airPen };
             })
             .filter(Boolean)
-            .sort((a, b) => b.s - a.s)[0];
-          if (safeHex) {
+            .sort((a, b) => b.s - a.s);
+          const pickedEsc = [];
+          const seenB = new Set();
+          for (const sc of safeList) {
+            if (pickedEsc.length >= 2) break;
+            if (!seenB.has(sc.bucket)) {
+              seenB.add(sc.bucket);
+              pickedEsc.push(sc);
+            }
+          }
+          for (const safeHex of pickedEsc) {
             cands.push({
               id: `plot_hq_evade_${safeHex.id}`,
               kind: "plot_evade",
               side: "red",
               category: "行軍佈勢",
-              label: `軍委中樞【${hq.name}】急展長軌脫險，避開空軍圈轉進 ${hexLabel(safeHex.id)}（保權）`,
-              purpose: `立刻脫離 0 根木條暴露圓柱險境，利用長軌跡與山地迷霧阻絕國軍空襲與圍殲。`,
+              label: `軍委中樞【${hq.name}】急展長軌脫險，改道轉進 ${hexLabel(safeHex.id)}（保權）`,
+              purpose: `脫離 0 根木條暴露圓柱險境，利用不同方向長軌跡與山地迷霧阻絕國軍空襲與圍殲。`,
               focusHex: safeHex.id,
               exec: (e) => {
                 const tf = e.getTF(hq.id);
@@ -995,12 +1026,33 @@
         const prioTargets = [...opTFs].sort(
           (a, b) => (b.isHQ ? 20 : 0) + (eng.isStation(b) ? 10 : 0) - ((a.isHQ ? 20 : 0) + (eng.isStation(a) ? 10 : 0))
         );
+        const kDirHex = st.directives && st.directives.kmt && st.directives.kmt.hexId;
         const kMovers = [...myTFs]
           .filter((k) => eng.getStickCount(k) <= 11)
           .sort((a, b) => a.hexes.length - b.hexes.length);
         let kPlotAdded = 0;
         for (const km of kMovers) {
           if (kPlotAdded >= 2) break;
+          if (kPlotAdded === 1 && kDirHex && !km.hexes.includes(kDirHex)) {
+            const maxSteps = Math.min(7, 15 - eng.getStickCount(km));
+            cands.push({
+              id: `plot_kdir_${km.id}_${kDirHex}`,
+              kind: "plot",
+              side: "kmt",
+              category: "行軍佈勢",
+              label: `令【${km.name}】鋪設木條搶卡本局戰區咽喉 ${hexLabel(kDirHex)}（保權）`,
+              purpose: `搶先控制本局動態戰區任務要衝，同時封堵紅軍迂迴側翼。`,
+              focusHex: kDirHex,
+              exec: (e) => {
+                const tf = e.getTF(km.id);
+                if (tf && e.aiPlotTrajectoryToward(tf, kDirHex, false, maxSteps)) {
+                  e.state.aiConsecutiveKeeps = (e.state.aiConsecutiveKeeps || 0) + 1;
+                }
+              },
+            });
+            kPlotAdded++;
+            continue;
+          }
           const tgt = prioTargets.find((r) => !km.hexes.some((kh) => r.hexes.includes(kh))) || prioTargets[0];
           if (!tgt) continue;
           const th = tgt.hexes[tgt.hexes.length - 1];
@@ -1213,6 +1265,32 @@
     return ranked;
   }
 
+  /**
+   * Near-Optimal Tactical Temperature Selector for MCTS:
+   * Never picks blunders, but samples naturally among tied / near-equal top moves
+   * so MCTS doesn't play the exact same fixed opening every match!
+   */
+  function pickFromMCTSRanked(ranked, handoverCount = 0) {
+    if (!ranked || ranked.length === 0) return 0;
+    if (ranked.length === 1) return 0;
+    const topVal = ranked[0].avgSideVal;
+    const maxGap = handoverCount < 2 ? 3.2 : 1.8;
+    const temp = handoverCount < 2 ? 1.8 : 1.1;
+    const closeIdxs = [];
+    for (let i = 0; i < Math.min(4, ranked.length); i++) {
+      if (topVal - ranked[i].avgSideVal <= maxGap) closeIdxs.push(i);
+    }
+    if (closeIdxs.length <= 1) return 0;
+    const weights = closeIdxs.map((i) => Math.exp((ranked[i].avgSideVal - topVal) / temp));
+    const sumW = weights.reduce((s, w) => s + w, 0);
+    let r = Math.random() * sumW;
+    for (let k = 0; k < closeIdxs.length; k++) {
+      r -= weights[k];
+      if (r <= 0) return closeIdxs[k];
+    }
+    return closeIdxs[0];
+  }
+
   // =========================================================================
   // 5. LLM STRATEGIC COMMANDER BRIDGE (Gemini v1/interactions + Local OpenAI-compat)
   // =========================================================================
@@ -1280,6 +1358,10 @@
     const pontoonsList = [...(st.markers.pontoonBridges || [])];
     const pillboxesList = [...(st.markers.pillboxes || [])].map(hexLabel);
 
+    const dirLines = st.directives
+      ? `【本局動態戰區任務】🔴紅方【${st.directives.red.title}】：${st.directives.red.desc}（＋3分）｜🔵國方【${st.directives.kmt.title}】：${st.directives.kmt.desc}（－3分）\n`
+      : "";
+
     return {
       systemInstruction: `你是《四渡赤水》戰棋的「${roleName}」。你必須從副官提供的合法候選編號中選擇 1 個最佳行動（choiceIndex 只能是 0 到 ${
         rankedTop.length - 1
@@ -1290,7 +1372,7 @@
 【場上工兵浮橋】${pontoonsList.length ? pontoonsList.join("、") : "無"}｜【國軍碉堡群】${pillboxesList.length ? pillboxesList.join("、") : "無"}｜【二局截電】${
         eng.canUseSkill("red", "曾希聖") ? "就緒可用" : "待每3輪易手重整"
       }
-【紅軍目標】${(sc.redObjective || sc.objective || "").replace(/\*\*/g, "").slice(0, 120)}
+${dirLines}【紅軍目標】${(sc.redObjective || sc.objective || "").replace(/\*\*/g, "").slice(0, 120)}
 【國軍目標】${(sc.kmtObjective || "").replace(/\*\*/g, "").slice(0, 120)}
 
 【紅軍在場兵力】
@@ -1624,8 +1706,17 @@ ${candLines}
       return side === "red" ? this.config.redTier : this.config.kmtTier;
     }
 
-    getSideStyle(side) {
+    getConfiguredStyle(side) {
       return side === "red" ? this.config.redStyle : this.config.kmtStyle;
+    }
+
+    getSideStyle(side) {
+      const cfg = this.getConfiguredStyle(side);
+      if (cfg && cfg !== "random") return cfg;
+      if (typeof window !== "undefined" && window.ChishuiEngine && window.ChishuiEngine.state && window.ChishuiEngine.state.matchDoctrines) {
+        return window.ChishuiEngine.state.matchDoctrines[side] || (side === "red" ? "maneuver" : "fortress");
+      }
+      return side === "red" ? "maneuver" : "fortress";
     }
 
     getSideStyleLabel(side) {
@@ -1749,7 +1840,7 @@ ${candLines}
         );
         const topList = ranked.slice(0, 5);
 
-        let chosenIdx = 0;
+        let chosenIdx = pickFromMCTSRanked(topList, st.handoverCount || 0);
         let llmUsed = false;
         let llmFallbackNote = "";
         let customChoice = "";
@@ -1834,7 +1925,8 @@ ${candLines}
       if (cands.length === 0) return eng.runAutoTurnStep();
 
       const ranked = runMCTSEvaluation(eng, cands, rollouts, depth);
-      const winner = ranked[0];
+      const pickedIdx = pickFromMCTSRanked(ranked, st.handoverCount || 0);
+      const winner = ranked[pickedIdx] || ranked[0];
       const prevLogSeq = st.logSeq;
       st.currentStepDice = [];
       st._pendingCommentary = null;
