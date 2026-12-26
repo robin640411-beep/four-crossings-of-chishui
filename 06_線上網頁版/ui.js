@@ -42,6 +42,8 @@
     specAutoFollow: true,
     specCollapsed: false,
     lastFastSummary: null,
+    commanderThinking: false,
+    balanceData: null,
     mobileTab: "map", // 'map' | 'tfs' | 'hex' | 'log'
     seenLogSeq: 0,
     modalKind: null, // 'battle' | 'initiative' | 'user' | null
@@ -1368,6 +1370,10 @@
           <button class="btn-brass" id="mmSpectator" style="flex:1;padding:11px;font-size:14px;">👁 觀戰解說模式</button>
           <button class="btn-crimson" id="mmFast" style="flex:1;padding:11px;font-size:14px;">⚡ 快速推演模式</button>
         </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn-outline" id="mmAiConfig" style="flex:1;color:#221a13;background:#fff;padding:10px;font-size:13.5px;">🧠 智慧核心＆語言模型</button>
+          <button class="btn-outline" id="mmBalanceLab" style="flex:1;color:#221a13;background:#fff;padding:10px;font-size:13.5px;">📊 百局平衡實驗室</button>
+        </div>
         <button class="btn-outline" id="mmMode" style="color:#221a13;background:#fff;padding:11px;font-size:14.5px;">🔄 切換陣營／模式（目前：${formatPlayModeLabel(st, false)}）</button>
         <button class="btn-outline" id="mmRestart" style="color:#a6221a;background:#fff;border-color:#a6221a;padding:11px;font-size:14.5px;">↺ 重新開始本劇本</button>
       </div>
@@ -1400,6 +1406,8 @@
         loadScenarioUI(scNum, "fast", "red");
       };
     }
+    if ($("mmAiConfig")) $("mmAiConfig").onclick = () => openAiConfigModal();
+    if ($("mmBalanceLab")) $("mmBalanceLab").onclick = () => openBalanceLabModal();
     $("mmMode").onclick = () => {
       cyclePlayMode();
       closeModal();
@@ -2624,6 +2632,7 @@
     if (st.mode === "solitaire" && st.initiative === st.enemySide && !st.pendingInitiative && !st.battle) {
       dock.classList.add("dock-wrap-mode");
       const oppLbl = st.enemySide === "red" ? "紅方智慧電腦對手" : "國方智慧電腦對手";
+      const coreLbl = window.ChishuiCommander ? window.ChishuiCommander.getTierLabel(true) : "⚡ 規則戰術";
       const keepCnt = st.aiConsecutiveKeeps || 0;
       const isTut = st.scenarioNum === 0;
       const keepNote = isTut
@@ -2632,14 +2641,16 @@
           : `持有主動權（非輪流制：保權行動後將連續執行直至易手）`
         : keepCnt > 0
           ? `已連執行 ${keepCnt} 動戰術保權，仍持有主動權並將繼續評估局勢`
-          : `持有主動權（依戰場情勢自主決策：圍殲／鎖定／空偵／斥候／長軌包抄／收攏）`;
+          : `持有主動權（核心：${coreLbl}）`;
       dock.innerHTML = `
-        <span style="color:#ebd096;font-weight:700;font-size:13px;">⚙ 【${oppLbl}】${keepNote}：</span>
-        <button class="btn-brass" id="btnAiStep">▶ 電腦下一步</button>
+        <span style="color:#ebd096;font-weight:700;font-size:13px;">⚙ 【${oppLbl}】${UI.commanderThinking ? "🧠 正在推演最佳方案…" : keepNote}：</span>
+        <button class="btn-brass" id="btnAiStep" ${UI.commanderThinking ? "disabled" : ""}>▶ 電腦下一步</button>
         <button class="btn-crimson" id="btnAiAuto">${UI.aiTimer ? "⏸ 暫停" : "⏩ 自動執行"}</button>
+        <button class="btn-outline" id="btnAiCorePick">${coreLbl} ▾</button>
       `;
-      $("btnAiStep").onclick = () => ENG.runAITurnStep();
+      $("btnAiStep").onclick = () => runSolitaireAIStepAsync();
       $("btnAiAuto").onclick = () => toggleAiAuto();
+      $("btnAiCorePick").onclick = () => openAiConfigModal();
       return;
     }
 
@@ -2966,26 +2977,55 @@
     renderAll();
   }
 
+  async function runSolitaireAIStepAsync() {
+    const st = ENG.state;
+    if (!st || st.ended || st.battle || st.pendingInitiative || st.activeTimeLapse || st.initiative !== st.enemySide) return;
+    const CMD = window.ChishuiCommander;
+    if (CMD && st.scenarioNum !== 0 && CMD.getConfig().tier !== "heuristic") {
+      if (UI.commanderThinking) return;
+      UI.commanderThinking = true;
+      renderActionDock(st);
+      try {
+        await CMD.executeSmartStep(ENG);
+      } finally {
+        UI.commanderThinking = false;
+        renderAll();
+      }
+      return;
+    }
+    ENG.runAITurnStep();
+  }
+
   function toggleAiAuto() {
     if (UI.aiTimer) {
       stopAiAuto();
       renderActionDock(ENG.state);
       return;
     }
-    UI.aiTimer = setInterval(() => {
-      const st = ENG.state;
-      if (!st || st.ended || st.battle || st.pendingInitiative || st.activeTimeLapse || st.initiative !== st.enemySide) {
-        stopAiAuto();
-        renderAll();
-        return;
-      }
-      ENG.runAITurnStep();
-    }, 750);
+    const scheduleNext = () => {
+      UI.aiTimer = setTimeout(async () => {
+        const st = ENG.state;
+        if (!st || st.ended || st.battle || st.pendingInitiative || st.activeTimeLapse || st.initiative !== st.enemySide) {
+          stopAiAuto();
+          renderAll();
+          return;
+        }
+        await runSolitaireAIStepAsync();
+        if (UI.aiTimer && ENG.state && !ENG.state.ended && !ENG.state.battle && !ENG.state.pendingInitiative && ENG.state.initiative === ENG.state.enemySide) {
+          scheduleNext();
+        } else {
+          stopAiAuto();
+          renderAll();
+        }
+      }, 700);
+    };
+    scheduleNext();
     renderActionDock(ENG.state);
   }
 
   function stopAiAuto() {
     if (UI.aiTimer) {
+      clearTimeout(UI.aiTimer);
       clearInterval(UI.aiTimer);
       UI.aiTimer = null;
     }
@@ -2994,12 +3034,13 @@
   function stopSpectatorPlay() {
     UI.specPlaying = false;
     if (UI.specTimer) {
+      clearTimeout(UI.specTimer);
       clearInterval(UI.specTimer);
       UI.specTimer = null;
     }
   }
 
-  function stepSpectatorOrFastOnce() {
+  async function stepSpectatorOrFastOnce() {
     const st = ENG.state;
     if (!st || !ENG.isAutoMode()) {
       stopSpectatorPlay();
@@ -3010,15 +3051,31 @@
       renderAll();
       return { ended: true };
     }
-    const res = ENG.runAutoTurnStep();
+    if (UI.commanderThinking) return null;
+
+    const CMD = window.ChishuiCommander;
+    const useSmart = Boolean(CMD && st.mode === "spectator" && st.scenarioNum !== 0 && CMD.getConfig().tier !== "heuristic");
+    let res = null;
+    if (useSmart) {
+      UI.commanderThinking = true;
+      renderSpectatorHud(st);
+      try {
+        res = await CMD.executeSmartStep(ENG);
+      } finally {
+        UI.commanderThinking = false;
+      }
+    } else {
+      res = ENG.runAutoTurnStep();
+    }
+
     if (res && res.commentary && res.commentary.focusHex && UI.specAutoFollow && st.mode === "spectator") {
       UI.selectedHexId = res.commentary.focusHex;
       focusHex(res.commentary.focusHex, Math.max(0.22, Math.min(0.38, UI.cam.scale || getIdealFocusScale())));
     }
     if (ENG.state && ENG.state.ended) {
       stopSpectatorPlay();
-      renderAll();
     }
+    renderAll();
     return res;
   }
 
@@ -3027,20 +3084,26 @@
     if (!st || !ENG.isAutoMode() || st.ended) return;
     stopSpectatorPlay();
     UI.specPlaying = true;
-    const delay = st.mode === "fast" ? UI.specFastMs : UI.specSpeedMs;
-    stepSpectatorOrFastOnce();
-    if (!ENG.state.ended && UI.specPlaying) {
-      UI.specTimer = setInterval(() => {
-        const cur = ENG.state;
-        if (!cur || !ENG.isAutoMode() || cur.ended) {
-          stopSpectatorPlay();
-          renderAll();
-          return;
-        }
-        stepSpectatorOrFastOnce();
-      }, delay);
-    }
     renderActionDock(ENG.state);
+
+    const loopTick = async () => {
+      if (!UI.specPlaying) return;
+      const cur = ENG.state;
+      if (!cur || !ENG.isAutoMode() || cur.ended) {
+        stopSpectatorPlay();
+        renderAll();
+        return;
+      }
+      await stepSpectatorOrFastOnce();
+      if (!UI.specPlaying || !ENG.state || !ENG.isAutoMode() || ENG.state.ended) {
+        stopSpectatorPlay();
+        renderAll();
+        return;
+      }
+      const delay = ENG.state.mode === "fast" ? UI.specFastMs : UI.specSpeedMs;
+      UI.specTimer = setTimeout(loopTick, delay);
+    };
+    loopTick();
   }
 
   function toggleSpectatorPlay() {
@@ -3141,6 +3204,26 @@
             </div>`
           : "";
 
+        const planHtml = c.strategicPlan
+          ? `<div class="spec-plan-block"><span class="spec-lbl">【總參謀戰略構想】</span>${c.strategicPlan}</div>`
+          : "";
+
+        const candEvalHtml =
+          c.candidateEval && c.candidateEval.length > 0
+            ? `<div class="spec-cand-box">
+                <div style="font-size:11px;font-weight:800;color:#ebd096;">🧠 樹搜索多步推演候選比較（${c.engineSource || "樹搜索核心"}）</div>
+                ${c.candidateEval
+                  .map(
+                    (ev) => `
+                  <div class="spec-cand-row ${ev.picked ? "picked" : ""}">
+                    <span class="spec-cand-lbl" title="${ev.label}">${ev.picked ? "★ " : "・"}${ev.label}</span>
+                    <span class="spec-cand-metrics">期望 ${ev.avgNetVP >= 0 ? "＋" : ""}${ev.avgNetVP}分｜勝勢 ${ev.winPct}%（${ev.visits}局）</span>
+                  </div>`
+                  )
+                  .join("")}
+              </div>`
+            : "";
+
         bodyHtml = `
           <div class="spec-body">
             <div class="spec-block spec-block-choice">
@@ -3149,6 +3232,8 @@
             <div class="spec-block spec-block-purpose">
               <span class="spec-lbl">【行動目的】</span>${c.actionPurpose}
             </div>
+            ${planHtml}
+            ${candEvalHtml}
             <div class="spec-dice-tray">
               <div style="font-size:11px;font-weight:800;color:#ebd096;">🎲 紅藍擲骰盤（紅骰＋藍骰 ／ 單顆紅藍骰與結果）</div>
               ${diceRowsHtml}
@@ -3159,14 +3244,17 @@
       }
     }
 
+    const coreCompact = window.ChishuiCommander ? window.ChishuiCommander.getTierLabel(true) : "⚡ 規則戰術";
     hud.innerHTML = `
       <div class="spec-hdr">
         <div class="spec-hdr-left">
           <span class="spec-mode-pill">${modeBadge}</span>
           <span class="spec-side-pill ${activeSideKey}">${activeSideKey === "red" ? "🔴" : "🔵"} ${activeSideLbl}</span>
           <span class="spec-cat-pill">${stepBadge}</span>
+          ${UI.commanderThinking ? `<span class="spec-thinking-pill">🧠 推演思考中…</span>` : ""}
         </div>
         <div class="spec-hdr-right">
+          ${st.mode === "spectator" ? `<button class="spec-mini-btn" id="btnSpecCoreCfg" title="切換規則戰術、樹搜索推演或雙核語言模型總參謀">${coreCompact} ⚙</button>` : ""}
           ${
             st.mode === "spectator"
               ? `<button class="spec-mini-btn ${UI.specAutoFollow ? "active" : ""}" id="btnSpecFollow" title="自動將鏡頭聚焦至本步行動格位">🎯 跟隨${
@@ -3180,6 +3268,7 @@
       ${bodyHtml}
     `;
 
+    if ($("btnSpecCoreCfg")) $("btnSpecCoreCfg").onclick = () => openAiConfigModal();
     if ($("btnSpecFollow")) {
       $("btnSpecFollow").onclick = () => {
         UI.specAutoFollow = !UI.specAutoFollow;
@@ -4123,6 +4212,297 @@
     $("contextBanner").classList.add("hidden");
   }
 
+  // =====================================================================
+  // DUAL-CORE COMMANDER SETTINGS MODAL (樹搜索 ＋ 語言模型總參謀設定)
+  // =====================================================================
+  function openAiConfigModal() {
+    const CMD = window.ChishuiCommander;
+    if (!CMD) return;
+    const cfg = CMD.getConfig();
+
+    const renderCfgModal = (cur) => {
+      openModal(
+        `
+        <div class="modal-hdr">
+          <h2>🧠 雙核智慧指揮核心 ＆ 語言模型總參謀設定</h2>
+          <button class="btn-outline" id="mClose">關閉</button>
+        </div>
+        <div class="modal-body" style="font-size:13px;line-height:1.55;">
+          <p style="margin-bottom:10px;color:#4a3b2a;">
+            本遊戲內建三層智慧指揮核心，支援於<b>單人對電腦</b>與<b>觀戰解說模式</b>隨時切換：
+          </p>
+          <div class="tier-grid">
+            <div class="tier-card ${cur.tier === "heuristic" ? "active" : ""}" data-pick-tier="heuristic">
+              <div class="tier-card-title">⚡ 一、規則戰術核心（極速）</div>
+              <div class="tier-card-desc">零延遲啟發式戰術判斷，適合快速流暢遊玩與百局平衡模擬。</div>
+            </div>
+            <div class="tier-card ${cur.tier === "mcts" ? "active" : ""}" data-pick-tier="mcts">
+              <div class="tier-card-title">🧠 二、樹搜索推演核心（免金鑰）</div>
+              <div class="tier-card-desc">純本機資訊集蒙地卡羅多步前瞻推演！先平行模擬多種合法走法，選出期望淨分最高的招數，並在觀戰面板展示各候選勝率比較。</div>
+            </div>
+            <div class="tier-card ${cur.tier === "hybrid" ? "active" : ""}" data-pick-tier="hybrid">
+              <div class="tier-card-title">✨ 三、雙核總參謀（樹搜索＋語言模型）</div>
+              <div class="tier-card-desc">先由樹搜索副官篩選出前五強合法方案與推演數據，再由語言模型以名將大局觀拍板定案並產出跨步戰略構想（未填金鑰自動退回樹搜索）。</div>
+            </div>
+          </div>
+
+          <div class="cfg-section">
+            <div style="font-weight:900;color:#8c1d15;font-size:13.5px;">🌳 樹搜索推演強度（免金鑰・本機即時運算）</div>
+            <div class="cfg-row">
+              <label for="cfgRollouts">每步前瞻推演局數：</label>
+              <select id="cfgRollouts" class="cfg-select">
+                <option value="16" ${Number(cur.mctsRollouts) === 16 ? "selected" : ""}>輕量前瞻（每步推演 16 局・反應最快）</option>
+                <option value="24" ${Number(cur.mctsRollouts) === 24 ? "selected" : ""}>標準前瞻（每步推演 24 局・均衡推薦）</option>
+                <option value="40" ${Number(cur.mctsRollouts) === 40 ? "selected" : ""}>深度前瞻（每步推演 40 局・思考最深）</option>
+              </select>
+            </div>
+            <div class="cfg-row">
+              <label for="cfgDepth">每次模擬向前推演步數：</label>
+              <select id="cfgDepth" class="cfg-select">
+                <option value="4" ${Number(cur.mctsDepth) === 4 ? "selected" : ""}>前看 4 步（快速戰術推算）</option>
+                <option value="6" ${Number(cur.mctsDepth) === 6 ? "selected" : ""}>前看 6 步（涵蓋主動權攻防轉換・推薦）</option>
+                <option value="8" ${Number(cur.mctsDepth) === 8 ? "selected" : ""}>前看 8 步（長遠戰役收攏規劃）</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="cfg-section">
+            <div style="font-weight:900;color:#1a4888;font-size:13.5px;">✨ 語言模型戰略總參謀連線設定（選填・僅存於您本機瀏覽器）</div>
+            <div class="cfg-row">
+              <label for="cfgProvider">模型來源：</label>
+              <select id="cfgProvider" class="cfg-select">
+                <option value="gemini" ${cur.provider === "gemini" ? "selected" : ""}>谷歌雙子星官方雲端介面（預設推薦）</option>
+                <option value="custom" ${cur.provider === "custom" ? "selected" : ""}>自訂本機開源模型／相容端點</option>
+              </select>
+            </div>
+            ${
+              cur.provider === "gemini"
+                ? `
+              <div class="cfg-row">
+                <label for="cfgGeminiModel">選擇雙子星模型版本：</label>
+                <select id="cfgGeminiModel" class="cfg-select">
+                  <option value="gemini-helium" ${cur.geminiModel === "gemini-helium" ? "selected" : ""}>雙子星輕盈版（預設・高速均衡推理）</option>
+                  <option value="gemini-3.5-flash-lite" ${cur.geminiModel === "gemini-3.5-flash-lite" ? "selected" : ""}>雙子星極速版（超低延遲高頻觀戰）</option>
+                  <option value="gemini-4-neon" ${cur.geminiModel === "gemini-4-neon" ? "selected" : ""}>雙子星霓虹版（高階戰略深度推理）</option>
+                  <option value="gemini-4-carbon" ${cur.geminiModel === "gemini-4-carbon" ? "selected" : ""}>雙子星碳晶版（旗艦統帥最高兵法）</option>
+                </select>
+              </div>
+              <div class="cfg-row">
+                <label for="cfgApiKey">谷歌雙子星金鑰：</label>
+                <input type="password" id="cfgApiKey" class="cfg-input" placeholder="貼上您的專屬金鑰（僅存本機瀏覽器，絕不外傳）" value="${(
+                  cur.apiKey || ""
+                ).replace(/"/g, "&quot;")}" />
+              </div>`
+                : `
+              <div class="cfg-row">
+                <label for="cfgCustomEndpoint">本機或相容端點網址：</label>
+                <input type="text" id="cfgCustomEndpoint" class="cfg-input" value="${(cur.customEndpoint || "").replace(/"/g, "&quot;")}" />
+              </div>
+              <div class="cfg-row">
+                <label for="cfgCustomModel">模型名稱：</label>
+                <input type="text" id="cfgCustomModel" class="cfg-input" value="${(cur.customModel || "").replace(/"/g, "&quot;")}" />
+              </div>
+              <div class="cfg-row">
+                <label for="cfgCustomKey">存取金鑰（本機端點可留空）：</label>
+                <input type="password" id="cfgCustomKey" class="cfg-input" value="${(cur.customKey || "").replace(/"/g, "&quot;")}" />
+              </div>`
+            }
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px;">
+              <button class="btn-outline" id="btnTestLlm" style="color:#1a4888;background:#fff;border-color:#1a4888;">🔌 測試模型連線</button>
+              <span id="llmTestResult" style="font-size:12px;font-weight:700;color:#4a3b2a;"></span>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;">
+            <button class="btn-outline" id="btnCancelCfg" style="color:#221a13;background:#fff;">取消</button>
+            <button class="btn-crimson" id="btnSaveCfg" style="padding:9px 20px;font-size:14px;">✓ 儲存並套用智慧核心</button>
+          </div>
+        </div>
+      `,
+        "user"
+      );
+
+      const collectCurrent = () => {
+        const next = { ...cur };
+        if ($("cfgRollouts")) next.mctsRollouts = Number($("cfgRollouts").value);
+        if ($("cfgDepth")) next.mctsDepth = Number($("cfgDepth").value);
+        if ($("cfgProvider")) next.provider = $("cfgProvider").value;
+        if ($("cfgGeminiModel")) next.geminiModel = $("cfgGeminiModel").value;
+        if ($("cfgApiKey")) next.apiKey = $("cfgApiKey").value.trim();
+        if ($("cfgCustomEndpoint")) next.customEndpoint = $("cfgCustomEndpoint").value.trim();
+        if ($("cfgCustomModel")) next.customModel = $("cfgCustomModel").value.trim();
+        if ($("cfgCustomKey")) next.customKey = $("cfgCustomKey").value.trim();
+        return next;
+      };
+
+      $("mClose").onclick = closeModal;
+      $("btnCancelCfg").onclick = closeModal;
+      $("modalCard").querySelectorAll("[data-pick-tier]").forEach((card) => {
+        card.onclick = () => {
+          const next = collectCurrent();
+          next.tier = card.getAttribute("data-pick-tier");
+          renderCfgModal(next);
+        };
+      });
+      if ($("cfgProvider")) {
+        $("cfgProvider").onchange = () => renderCfgModal(collectCurrent());
+      }
+      if ($("btnTestLlm")) {
+        $("btnTestLlm").onclick = async () => {
+          const out = $("llmTestResult");
+          out.textContent = "⏳ 正在測試連線…";
+          const res = await CMD.testModelConnection(collectCurrent());
+          out.style.color = res.ok ? "#1f6b37" : "#a6221a";
+          out.textContent = res.msg;
+        };
+      }
+      $("btnSaveCfg").onclick = () => {
+        const saved = CMD.updateConfig(collectCurrent());
+        closeModal();
+        renderAll();
+        showBanner(`已切換智慧指揮核心為【${CMD.getTierLabel(false)}】！`, false);
+        void saved;
+      };
+    };
+
+    renderCfgModal(cfg);
+  }
+
+  // =====================================================================
+  // 12-SCENARIO 100-GAME SELF-PLAY BALANCE LAB MODAL (百局平衡實驗室)
+  // =====================================================================
+  function openBalanceLabModal() {
+    const CMD = window.ChishuiCommander;
+    if (!CMD) return;
+
+    const renderLab = (statusMsg = "") => {
+      const st = ENG.state;
+      const curSc = st && st.scenarioNum >= 1 ? st.scenarioNum : 1;
+      const rows = (UI.balanceData && UI.balanceData.scenarios) || [];
+      const totalGames = rows.reduce((s, r) => s + (r.games || 0), 0);
+
+      const tableRowsHtml =
+        rows.length > 0
+          ? rows
+              .map((r) => {
+                const verdictCls = r.meanNet >= 5 ? "bal-badge-red" : r.meanNet <= -5 ? "bal-badge-kmt" : "bal-badge-eq";
+                const verdictTxt = r.meanNet >= 5 ? "偏紅軍優勢" : r.meanNet <= -5 ? "偏國軍優勢" : "紅國勢均力敵";
+                const meanStr = r.meanNet >= 0 ? `＋${r.meanNet}` : `${r.meanNet}`;
+                return `
+                  <tr class="${r.scenarioNum === curSc ? "highlight-tier" : ""}">
+                    <td><b>劇本 ${String(r.scenarioNum).padStart(2, "0")}</b>（${r.code}）<br/><span style="font-size:11px;color:#5a4b38;">${r.title.split("：")[0]}</span></td>
+                    <td><b>${meanStr} 分</b><br/><span style="font-size:10.5px;color:#665645;">中位 ${r.medianNet}｜${r.games}局</span></td>
+                    <td>
+                      <div class="bal-bar-wrap" title="紅軍優勢 ${r.redAdvPct}% ／ 均勢 ${r.balancedPct}% ／ 國軍優勢 ${r.kmtAdvPct}%">
+                        <div class="bal-bar-red" style="width:${r.redAdvPct}%"></div>
+                        <div class="bal-bar-draw" style="width:${r.balancedPct}%"></div>
+                        <div class="bal-bar-kmt" style="width:${r.kmtAdvPct}%"></div>
+                      </div>
+                      <div style="font-size:10.5px;color:#4a3b2a;margin-top:2px;">紅 ${r.redAdvPct}%｜均 ${r.balancedPct}%｜國 ${r.kmtAdvPct}%</div>
+                    </td>
+                    <td>${r.avgBattles} 場<br/><span style="font-size:10.5px;color:#665645;">易手 ${r.avgHandovers}</span></td>
+                    <td>${r.hqSurvivePct === null ? "—" : `${r.hqSurvivePct}%`}</td>
+                    <td><span class="${verdictCls}">${verdictTxt}</span></td>
+                    <td><button class="btn-outline" style="color:#221a13;background:#fff;padding:4px 7px;font-size:11px;" data-bench-sc="${r.scenarioNum}">重跑30局</button></td>
+                  </tr>`;
+              })
+              .join("")
+          : `<tr><td colspan="7" style="text-align:center;padding:18px;color:#5a4a38;">正在載入基準統計資料，或請點擊上方按鈕直接於瀏覽器現場推演！</td></tr>`;
+
+      openModal(
+        `
+        <div class="modal-hdr">
+          <h2>📊 十二劇本百局自我對弈平衡實驗室</h2>
+          <button class="btn-outline" id="mClose">關閉</button>
+        </div>
+        <div class="modal-body" style="font-size:12.8px;line-height:1.5;">
+          <div style="background:#2b2118;color:#fff6e2;padding:10px 13px;border-radius:8px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <div>
+              <b>累計統計樣本：${totalGames} 場完整電腦對弈</b>（口徑：＋3分以上紅優／－2至＋2分均勢／－3分以下國優）
+              ${statusMsg ? `<div style="color:#ffd875;font-size:12px;margin-top:2px;">${statusMsg}</div>` : ""}
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn-brass" id="btnBenchCur30">⚡ 劇本 ${String(curSc).padStart(2, "0")} 現場跑 30 局</button>
+              <button class="btn-crimson" id="btnBenchCur100">⚡ 劇本 ${String(curSc).padStart(2, "0")} 現場跑 100 局</button>
+              <button class="btn-outline" id="btnBenchAll20">⚡ 全 12 劇本各跑 20 局</button>
+            </div>
+          </div>
+
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>劇本</th>
+                  <th>紅方淨分均分</th>
+                  <th>勝率分佈（紅／均／國）</th>
+                  <th>均野戰／易手</th>
+                  <th>軍委存活</th>
+                  <th>平衡診斷</th>
+                  <th>現場實測</th>
+                </tr>
+              </thead>
+              <tbody>${tableRowsHtml}</tbody>
+            </table>
+          </div>
+          <p style="font-size:11.5px;color:#625240;margin-top:6px;">
+            ※ 現場模擬完全在您本機瀏覽器內沙盒執行，不會影響目前正在進行的戰局；您也可以切換「🧠 智慧核心」開啟樹搜索與語言模型總參謀進行深度對弈。
+          </p>
+        </div>
+      `,
+        "user"
+      );
+
+      $("mClose").onclick = closeModal;
+      const runOneAndRefresh = (scNum, nGames) => {
+        renderLab(`⏳ 正在現場推演劇本 ${String(scNum).padStart(2, "0")} 共 ${nGames} 場完整對局…`);
+        setTimeout(() => {
+          const res = CMD.runScenarioBatchBenchmark(ENG, scNum, nGames);
+          if (!UI.balanceData) UI.balanceData = { scenarios: [] };
+          const idx = UI.balanceData.scenarios.findIndex((x) => x.scenarioNum === scNum);
+          if (idx >= 0) UI.balanceData.scenarios[idx] = res;
+          else UI.balanceData.scenarios.push(res);
+          UI.balanceData.scenarios.sort((a, b) => a.scenarioNum - b.scenarioNum);
+          renderLab(`✓ 劇本 ${String(scNum).padStart(2, "0")} 現場 ${nGames} 局模擬完成（耗時 ${res.ms} 毫秒，平均紅方淨分 ${res.meanNet >= 0 ? "＋" : ""}${res.meanNet} 分）！`);
+        }, 25);
+      };
+
+      $("btnBenchCur30").onclick = () => runOneAndRefresh(curSc, 30);
+      $("btnBenchCur100").onclick = () => runOneAndRefresh(curSc, 100);
+      $("btnBenchAll20").onclick = () => {
+        renderLab("⏳ 正在對全部 12 個劇本各推演 20 局（共 240 場完整對局）…");
+        setTimeout(() => {
+          const t0 = Date.now();
+          const fresh = [];
+          for (let s = 1; s <= 12; s++) {
+            fresh.push(CMD.runScenarioBatchBenchmark(ENG, s, 20));
+          }
+          UI.balanceData = { scenarios: fresh };
+          renderLab(`✓ 全 12 劇本 240 場現場推演完畢（總耗時 ${((Date.now() - t0) / 1000).toFixed(2)} 秒）！`);
+        }, 30);
+      };
+      $("modalCard").querySelectorAll("[data-bench-sc]").forEach((b) => {
+        b.onclick = () => runOneAndRefresh(Number(b.getAttribute("data-bench-sc")), 30);
+      });
+    };
+
+    if (!UI.balanceData && typeof fetch === "function") {
+      renderLab("正在讀取 1,200 局基準平衡報告…");
+      fetch("balance_baseline.json?v=4.3")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data && Array.isArray(data.scenarios)) {
+            UI.balanceData = data;
+            renderLab(`已載入預先推演之 ${data.totalGames || 1200} 局基準報告（點擊右側按鈕可隨時現場重跑）！`);
+          } else {
+            renderLab("點擊上方按鈕立即開始本機自我對弈模擬！");
+          }
+        })
+        .catch(() => renderLab("離線環境可直接點擊上方按鈕進行本機自我對弈模擬！"));
+    } else {
+      renderLab();
+    }
+  }
+
   function renderTopBar(st) {
     const sc = st.scenario;
     $("topScenarioTitle").textContent = isMobileViewport()
@@ -4140,6 +4520,9 @@
     $("vpValue").textContent = `${score.total > 0 ? "+" : ""}${score.total} 分`;
     if ($("btnToggleMode")) {
       $("btnToggleMode").textContent = formatPlayModeLabel(st, true);
+    }
+    if ($("btnOpenAiConfig") && window.ChishuiCommander) {
+      $("btnOpenAiConfig").textContent = window.ChishuiCommander.getTierLabel(true);
     }
   }
 
@@ -4184,6 +4567,8 @@
     loadScenario: (num, mode = null, side = null) => loadScenarioUI(num, mode, side),
     openDebrief: () => openDebriefModal(),
     openBriefing: () => openBriefingModal(),
+    openAiConfig: () => openAiConfigModal(),
+    openBalanceLab: () => openBalanceLabModal(),
     stepAuto: stepSpectatorOrFastOnce,
     runInstantFastMatch,
     focusHex,
@@ -4238,6 +4623,8 @@
     if ($("btnOpenScenarios")) $("btnOpenScenarios").onclick = openScenarioModal;
     if ($("btnOpenBriefing")) $("btnOpenBriefing").onclick = openBriefingModal;
     if ($("btnOpenRules")) $("btnOpenRules").onclick = openRulesModal;
+    if ($("btnOpenAiConfig")) $("btnOpenAiConfig").onclick = openAiConfigModal;
+    if ($("btnOpenBalanceLab")) $("btnOpenBalanceLab").onclick = openBalanceLabModal;
     if ($("btnDebrief")) $("btnDebrief").onclick = openDebriefModal;
     $("vpPill").onclick = openDebriefModal;
     $("tallyPill").onclick = openRulesModal;
